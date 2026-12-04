@@ -175,14 +175,6 @@ pub fn js_number(text: &str) -> Option<Value> {
     (v.to_string() == t && t.len() <= 16).then_some(Value::Number(v))
 }
 
-/// A nullable number column selected as `col::text`.
-pub fn num_col(r: &PgRow, col: &str) -> Option<Value> {
-    match r.get::<Option<String>, _>(col) {
-        None => Some(Value::Null),
-        Some(t) => js_number(&t),
-    }
-}
-
 pub fn opt_str(r: &PgRow, col: &str) -> Value {
     r.get::<Option<String>, _>(col).into()
 }
@@ -195,10 +187,6 @@ pub fn opt_ts(r: &PgRow, col: &str) -> Value {
     r.get::<Option<chrono::DateTime<chrono::Utc>>, _>(col)
         .map(medusa_http::iso)
         .into()
-}
-
-pub fn json_col(r: &PgRow, col: &str) -> Value {
-    r.get::<Option<Value>, _>(col).into()
 }
 
 #[cfg(test)]

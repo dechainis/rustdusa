@@ -12,10 +12,13 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: el catálogo de solo lectura está portado.** Productos, categorías, colecciones,
-> regiones y monedas se sirven desde Rust y coinciden con Medusa en todos los casos grabados
-> (67/67), y en 814 pedidos más de la tienda comparados byte a byte. Lo que Rust no entiende
-> entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa lo medido de lo planeado.
+> **Estado: el catálogo de solo lectura y el perfil del cliente están portados; el resto del
+> backend está planeado en [docs/plan.md](docs/plan.md).** Productos, categorías, colecciones,
+> regiones, monedas y `/store/customers/me` se sirven desde Rust y coinciden con Medusa: 67/67
+> casos grabados y 814 pedidos más en una tienda real, 73/73 lecturas con `fields` arbitrarios en
+> un Medusa limpio, y dos escenarios de escritura donde se comparan respuestas, filas y eventos.
+> Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
+> lo medido de lo planeado.
 
 > rustdusa es un proyecto independiente, sin relación con Medusa ni sus mantenedores.
 
@@ -30,13 +33,14 @@ precios):
 
 | | Medusa 2.23.1 (Node 26) | rustdusa | |
 | --- | --- | --- | --- |
-| Peticiones/s | 46 | **188** | ×4.1 |
-| Latencia p50 / p99 | 412 / 848 ms | **105 / 151 ms** | ×3.9 / ×5.6 |
-| Memoria pico con carga | 724 MB | **24 MB** | ×30 |
-| CPU promedio | 132 % | 69 % | |
+| Peticiones/s | 55 | **155** | ×2.8 |
+| Latencia p50 / p99 | 362 / 412 ms | **128 / 168 ms** | ×2.8 / ×2.5 |
+| Memoria pico con carga | 805 MB | **41 MB** | ×20 |
+| CPU promedio | 136 % | 74 % | |
 
-Con las mismas 10 conexiones a Postgres que usa Medusa. rustdusa esperaba a Postgres, no a su
-CPU: con 40 conexiones llegó a 328 peticiones/s.
+Con las mismas 10 conexiones a Postgres que usa Medusa. rustdusa espera a Postgres, no a su CPU.
+Este es el lector genérico, que acepta cualquier `fields`; una versión anterior de esta ruta,
+escrita a mano, llegó a 188 peticiones/s con 24 MB.
 
 **`GET /store/product-categories`** con los `fields` de la tienda y `limit=100`:
 
@@ -50,7 +54,7 @@ CPU: con 40 conexiones llegó a 328 peticiones/s.
 Mismas respuestas y ETags byte a byte; ninguna petición pasó a Medusa durante la prueba. El pico
 de memoria de Medusa varió entre corridas (517 MB aquí, 792 MB en una anterior); el de rustdusa no.
 
-**Antes de citar el ×30 o el ×43:** Medusa sigue corriendo al lado para todo lo que escribe, así que su
+**Antes de citar el ×20 o el ×43:** Medusa sigue corriendo al lado para todo lo que escribe, así que su
 memoria en reposo no desaparece. Lo que ahorra una ruta portada es lo que Medusa gastaría
 sirviéndola con carga, y la latencia de cada respuesta.
 
@@ -59,14 +63,20 @@ rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md
 
 ## Alcance
 
-**Primero (lecturas, sin efectos):** ✅ `/store/product-categories`, ✅ `/store/products` (los
-pedidos de la tienda), ✅ `/store/collections`, ✅ `/store/regions`, ✅ `/store/currencies`.
-Después: los demás parámetros de `/store/products` (`q`, `id`) y productos con inventario, listas
-de precios o variantes con opciones. `/store/products/:id` se queda en Medusa por ahora: la tienda
-solo lo llama al agregar al carrito.
+**Ya en Rust:** ✅ `/store/product-categories`, ✅ `/store/products` (con cualquier `fields`,
+variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regions`,
+✅ `/store/currencies`, ✅ `/store/customers/me`.
 
-**Se queda en Medusa:** carrito, checkout, pagos, pedidos, clientes y login, admin, workflows,
-suscriptores, jobs y plugins.
+**Todavía en Medusa:** carrito, checkout, pagos, pedidos, login, admin, workflows, suscriptores y
+jobs. El plan ([docs/plan.md](docs/plan.md)) es portar todo el backend propio de Medusa, por
+fases; el código propio de una tienda (sus rutas, suscriptores, su proveedor de pagos) no es
+parte de rustdusa.
+
+**Un lector en vez de 300 rutas.** Casi todas las rutas de Medusa hacen lo mismo: elegir campos,
+cargar una entidad con sus relaciones y escribir JSON. `reference/` tiene un Medusa limpio que
+vuelca su propio modelo de datos (126 entidades) y la configuración de sus rutas; `fields.rs`
+porta la selección de campos de Medusa (probada con 510 casos generados por el código de Medusa)
+y `graph.rs` lee cualquier entidad como lo hace el ORM de Medusa y escribe sus claves en su orden.
 
 ## Cómo se porta una ruta
 

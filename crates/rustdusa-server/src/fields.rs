@@ -120,7 +120,7 @@ impl Node {
             .map(|(_, c)| c)
     }
 
-    fn child_mut(&mut self, name: &str) -> &mut Node {
+    pub fn child_mut(&mut self, name: &str) -> &mut Node {
         if let Some(i) = self.children.iter().position(|(n, _)| n == name) {
             return &mut self.children[i].1;
         }

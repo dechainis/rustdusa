@@ -12,11 +12,13 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: the read-only catalog is ported.** Products, categories, collections, regions and
-> currencies are served from Rust and match Medusa on every recorded case (67/67), and on 814 more
-> storefront requests compared byte for byte. What Rust does not fully understand, and everything
-> that writes, is still forwarded to Medusa. This README keeps what is measured apart from what is
-> planned.
+> **Status: the read-only catalog and the customer's profile are ported; the rest of the backend
+> is planned in [docs/plan.md](docs/plan.md).** Products, categories, collections, regions,
+> currencies and `/store/customers/me` are served from Rust and match Medusa: 67/67 recorded cases
+> and 814 more requests on a real store, 73/73 reads with arbitrary `fields` on a plain Medusa, and
+> two write scenarios whose answers, database rows and events are compared. What Rust does not
+> fully understand, and everything that writes, is still forwarded to Medusa. This README keeps
+> what is measured apart from what is planned.
 
 > rustdusa is an independent project. It is not affiliated with, endorsed by or supported by
 > Medusa or its maintainers. "Medusa" is used only to say what this works with.
@@ -32,13 +34,14 @@ prices, a 110 KB answer):
 
 | | Medusa 2.23.1 (Node 26) | rustdusa | |
 | --- | --- | --- | --- |
-| Throughput | 46 req/s | **188 req/s** | ×4.1 |
-| Latency p50 / p99 | 412 / 848 ms | **105 / 151 ms** | ×3.9 / ×5.6 |
-| Memory, peak under load | 724 MB RSS | **24 MB RSS** | ×30 |
-| CPU, average | 132% | 69% | |
+| Throughput | 55 req/s | **155 req/s** | ×2.8 |
+| Latency p50 / p99 | 362 / 412 ms | **128 / 168 ms** | ×2.8 / ×2.5 |
+| Memory, peak under load | 805 MB RSS | **41 MB RSS** | ×20 |
+| CPU, average | 136% | 74% | |
 
-With the same 10 Postgres connections Medusa uses. rustdusa was waiting on Postgres, not on its
-CPU: with 40 connections it reached 328 req/s.
+With the same 10 Postgres connections Medusa uses. rustdusa waits on Postgres, not on its CPU.
+This is the generic reader, which takes any `fields`; an earlier hand-written version of this one
+route reached 188 req/s with 24 MB.
 
 **`GET /store/product-categories`** with the storefront's `fields` and `limit=100` (a 19.6 KB answer):
 
@@ -54,7 +57,7 @@ memory moved between runs (517 MB here, 792 MB in an earlier run), rustdusa's di
 
 How these were measured, and what they do not say: [docs/baseline.md](docs/baseline.md).
 
-**Read this before quoting the ×30 or ×43.** Medusa still runs next to rustdusa for everything that
+**Read this before quoting the ×20 or ×43.** Medusa still runs next to rustdusa for everything that
 writes, so its idle memory does not go away. What a ported route saves is the memory and CPU
 Medusa would spend *serving that route under load*, and the latency of each answer.
 
@@ -63,16 +66,25 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 **Ported first (reads, no side effects):**
 
 - ✅ `GET /store/product-categories`, `GET /store/product-categories/:id`
-- ✅ `GET /store/products`, for the storefront's requests (cards, catalog pages, product page)
+- ✅ `GET /store/products`, with any `fields`, variant options and managed inventory
 - ✅ `GET /store/collections`, `GET /store/collections/:id`
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
-- Next: the rest of `/store/products` (`q`, `id`) and products with managed inventory, price lists
-  or variant options. `GET /store/products/:id` stays in Medusa for now: the storefront only calls
-  it while adding to the cart.
+- ✅ `GET /store/customers/me`, for a customer's bearer token
+- Next, in [docs/plan.md](docs/plan.md): the rest of the Store API (carts, checkout, orders),
+  auth, workers and the Admin API.
 
-**Stays in Medusa:** carts, checkout, payments, orders, customers and auth, the admin, workflows,
-subscribers, jobs and plugins. Medusa's module system, dependency injection and workflow engine
-are not reimplemented.
+**Still in Medusa today:** carts, checkout, payments, orders, auth, the admin, workflows,
+subscribers and jobs. The plan is to port all of Medusa's own backend, phase by phase; a store's
+own code (its routes, subscribers, payment provider) is not part of rustdusa.
+
+### One reader instead of 300 routes
+
+Medusa's routes are mostly the same thing: pick the fields, load an entity and its relations,
+write JSON. rustdusa does not repeat that per route. `reference/` holds a plain Medusa that dumps
+its own data model (126 entities) and the query config of its routes as JSON; `fields.rs` ports
+Medusa's field selection (tested on 510 cases produced by Medusa's own code); `graph.rs` reads any
+entity the way Medusa's ORM does and writes Medusa's keys in Medusa's order. A ported read route
+is a filter, a page and a few lines of what is special about it.
 
 ## How a route is ported
 
@@ -81,8 +93,9 @@ are not reimplemented.
    disposable copy of the database.
 2. **Port.** The route is written in Rust (axum + sqlx on the same Postgres schema). No amount is
    computed: prices are copied from Postgres and written the way Medusa writes them.
-3. **Check.** Every recorded case must match: status, body and headers that matter. Volatile
-   fields (timestamps, generated ids) are normalized on both sides.
+3. **Check.** Every recorded case must match: status, body and headers that matter. Reads are
+   also compared byte for byte on running servers (`tools/compare_reads.py`), and writes as whole
+   scenarios (`tools/check.sh`): same answers, same database rows, same events.
 4. **Switch on.** The front door serves that route; everything else still goes to Medusa. The
    fallback rate is tracked until the catalog no longer touches Node.
 

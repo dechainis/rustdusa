@@ -1145,6 +1145,7 @@ dependencies = [
  "bytes",
  "chrono",
  "form_urlencoded",
+ "futures-util",
  "hmac",
  "reqwest",
  "serde",

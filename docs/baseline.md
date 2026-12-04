@@ -82,6 +82,22 @@ Postgres in Docker: with 20 connections it served 264.8 req/s (74 ms p50), with 
 (60 ms p50), in 15 s runs. Medusa's own process was the limit on its side (132% CPU, one
 Node.js event loop).
 
+## `GET /store/products` on the generic reader (2026-12-04)
+
+The route was then rebuilt on the generic reader (`graph.rs`), which takes any `fields`, variants
+with options and managed inventory, at the cost of more and heavier queries (`to_jsonb` rows, more
+checks). Same test, back to back, on a busier machine (other servers of the checker running):
+
+| Metric | Medusa | rustdusa |
+| --- | --- | --- |
+| RSS peak | 805 MB | 41 MB |
+| Throughput | 55.3 req/s (1,640 responses) | 154.6 req/s (4,617 responses) |
+| Latency p50 / p99 | 361.8 / 412.0 ms | 128.0 / 168.0 ms |
+| CPU average | 136% | 74% |
+
+One request alone takes about 17 ms. The README quotes this run, since it is the code that is
+there now; the hand-written version above was faster (187.6 req/s, 24 MB).
+
 ## Medusa in production mode (2026-12-04)
 
 Everything above ran Medusa with `medusa start` in development mode. To check that this did not

@@ -63,6 +63,21 @@ pub struct Graph<'a> {
     loaded: HashMap<&'static str, HashMap<String, Raw>>,
     /// `{ "id": ... }` references written for rows not loaded, to confirm they exist.
     references: Vec<(&'static str, String)>,
+    computed: Vec<Computed>,
+    relation_sql: Vec<(&'static str, &'static str, String, &'static str)>,
+    root_pivot_joins: String,
+}
+
+/// Values a route works out itself for a level of the tree, because they come from another
+/// module (a variant's calculated price) or from the route's own code (its stock).
+struct Computed {
+    entity: &'static str,
+    name: &'static str,
+    /// Per row key. A row without a value makes the reader decline.
+    values: HashMap<String, Value>,
+    /// Set after the query by Medusa's route (`variant.inventory_quantity = ...`): written last,
+    /// and only for the rows that have a value.
+    appended: bool,
 }
 
 impl<'a> Graph<'a> {
@@ -72,7 +87,73 @@ impl<'a> Graph<'a> {
             module,
             loaded: HashMap::new(),
             references: Vec::new(),
+            computed: Vec::new(),
+            relation_sql: Vec::new(),
+            root_pivot_joins: String::new(),
         }
+    }
+
+    /// A relation `name` of `entity` that lives in another module: the reader does not load it
+    /// and writes `values` (by the row's key) where Medusa writes that relation.
+    pub fn with_computed(
+        mut self,
+        entity: &'static str,
+        name: &'static str,
+        values: HashMap<String, Value>,
+    ) -> Self {
+        self.computed.push(Computed {
+            entity,
+            name,
+            values,
+            appended: false,
+        });
+        self
+    }
+
+    /// A property Medusa's route sets on each `entity` after its query: written last, for the
+    /// rows that have a value.
+    pub fn with_appended(
+        mut self,
+        entity: &'static str,
+        name: &'static str,
+        values: HashMap<String, Value>,
+    ) -> Self {
+        self.computed.push(Computed {
+            entity,
+            name,
+            values,
+            appended: true,
+        });
+        self
+    }
+
+    /// Reads the to-many relation `name` of `entity` with this statement instead of the model's:
+    /// it must select `owner_key` and `{select}` from the target as `x`, for owners `in ({list})`.
+    /// The rows are written as Medusa writes them under `written_under` (the entity Medusa
+    /// really loaded them from), which decides the back-reference they leave out.
+    pub fn with_relation_sql(
+        mut self,
+        entity: &'static str,
+        name: &'static str,
+        sql: &str,
+        written_under: &'static str,
+    ) -> Self {
+        self.relation_sql
+            .push((entity, name, sql.to_owned(), written_under));
+        self
+    }
+
+    /// Joins Medusa's ORM adds to the pivot queries of the root entity (the root and the to-one
+    /// relations it joined), so Postgres plans them, and orders their rows, the same way.
+    pub fn with_root_pivot_joins(mut self, joins: &str) -> Self {
+        self.root_pivot_joins = format!(" {joins}");
+        self
+    }
+
+    fn computed(&self, entity: &str, name: &str) -> Option<&Computed> {
+        self.computed
+            .iter()
+            .find(|c| c.entity == entity && c.name == name)
     }
 
     /// The entities with these primary keys, in this order, shaped by `node`. `Ok(None)` when
@@ -98,7 +179,7 @@ impl<'a> Graph<'a> {
             );
             read(self.db, &sql, entity).await?
         };
-        let Some(level) = self.load(entity_name, rows, node).await? else {
+        let Some(level) = self.load(entity_name, rows, node, true).await? else {
             return Ok(None);
         };
 
@@ -129,6 +210,7 @@ impl<'a> Graph<'a> {
         entity_name: &'static str,
         rows: Vec<Raw>,
         node: &'s Node,
+        root: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Option<Level>, sqlx::Error>> + Send + 's>> {
         Box::pin(async move {
             let entity = model::entity(self.module, entity_name);
@@ -138,10 +220,13 @@ impl<'a> Graph<'a> {
                     registry.insert(k, r.clone());
                 }
             }
-            let mut children = Vec::new();
+            let mut plans = Vec::new();
             for (name, child_node) in &node.children {
+                if self.computed(entity_name, name).is_some() {
+                    continue;
+                }
                 // A relation of this entity in its own module; anything else (a link to
-                // another module, a computed field) is not read here.
+                // another module the route did not compute) is not read here.
                 let Some(prop) = entity
                     .prop(name)
                     .filter(|p| !p.is_scalar() && !p.is_foreign_key())
@@ -190,7 +275,16 @@ impl<'a> Graph<'a> {
                     let Some(list) = in_list(owners.iter().map(String::as_str)) else {
                         return Ok(None);
                     };
-                    if prop.kind == "1:m" {
+                    if let Some((_, _, custom, _)) = self
+                        .relation_sql
+                        .iter()
+                        .find(|(e, r, _, _)| *e == entity_name && r == name)
+                    {
+                        let sql = custom
+                            .replace("{select}", &select_expr(target, "x"))
+                            .replace("{list}", &list);
+                        (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
+                    } else if prop.kind == "1:m" {
                         let Some(fk) = prop
                             .mapped_by
                             .as_deref()
@@ -229,11 +323,16 @@ impl<'a> Graph<'a> {
                             .unwrap_or_default();
                         let sql = format!(
                             "select p0.\"{own}\" as owner_key, {} from \"{pivot}\" as p0 \
-                             inner join \"{}\" as x on p0.\"{inv}\" = x.\"{}\" \
+                             inner join \"{}\" as x on p0.\"{inv}\" = x.\"{}\"{} \
                              where p0.\"{own}\" in ({list}) {live}{order}",
                             select_expr(target, "x"),
                             target.table,
-                            target.pk()
+                            target.pk(),
+                            if root {
+                                self.root_pivot_joins.as_str()
+                            } else {
+                                ""
+                            }
                         );
                         (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
                     } else {
@@ -241,18 +340,36 @@ impl<'a> Graph<'a> {
                     }
                 };
 
-                // No keys to look up: Medusa's ORM does not run the query either.
-                let found = if sql.contains(" in ()") {
-                    vec![]
-                } else {
-                    read_keyed(
-                        self.db,
-                        &sql,
-                        target,
-                        (key_column == "owner_key").then_some("owner_key"),
-                    )
-                    .await?
-                };
+                plans.push((
+                    name,
+                    child_node,
+                    target_name,
+                    target,
+                    many,
+                    owner_key,
+                    sql,
+                    key_column,
+                ));
+            }
+
+            // The relations of a level do not depend on each other: read them together.
+            let db = self.db;
+            let results = futures_util::future::try_join_all(plans.iter().map(
+                |(_, _, _, target, _, _, sql, key_column)| async move {
+                    // No keys to look up: Medusa's ORM does not run the query either.
+                    if sql.contains(" in ()") {
+                        return Ok(vec![]);
+                    }
+                    let owner = (key_column == "owner_key").then_some("owner_key");
+                    read_keyed(db, sql, target, owner).await
+                },
+            ))
+            .await?;
+
+            let mut children = Vec::with_capacity(plans.len());
+            for ((name, child_node, target_name, _, many, owner_key, _, key_column), found) in
+                plans.into_iter().zip(results)
+            {
                 let mut index: HashMap<String, Vec<usize>> = HashMap::new();
                 let mut child_rows = Vec::with_capacity(found.len());
                 for (i, (owner, row)) in found.into_iter().enumerate() {
@@ -265,7 +382,10 @@ impl<'a> Graph<'a> {
                     }
                     child_rows.push(row);
                 }
-                let Some(level) = self.load(target_name, child_rows, child_node).await? else {
+                let Some(level) = self
+                    .load(target_name, child_rows, child_node, false)
+                    .await?
+                else {
                     return Ok(None);
                 };
                 children.push(Child {
@@ -285,6 +405,18 @@ impl<'a> Graph<'a> {
         })
     }
 
+    /// Whether `node`, at `level`, asks for something another module provides, at any depth.
+    fn reaches_other_module(&self, level: &Level, node: &Node) -> bool {
+        node.children.iter().any(|(name, child_node)| {
+            self.computed(level.entity_name, name).is_some()
+                || level
+                    .children
+                    .iter()
+                    .find(|c| &c.name == name)
+                    .is_some_and(|c| self.reaches_other_module(&c.level, child_node))
+        })
+    }
+
     fn serialize(
         &mut self,
         level: &Level,
@@ -294,37 +426,42 @@ impl<'a> Graph<'a> {
     ) -> Option<Value> {
         let raw = &level.rows[i];
         let entity = level.entity;
+        let key = raw.get(entity.pk()).and_then(key_text);
 
-        // The relations asked for, each already shaped.
-        let mut relations: Vec<(&str, Value)> = Vec::with_capacity(level.children.len());
-        for child in &level.children {
-            let child_node = node.child(&child.name)?;
-            let key = raw.get(&child.owner_key).and_then(key_text);
-            let found = key.as_ref().and_then(|k| child.index.get(k));
+        // The relations asked for, each already shaped, in the order of the field tree.
+        let mut relations: Vec<(&str, Value)> = Vec::with_capacity(node.children.len());
+        for (name, child_node) in &node.children {
+            if let Some(c) = self.computed(level.entity_name, name) {
+                relations.push((name.as_str(), c.values.get(key.as_ref()?)?.clone()));
+                continue;
+            }
+            let child = level.children.iter().find(|c| &c.name == name)?;
+            let under = self
+                .relation_sql
+                .iter()
+                .find(|(e, r, _, _)| *e == level.entity_name && r == name)
+                .map(|(_, _, _, written_under)| *written_under)
+                .unwrap_or(level.entity_name);
+            let owner = raw.get(&child.owner_key).and_then(key_text);
+            let found = owner.as_ref().and_then(|k| child.index.get(k));
             let value = if child.many {
                 let mut items = Vec::new();
                 for &j in found.map(Vec::as_slice).unwrap_or_default() {
-                    items.push(self.serialize(
-                        &child.level,
-                        j,
-                        child_node,
-                        Some(level.entity_name),
-                    )?);
+                    items.push(self.serialize(&child.level, j, child_node, Some(under))?);
                 }
                 Value::Array(items)
             } else {
                 match found.and_then(|f| f.first()) {
-                    Some(&j) => {
-                        self.serialize(&child.level, j, child_node, Some(level.entity_name))?
-                    }
+                    Some(&j) => self.serialize(&child.level, j, child_node, Some(under))?,
                     None => Value::Null,
                 }
             };
-            relations.push((child.name.as_str(), value));
+            relations.push((name.as_str(), value));
         }
 
         let mut out = Map::new();
         if node.star() {
+            // The ORM's serializer: columns and to-one references in definition order...
             for prop in &entity.properties {
                 if prop.hidden {
                     continue;
@@ -370,7 +507,22 @@ impl<'a> Graph<'a> {
                     out.insert(prop.name.clone(), value);
                 }
             }
+            // ...then the collections asked for, also in definition order...
+            for prop in &entity.properties {
+                if (prop.kind == "1:m" || prop.kind == "m:n")
+                    && let Some((_, v)) = relations.iter().find(|(n, _)| *n == prop.name)
+                {
+                    out.insert(prop.name.clone(), v.clone());
+                }
+            }
+            // ...and what other modules add, in the order of the field tree.
+            for (name, value) in relations {
+                if !out.contains_key(name) {
+                    out.insert(name.to_owned(), value);
+                }
+            }
         } else {
+            // `filterFields`: the fields in their order, then the relations.
             if node.fields.is_empty() {
                 return None;
             }
@@ -389,10 +541,35 @@ impl<'a> Graph<'a> {
                     out.insert(f.clone(), v.clone());
                 }
             }
+            // Relations that reach into another module come first: Medusa's query planner
+            // registers their path before the others.
+            let first: Vec<bool> = node
+                .children
+                .iter()
+                .map(|(name, child_node)| {
+                    level
+                        .children
+                        .iter()
+                        .find(|c| &c.name == name)
+                        .is_some_and(|c| self.reaches_other_module(&c.level, child_node))
+                })
+                .collect();
+            for pass in [true, false] {
+                for ((name, value), reaches) in relations.iter().zip(&first) {
+                    if *reaches == pass && !out.contains_key(*name) {
+                        out.insert((*name).to_owned(), value.clone());
+                    }
+                }
+            }
         }
-        for (name, value) in relations {
-            if !out.contains_key(name) {
-                out.insert(name.to_owned(), value);
+        // What Medusa's route sets on the object after the query.
+        for c in self
+            .computed
+            .iter()
+            .filter(|c| c.appended && c.entity == level.entity_name)
+        {
+            if let Some(v) = key.as_ref().and_then(|k| c.values.get(k)) {
+                out.insert(c.name.to_owned(), v.clone());
             }
         }
         Some(Value::Object(out))
