@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["crates/rustdusa-server"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/dechainis/rustdusa"
