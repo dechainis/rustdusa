@@ -82,11 +82,25 @@ Postgres in Docker: with 20 connections it served 264.8 req/s (74 ms p50), with 
 (60 ms p50), in 15 s runs. Medusa's own process was the limit on its side (132% CPU, one
 Node.js event loop).
 
+## Medusa in production mode (2026-12-04)
+
+Everything above ran Medusa with `medusa start` in development mode. To check that this did not
+handicap it, Medusa was also built (`medusa build`) and started from `.medusa/server` with
+`NODE_ENV=production`, same database and settings, and measured the same way. Its answers were
+the same bytes as rustdusa's.
+
+| Route | Throughput | Latency p50 / p99 | RSS peak | CPU average |
+| --- | --- | --- | --- | --- |
+| `/store/products` (home tab) | 48.7 req/s | 386 / 1,001 ms | 882 MB | 135% |
+| `/store/product-categories` | 241.7 req/s | 81.5 / 117.7 ms | 791 MB | 109% |
+
+Within a few percent of development mode (46.0 and 235.9 req/s), with more memory. The README
+compares against the development-mode runs, measured back to back with rustdusa.
+
 ## What this does not say
 
 - Postgres CPU and memory are not counted; they stay the same whoever serves the route.
-- `NODE_ENV=production` and a `medusa build` output may change Medusa's numbers. A production-mode
-  baseline will be added next to this one.
+- Production mode was measured once per route (above), not back to back with rustdusa.
 - A laptop is not a server. Ratios between Medusa and Rust on the same machine mean more than the
   absolute numbers.
 - Medusa keeps running beside rustdusa for every route not ported and everything that writes. The
