@@ -110,7 +110,7 @@ its own 401s and keeps its other auth paths. `orders` (another module) goes to M
 
 Checked by `scenarios/customer-account.json`: register, create the customer, log in, add
 addresses, update, with the profile and the addresses read in between; 20 steps, same answers,
-rows and events, 11 of them answered by rustdusa.
+rows and events, 10 of them answered by rustdusa.
 
 ## `GET /store/products`
 
