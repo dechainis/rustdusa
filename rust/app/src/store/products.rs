@@ -21,7 +21,7 @@
 //! - `variants.images` is the product's images not assigned to a variant (a page with an
 //!   assignment goes to Medusa), and option values are those linked to the product.
 
-use super::{MAX_LIMIT, Page, answerable, digits, js_number, or_forward, reply};
+use super::{MAX_LIMIT, Page, answerable, digits, is_id, js_number, or_forward, reply};
 use crate::{
     Shared,
     fields::{self, Node},
@@ -166,11 +166,6 @@ fn parse(raw: Option<&str>) -> Option<Query> {
         with_price,
         with_inventory,
     })
-}
-
-/// An id as Medusa generates them (`prod_01...`).
-fn is_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 async fn build(db: &PgPool, token: &str, q: &Query) -> Result<Option<Response>, sqlx::Error> {

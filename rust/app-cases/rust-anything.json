@@ -4,6 +4,12 @@
   "run": [
     "tools/original.sh"
   ],
+  "normalize": [
+    "timestamps"
+  ],
+  "normalizers": {
+    "pgtime": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?\\+00"
+  },
   "timeout_secs": 30,
   "http": {
     "ready_secs": 120,

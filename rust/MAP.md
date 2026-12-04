@@ -16,7 +16,7 @@ frontend and stays as it is. A store's own code is out of scope ([ADR-002](DECIS
 the original · ADR-004 equivalence bar · ADR-005 same database and wire · ADR-006 stack ·
 ADR-007 answer only what is understood · ADR-008 generic reader · ADR-009 scenarios and recorded
 cases · ADR-010 events on Medusa's bus · ADR-011 layout · ADR-012 checkpoints (proposed) ·
-ADR-013 scope of the Admin API (proposed) · ADR-014 cutover (proposed).
+ADR-013 scope of the Admin API (proposed) · ADR-014 cutover (proposed) · ADR-015 recorded cases normalize dates.
 
 Terms: [GLOSSARY.md](GLOSSARY.md). Rules every unit keeps: [RULES.md](RULES.md)
 (`rust-anything rules .`). What each ported route does: [../docs/routes.md](../docs/routes.md).
@@ -51,11 +51,11 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-19 of 497 endpoints answered by rustdusa (3.8%).
+20 of 497 endpoints answered by rustdusa (4.0%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | partial | 1/12 | session 2026-12-04 | `GET /store/carts/:id` done: 54 cases, replay 181/181. Next: the writes, which need the events ([research/events.md](research/events.md)) |
+| `store/carts` | partial | 2/12 | session 2026-12-04 | done: `GET /store/carts/:id`, `POST /store/carts` (region only). Next: line items |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 3/8 |  |  |

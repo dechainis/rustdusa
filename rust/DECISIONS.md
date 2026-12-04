@@ -124,3 +124,14 @@ Context: The user decides when a deployment switches.
 Decision: Run rustdusa in front of Medusa first (it already is the front door), watch the
 fallback log on real traffic, and switch Medusa off only when it stays empty.
 Consequences: `rust-anything app shadow` can check a build on live traffic before that.
+
+## ADR-015: Recorded cases normalize dates
+Status: accepted (2026-12-04)
+Context: A write sets `created_at` to now. rust-anything turns into wildcards only what differed
+between its two recording runs (minutes and seconds), so a case recorded at 21:xx failed at
+22:xx.
+Decision: `tools/record.sh` records with `--normalize timestamps` and a normalizer for the dates
+of the database dump. That reads are exact to the byte, dates included, stays checked by
+`tools/compare_reads.py`; the dates a write sets, by the scenarios (`tools/check.sh`), which
+blank only dates written during the run.
+Consequences: A recorded case alone does not prove a date's format; the other two checks do.

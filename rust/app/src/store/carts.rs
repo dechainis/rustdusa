@@ -1,5 +1,5 @@
-//! `GET /store/carts/:id`, as Medusa 2.23 answers it (`@medusajs/medusa/dist/api/store/carts`),
-//! with any `fields` the route allows.
+//! `GET /store/carts/:id` and `POST /store/carts`, as Medusa 2.23 answers them
+//! (`@medusajs/medusa/dist/api/store/carts`), with any `fields` the route allows.
 //!
 //! The cart, its items, shipping methods, addresses and credit lines are the cart module's; the
 //! customer, the region, each item's product, the promotions and the payment collection live in
@@ -15,11 +15,20 @@
 //! - an unknown id answers `404 Cart with id '<id>' not found`.
 //!
 //! `raw_*` totals (the decimal behind each number) go to Medusa.
+//!
+//! Creating a cart is Medusa's `createCartWorkflow`, for the request a storefront starts with: a
+//! body of `{ "region_id": ... }`, no customer. It inserts the cart (the region's currency, the
+//! publishable key's sales channel), publishes `cart.cart.created` and `cart.created` on Medusa's
+//! bus ([`crate::events`]), and answers the cart as a read would. Anything more in the body
+//! (items, an email, addresses, promotions), a logged-in customer, a key with several sales
+//! channels, or a region with a single country (Medusa then creates a shipping address) goes to
+//! Medusa.
 
-use super::{answerable, or_forward, plain_query, reply, take_fields};
+use super::{answerable, is_id, new_id, or_forward, plain_query, reply, take_fields};
 use crate::{
     Shared,
     decimal::Dec,
+    events::Event,
     fields::Node,
     graph::Graph,
     medusa_http,
@@ -28,10 +37,10 @@ use crate::{
 use axum::{
     body::Body,
     extract::{Path, Request, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::Response,
 };
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 
@@ -75,6 +84,152 @@ pub async fn retrieve(
         _ => Ok(None),
     };
     or_forward(&state, req, "cart", answer).await
+}
+
+pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let (parts, body) = req.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 2 << 20).await else {
+        return medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({ "type": "invalid_data", "message": "request body could not be read" }),
+        );
+    };
+    let answer = create_cart(&state, &parts.headers, parts.uri.query(), &bytes).await;
+    let req = Request::from_parts(parts, Body::from(bytes));
+    or_forward(&state, req, "create cart", answer).await
+}
+
+async fn create_cart(
+    state: &Shared,
+    headers: &HeaderMap,
+    query: Option<&str>,
+    body: &[u8],
+) -> Result<Option<Response>, sqlx::Error> {
+    // What this route understands: an anonymous request with a JSON body of only a region.
+    let anonymous =
+        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    let region_id = serde_json::from_slice::<Value>(body).ok().and_then(|v| {
+        let body = v.as_object()?;
+        let region = body.get("region_id")?.as_str()?;
+        (body.len() == 1 && is_id(region)).then(|| region.to_owned())
+    });
+    let node = plain_query(query).and_then(|mut q| {
+        let node = take_fields(&mut q, CONFIG);
+        (q.is_empty() && !asks_for_raw(&node)).then_some(node)
+    });
+    let (Some(events), Some(region_id), Some(node), true, true) =
+        (state.events.as_ref(), region_id, node, anonymous, is_json)
+    else {
+        return Ok(None);
+    };
+    if !answerable(state, headers).await {
+        return Ok(None);
+    }
+    let db = &state.db;
+    let token = headers
+        .get("x-publishable-api-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+
+    // `ensurePublishableKeyAndSalesChannelMatch`, `findSalesChannelStep`, `findOneOrAnyRegionStep`.
+    let channels = sqlx::query_scalar::<_, String>(
+        "select s.id from api_key a \
+         join publishable_api_key_sales_channel l \
+           on l.publishable_key_id = a.id and l.deleted_at is null \
+         left join sales_channel s on s.id = l.sales_channel_id and s.deleted_at is null \
+         where a.token = $1 and a.type = 'publishable' and a.deleted_at is null",
+    )
+    .bind(token)
+    .fetch_all(db);
+    let region = sqlx::query_as::<_, (String, i64)>(
+        "select r.currency_code, (select count(*) from region_country c \
+           where c.region_id = r.id and c.deleted_at is null) \
+         from region r where r.id = $1 and r.deleted_at is null",
+    )
+    .bind(&region_id)
+    .fetch_optional(db);
+    let (channels, region) = tokio::try_join!(channels, region)?;
+    let ([channel], Some((currency, countries))) = (channels.as_slice(), region) else {
+        return Ok(None);
+    };
+    // With one country, Medusa starts the cart with a shipping address for it.
+    if countries == 1 {
+        return Ok(None);
+    }
+
+    // `createCartsStep`.
+    let id = new_id("cart");
+    let now = chrono::Utc::now();
+    let now =
+        now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000));
+    sqlx::query(
+        "insert into cart (id, region_id, sales_channel_id, currency_code, created_at, updated_at) \
+         values ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(&id)
+    .bind(&region_id)
+    .bind(channel)
+    .bind(&currency)
+    .bind(now)
+    .execute(db)
+    .await?;
+
+    // The module's own event, then the workflow's, in one group as Medusa releases them.
+    let group = ulid::Ulid::new().to_string();
+    let module: Map<String, Value> = [
+        ("source", "cart"),
+        ("object", "cart"),
+        ("action", "created"),
+        ("eventGroupId", group.as_str()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.into()))
+    .collect();
+    let workflow: Map<String, Value> = [("eventGroupId".to_owned(), group.as_str().into())]
+        .into_iter()
+        .collect();
+    let published = events
+        .emit(vec![
+            Event {
+                name: "cart.cart.created",
+                data: json!({ "id": id }),
+                metadata: module,
+                internal: true,
+            },
+            Event {
+                name: "cart.created",
+                data: json!({ "id": id }),
+                metadata: workflow,
+                internal: false,
+            },
+        ])
+        .await;
+    if let Err(err) = published {
+        eprintln!("rustdusa: cart {id} created, but its events were not published: {err}");
+    }
+
+    // The answer is the cart as a read gives it. The cart exists now, so a read this route
+    // declines is asked of Medusa instead of forwarding the creation.
+    match cart(db, id.clone(), &node).await? {
+        Some(response) => Ok(Some(response)),
+        None => {
+            let uri = match query {
+                Some(q) => format!("/store/carts/{id}?{q}"),
+                None => format!("/store/carts/{id}"),
+            };
+            let mut read = Request::new(Body::empty());
+            *read.uri_mut() = uri.parse().expect("an id and the request's own query");
+            if let Some(key) = headers.get("x-publishable-api-key") {
+                read.headers_mut()
+                    .insert("x-publishable-api-key", key.clone());
+            }
+            Ok(Some(state.upstream.forward(read).await))
+        }
+    }
 }
 
 /// Whether any level asks for a `raw_*` field: the totals' raw twins are not written here.

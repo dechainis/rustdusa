@@ -130,6 +130,28 @@ Checked with 54 recorded cases (four carts: empty, with items, ready to pay, com
 payment; 49 `fields` variations) and with the totals of 14 carts computed by Medusa's own
 function.
 
+## `POST /store/carts`
+
+Code: [`store/carts.rs`](../rust/app/src/store/carts.rs) (`create`),
+[`events.rs`](../rust/app/src/events.rs). The first write served by rustdusa: Medusa's
+`createCartWorkflow` for the request a storefront starts with.
+
+**Answered in Rust when** the request is anonymous (no `Authorization`, no `Cookie`), its JSON
+body is exactly `{"region_id": "<id>"}`, the publishable key has one sales channel, the region
+exists and has more than one country, and `REDIS_URL` is set.
+
+**What it does, as Medusa does:** inserts the cart (the region's currency, the key's sales
+channel, `created_at` equal to `updated_at`, to the millisecond), publishes `cart.cart.created`
+then `cart.created` on Medusa's bus, and answers the cart exactly as `GET /store/carts/:id`
+would, with the request's `fields`.
+
+**Sent to Medusa:** anything else in the body (items, an email, addresses, a currency, promotion
+codes, metadata), a logged-in customer, a key with several sales channels, a region with a single
+country (Medusa starts that cart with a shipping address), an unknown region.
+
+Checked by the recorded case (answer, the row, the two events) and by
+`scenarios/cart-basic.json`, where Medusa then adds items to the cart rustdusa created.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

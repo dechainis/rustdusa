@@ -1,14 +1,38 @@
-# Events (to research before the first write is ported)
+# Events
 
-Open. What is known so far, from `node_modules/@medusajs/event-bus-redis/dist/services/event-bus-redis.js`
-and from the events a scenario records:
+How Medusa publishes an event, and how rustdusa publishes the same one. Ported in
+`rust/app/src/events.rs`; checked by every recorded write (the events are part of each case's
+effects) and by the scenarios.
 
-- The bus is a BullMQ queue (`events-queue` by default) on Redis; jobs are added with
-  `removeOnComplete: true`; a worker in each Medusa process runs the subscribers.
-- Events of a workflow are grouped and released when it ends.
-- A cart flow publishes module events (`cart.cart.created`, `cart.line-item.created`) and
-  workflow events (`cart.created`, `cart.updated`): 13 events for `scenarios/cart-basic.json`.
+Sources:
+- `node_modules/@medusajs/event-bus-redis/dist/services/event-bus-redis.js`: `emit`,
+  `buildEvents`, `groupEvents`, `releaseGroupedEvents`, `addJobs`
+- `node_modules/bullmq/dist/cjs/classes/redis-queue-backend.js`: `addJobToTransaction`,
+  `addPrioritizedJobArgs`; `dist/cjs/scripts/addPrioritizedJob-9.js` (BullMQ 6.7.6)
+- Redis `MONITOR` while Medusa created a cart (the ground truth for the arguments)
 
-To find out before porting a write: the exact job payload and options BullMQ stores, how
-grouped events are staged, and the smallest faithful way to add a job from Rust (BullMQ's own
-Lua script). The checker already compares the events of each scenario.
+Facts:
+- The bus is a BullMQ queue named `events-queue` with the key prefix `RedisEventBusService`, in
+  the Redis database of `REDIS_URL`. A worker in each Medusa process runs the subscribers.
+- During a workflow, events are staged in a Redis list (`staging:<eventGroupId>`) and released
+  when it ends, in the order they were staged: the module's own events first
+  (`cart.cart.created`), then the workflow's (`cart.created`).
+- A job is added with BullMQ's `addPrioritizedJob` script: 9 keys (`marker`, `meta`, `id`,
+  `prioritized`, `delayed`, `completed`, `active`, `events`, `pc`) and three arguments: a
+  msgpack array `[prefix, "", name, timestamp, nil x 6]` (the timestamp as a float64), the JSON
+  `{"data": ..., "metadata": ...}`, and the msgpack options.
+- Options: `{removeOnComplete: true, attempts: 1, priority: 100}` for a workflow event; a
+  module's own event has `priority: 2097151` and `internal: true`.
+- Metadata: a module event carries `source`, `object`, `action`; both carry `eventGroupId`,
+  `created_at` and `published_at`.
+
+Differences that do not reach a subscriber:
+- Medusa only adds a job when its own process has a subscriber for the event (or a wildcard
+  one). rustdusa cannot know that and always adds it; a worker with no subscriber drops it.
+- rustdusa does not stage events in Redis: it adds the jobs after its transaction commits.
+- Medusa's workflow engine also keeps transaction state in Redis (`dtrx:*`). rustdusa has no
+  such state: its writes are one database transaction.
+
+The script is dumped from the BullMQ version Medusa uses
+(`reference/src/scripts/dump-bullmq.js` → `rust/app/bullmq/add-prioritized-job.lua`); the
+msgpack is written by hand in `events.rs` and tested against the bytes Medusa sent.

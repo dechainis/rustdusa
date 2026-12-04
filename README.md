@@ -12,8 +12,8 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: 19 of Medusa's 497 endpoints are answered in Rust (the read-only catalog, the
-> customer's profile and reading a cart with its totals); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
+> **Status: 20 of Medusa's 497 endpoints are answered in Rust (the read-only catalog, the
+> customer's profile, reading a cart with its totals, and the first write: creating a cart); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
 > currencies, `/store/customers/me` and `/store/carts/:id` are served from Rust and match Medusa:
 > 181/181 cases recorded
 > on a plain Medusa with rust-anything (answers, database rows and events), 101/101 reads with
@@ -73,6 +73,8 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
 - ✅ `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
 - ✅ `GET /store/customers/me` and its addresses, for a customer's bearer token
+- ✅ `POST /store/carts` for a new empty cart: the row, and Medusa's events published on its
+  Redis bus
 - ✅ `GET /store/carts/:id`, with totals in exact decimals and the customer, region, products,
   promotions and payment collection reached through Medusa's links
 - Next, in [rust/MAP.md](rust/MAP.md): the rest of the Store API (carts, checkout, orders),

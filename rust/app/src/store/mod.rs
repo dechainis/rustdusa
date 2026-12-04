@@ -44,6 +44,16 @@ pub fn digits(s: &str) -> Option<i64> {
     s.parse().ok()
 }
 
+/// An id as Medusa generates them (`prod_01...`).
+pub fn is_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// A new id as Medusa generates them: the entity's prefix and a ULID.
+pub fn new_id(prefix: &str) -> String {
+    format!("{prefix}_{}", ulid::Ulid::new())
+}
+
 /// `limit` and `offset` as a list route takes them.
 #[derive(Debug)]
 pub struct Page {

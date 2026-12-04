@@ -9,11 +9,13 @@
 //! - `MEDUSA_URL`: the Medusa backend everything not ported goes to, e.g. `http://127.0.0.1:9000`
 //! - `DATABASE_URL`: Medusa's Postgres, read-only use
 //! - `JWT_SECRET`: Medusa's `http.jwtSecret`, to recognize logged-in customers
+//! - `REDIS_URL`: Medusa's Redis, where the events of the writes served here are published
 //! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
 mod auth;
 mod decimal;
+mod events;
 mod fields;
 mod graph;
 mod medusa_http;
@@ -38,6 +40,8 @@ pub struct AppState {
     /// `JWT_SECRET`, the secret Medusa signs its tokens with. Without it, routes that need a
     /// logged-in actor are forwarded.
     pub jwt_secret: Option<String>,
+    /// Medusa's event bus (`REDIS_URL`). Without it, routes that write are forwarded.
+    pub events: Option<events::Events>,
 }
 
 pub type Shared = Arc<AppState>;
@@ -66,6 +70,10 @@ async fn main() {
         upstream: proxy::Upstream::new(&env("MEDUSA_URL")),
         ported: std::env::var("RUSTDUSA_PORTED").as_deref() != Ok("off"),
         jwt_secret: std::env::var("JWT_SECRET").ok().filter(|s| !s.is_empty()),
+        events: std::env::var("REDIS_URL")
+            .ok()
+            .filter(|url| !url.is_empty())
+            .and_then(|url| events::Events::new(&url).ok()),
     });
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
@@ -82,6 +90,7 @@ fn router(state: Shared) -> Router {
             "/store/product-categories/{id}",
             read(store::categories::retrieve),
         )
+        .route("/store/carts", write("POST", store::carts::create))
         .route("/store/carts/{id}", read(store::carts::retrieve))
         .route("/store/customers/me", read(store::customers::me))
         .route(
@@ -164,6 +173,24 @@ where
         let handler = handler.clone();
         async move {
             if req.method() == axum::http::Method::GET {
+                handler.call(req, state).await
+            } else {
+                state.upstream.forward(req).await
+            }
+        }
+    })
+}
+
+/// A ported route for one other method (`"POST"`). The rest of the path is forwarded as it came.
+fn write<H, T>(method: &'static str, handler: H) -> axum::routing::MethodRouter<Shared>
+where
+    H: axum::handler::Handler<T, Shared>,
+    T: 'static,
+{
+    axum::routing::any(move |State(state): State<Shared>, req: Request<Body>| {
+        let handler = handler.clone();
+        async move {
+            if req.method().as_str() == method {
                 handler.call(req, state).await
             } else {
                 state.upstream.forward(req).await
