@@ -5,24 +5,29 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints answered by rustdusa: 20 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-- Recorded cases: 181, replay 181/181 against the front door, fallback rate 16.0% (29/181)
-  ([app-cases/replay-report.md](app-cases/replay-report.md)). The cases include the database
-  rows and events each request leaves; dates are normalized ([ADR-015](DECISIONS.md)).
-- Scenarios: `cart-basic` and `customer-account` pass (`tools/check.sh`).
+- Endpoints answered by rustdusa: 21 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+- Recorded cases: 193, replay 193/193 against the front door, fallback rate 20.2% (39/193)
+  ([app-cases/replay-report.md](app-cases/replay-report.md)). The rate went up because the new
+  cases are mostly requests rustdusa must leave to Medusa (errors, merges). The cases include
+  the database rows and events each request leaves; dates are normalized
+  ([ADR-015](DECISIONS.md)).
+- Scenarios: `cart-basic` (6 of 10 steps answered in Rust) and `customer-account` pass
+  (`tools/check.sh`).
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
-- The first write is served in Rust: `POST /store/carts`, with its events published on Medusa's
-  bus (`events.rs`, [research/events.md](research/events.md)).
+- Writes served in Rust: `POST /store/carts` and `POST /store/carts/:id/line-items`, each for
+  its plain case, with their events published on Medusa's bus.
 
 ## Next unit
 
-`store/carts` is claimed and partial. Next: `POST /store/carts/:id/line-items`
-(`addToCartWorkflow`: variant prices, inventory check, line item rows, tax lines, promotions,
-the payment collection refresh, `cart.line-item.created` and `cart.updated`), recorded as
-`writes-010` and forwarded today. Read the workflow in
-`node_modules/@medusajs/core-flows/dist/cart/workflows/add-to-cart.js` first and write what it
-does in `research/` before porting. Then update and delete of a line item, `POST /store/carts/:id`,
-and creating a cart with items, an email or an address.
+`store/carts` is claimed and partial. Next, in this order:
+
+1. `POST /store/carts/:id/line-items/:line_id` (quantity) and `DELETE` of a line item
+   (`updateLineItemInCartWorkflow`, `deleteLineItemsWorkflow`): recorded as `writes-011` and
+   `writes-013`. Read both workflows and add to [research/add-to-cart.md](research/add-to-cart.md).
+2. Adding a variant already in the cart (the merge in `getLineItemActionsStep`).
+3. `POST /store/carts/:id` (email, addresses): it creates a guest customer and addresses, then
+   tax lines once there is a country: needs the tax module.
+4. The lock: Medusa's locking module, so a write in each server on one cart is serialized.
 
 ## In progress or broken
 

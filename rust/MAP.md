@@ -51,11 +51,11 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-20 of 497 endpoints answered by rustdusa (4.0%).
+21 of 497 endpoints answered by rustdusa (4.2%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | partial | 2/12 | session 2026-12-04 | done: `GET /store/carts/:id`, `POST /store/carts` (region only). Next: line items |
+| `store/carts` | partial | 3/12 | session 2026-12-04 | done: `GET /store/carts/:id`, `POST /store/carts` (region only), `POST .../line-items` (new variant, plain cart). Next: update and delete of a line item, `POST /store/carts/:id` |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 3/8 |  |  |

@@ -44,7 +44,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 
-const CONFIG: &str = "store/carts#retrieveTransformQueryConfig";
+pub const CONFIG: &str = "store/carts#retrieveTransformQueryConfig";
 
 /// The fields that make the cart module compute totals (`shouldIncludeTotals`).
 const TOTAL_FIELDS: [&str; 20] = [
@@ -212,28 +212,38 @@ async fn create_cart(
         eprintln!("rustdusa: cart {id} created, but its events were not published: {err}");
     }
 
-    // The answer is the cart as a read gives it. The cart exists now, so a read this route
-    // declines is asked of Medusa instead of forwarding the creation.
-    match cart(db, id.clone(), &node).await? {
-        Some(response) => Ok(Some(response)),
-        None => {
-            let uri = match query {
-                Some(q) => format!("/store/carts/{id}?{q}"),
-                None => format!("/store/carts/{id}"),
-            };
-            let mut read = Request::new(Body::empty());
-            *read.uri_mut() = uri.parse().expect("an id and the request's own query");
-            if let Some(key) = headers.get("x-publishable-api-key") {
-                read.headers_mut()
-                    .insert("x-publishable-api-key", key.clone());
-            }
-            Ok(Some(state.upstream.forward(read).await))
-        }
+    answer_cart(state, &id, &node, headers, query)
+        .await
+        .map(Some)
+}
+
+/// The answer of a write on a cart: the cart as a read gives it. The write is done, so a read
+/// this route declines is asked of Medusa instead of forwarding the write again.
+pub async fn answer_cart(
+    state: &Shared,
+    id: &str,
+    node: &Node,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> Result<Response, sqlx::Error> {
+    if let Some(response) = cart(&state.db, id.to_owned(), node).await? {
+        return Ok(response);
     }
+    let uri = match query {
+        Some(q) => format!("/store/carts/{id}?{q}"),
+        None => format!("/store/carts/{id}"),
+    };
+    let mut read = Request::new(Body::empty());
+    *read.uri_mut() = uri.parse().expect("an id and the request's own query");
+    if let Some(key) = headers.get("x-publishable-api-key") {
+        read.headers_mut()
+            .insert("x-publishable-api-key", key.clone());
+    }
+    Ok(state.upstream.forward(read).await)
 }
 
 /// Whether any level asks for a `raw_*` field: the totals' raw twins are not written here.
-fn asks_for_raw(node: &Node) -> bool {
+pub fn asks_for_raw(node: &Node) -> bool {
     node.fields.iter().any(|f| f.starts_with("raw_"))
         || node.children.iter().any(|(_, child)| asks_for_raw(child))
 }

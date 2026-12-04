@@ -152,6 +152,41 @@ country (Medusa starts that cart with a shipping address), an unknown region.
 Checked by the recorded case (answer, the row, the two events) and by
 `scenarios/cart-basic.json`, where Medusa then adds items to the cart rustdusa created.
 
+## `POST /store/carts/:id/line-items`
+
+Code: [`store/cart_items.rs`](../rust/app/src/store/cart_items.rs). Medusa's `addToCartWorkflow`
+([research](../rust/research/add-to-cart.md)), for the case a storefront starts with.
+
+**Answered in Rust when** the request is anonymous, its JSON body is exactly
+`{"variant_id": "<id>", "quantity": <whole number above 0>}`, and:
+
+- the cart is open and has no shipping address, shipping method, payment collection, promotion
+  or locale, and no line item of that variant yet;
+- the store has no automatic promotion;
+- the variant's product is published, and the variant has exactly one plain price in the cart's
+  currency (no price list, rule or quantity tier);
+- a variant that manages inventory has the stock, at the locations of the cart's sales channel,
+  for the quantity asked (and does not allow backorder).
+
+**What it does, as Medusa does:** in one transaction that locks the cart row, inserts the
+`cart_line_item` built from the variant and its product (`title` the product's, `subtitle` the
+variant's, the thumbnail, type and collection names, `requires_shipping`, the unit price and its
+raw decimal, `metadata` `{}`); then publishes `cart.line-item.created` and `cart.updated`, and
+answers the cart as a read would. The cart row itself is not touched, as in Medusa.
+
+**Sent to Medusa:** everything else. A variant already in the cart (Medusa adds to its
+quantity), a cart with an address (tax lines), shipping methods, a payment collection or
+promotions (all refreshed by the workflow), a completed or unknown cart, a draft product, a
+missing price, not enough stock, a fractional quantity, `metadata` or a custom price in the body.
+
+**Known gap:** Medusa serializes writes on a cart with its locking module; rustdusa locks the
+cart row. A write in Medusa and one in rustdusa on the same cart at the same instant are not
+serialized against each other.
+
+Checked by 13 recorded cases (two answered in Rust with the same row and events, the rest
+forwarded with Medusa's own answers) and by `scenarios/cart-basic.json`: rustdusa creates the
+cart and adds two items, then Medusa changes a quantity and removes an item on those rows.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

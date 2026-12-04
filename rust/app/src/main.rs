@@ -92,6 +92,10 @@ fn router(state: Shared) -> Router {
         )
         .route("/store/carts", write("POST", store::carts::create))
         .route("/store/carts/{id}", read(store::carts::retrieve))
+        .route(
+            "/store/carts/{id}/line-items",
+            write("POST", store::cart_items::add),
+        )
         .route("/store/customers/me", read(store::customers::me))
         .route(
             "/store/customers/me/addresses",

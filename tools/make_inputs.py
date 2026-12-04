@@ -4,6 +4,7 @@
   reads.jsonl    every path of scenarios/reads-store.txt
   account.jsonl  the logged-in customer's reads, with a long-lived token for the fixture customer
   carts.jsonl    a cart read with many `fields`
+  items.jsonl    adding line items: the cases answered in Rust and the ones left to Medusa
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
@@ -55,6 +56,8 @@ V = {
     "ORDER": first('"order"'),
     "VARIANT": sql("select v.id from product_variant v join product p on p.id = v.product_id where p.handle = 'shorts' order by v.id limit 1"),
 }
+V["VARIANT_WRAP"] = sql("select v.id from product_variant v join product p on p.id = v.product_id where p.handle = 'gift-wrap' order by v.id limit 1")
+V["VARIANT_DRAFT"] = sql("select v.id from product_variant v join product p on p.id = v.product_id where p.handle = 'draft-cap' order by v.id limit 1")
 V["ITEM"] = first("cart_line_item", f"cart_id = '{V['CART_ITEMS']}'")
 identity = sql(f"select id from auth_identity where app_metadata->>'customer_id' = '{V['CUSTOMER']}'")
 V["TOKEN"] = jwt({
@@ -137,6 +140,23 @@ write("carts.jsonl", [
     for var, name in (("CART_READY", "ready"), ("CART_DONE", "done"))
     for fields in cart_fields
 ] + [("empty no totals", "GET", "/store/carts/${CART_EMPTY}?fields=id,email,*items", KEY, None)])
+
+line = lambda variant, quantity: {"variant_id": "${" + variant + "}", "quantity": quantity}
+write("items.jsonl", [
+    ("add to cart with items", "POST", "/store/carts/${CART_ITEMS}/line-items", KEY, line("VARIANT", 2)),
+    ("add unmanaged variant", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT_WRAP", 3)),
+    ("add same variant again", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT_WRAP", 1)),
+    ("add with fields", "POST", "/store/carts/${CART_ITEMS}/line-items?fields=id,total,*items", KEY, line("VARIANT_WRAP", 1)),
+    ("add to cart with address", "POST", "/store/carts/${CART_READY}/line-items", KEY, line("VARIANT_WRAP", 1)),
+    ("add to completed cart", "POST", "/store/carts/${CART_DONE}/line-items", KEY, line("VARIANT_WRAP", 1)),
+    ("add draft product", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT_DRAFT", 1)),
+    ("add zero", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT", 0)),
+    ("add fraction", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT", 1.5)),
+    ("add too many", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, line("VARIANT", 5000000)),
+    ("add to missing cart", "POST", "/store/carts/cart_missing/line-items", KEY, line("VARIANT", 1)),
+    ("add with metadata", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY,
+     {"variant_id": "${VARIANT}", "quantity": 1, "metadata": {"gift": True}}),
+])
 
 address = {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Munich", "country_code": "de"}
 write("writes.jsonl", [
