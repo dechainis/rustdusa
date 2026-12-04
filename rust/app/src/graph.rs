@@ -17,13 +17,20 @@
 //!   elsewhere (the ORM's identity map), `{ "id": ... }` otherwise. A reference to the kind of
 //!   entity the level hangs from is left out, even when asked for.
 //!
+//! - a relation that lives in another module is followed through Medusa's links (the model's
+//!   `links`): a foreign key on the entity (`cart.customer`), or a link table
+//!   (`cart.promotions`). The parent level then carries the foreign key and the child its key,
+//!   as Medusa's planner injects them. A level's own relations are written first, then the
+//!   foreign-key links, then the link-table ones; a missing one is left out, not `null`;
+//! - big number columns read through a getter (`amount`) are written last in a `*` level.
+//!
 //! Anything it has not been checked against makes it decline (`Ok(None)`), and the route forwards
 //! the request to Medusa: a relation of another module, a column type it does not know, a
 //! reference to a row that is gone.
 
 use crate::fields::Node;
 use crate::medusa_http;
-use crate::model::{self, Entity, Prop};
+use crate::model::{self, Entity, Link, Prop};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
@@ -41,40 +48,70 @@ const RELATION_ORDER: [(&str, &str, &str); 1] = [("Product", "images", "rank asc
 
 /// One entity's rows at a level of the tree, with the relations loaded under them.
 struct Level {
+    module: &'static str,
     entity_name: &'static str,
     entity: &'static Entity,
     rows: Vec<Raw>,
     children: Vec<Child>,
 }
 
+/// Where a relation lives, which decides its place in the answer and what a missing one is.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// The entity's own module.
+    Own,
+    /// Another module, by a foreign key on the entity.
+    ForeignKey,
+    /// Another module, through a link table.
+    Table,
+}
+
 struct Child {
     name: String,
     many: bool,
-    /// For a to-one: the owner's foreign key column. For a to-many: the owner's primary key.
+    kind: Kind,
+    /// The owner's column whose value finds its rows: a foreign key, or the primary key.
     owner_key: String,
     /// Rows of `level` per key value, in the order they were read.
     index: HashMap<String, Vec<usize>>,
     level: Level,
 }
 
+/// A relation to read: where, how, and how its rows are matched to their owners.
+struct Plan<'n> {
+    name: &'n String,
+    node: &'n Node,
+    module: &'static str,
+    entity_name: &'static str,
+    entity: &'static Entity,
+    many: bool,
+    kind: Kind,
+    owner_key: String,
+    sql: String,
+    /// The column of the result that names the owner: `owner_key`, or a column of the row.
+    key_column: String,
+}
+
 pub struct Graph<'a> {
     db: &'a PgPool,
     module: &'static str,
-    /// Every row read by this request, by entity and primary key: the ORM's identity map.
-    loaded: HashMap<&'static str, HashMap<String, Raw>>,
+    /// Every row read by this request, by module, entity and primary key: the ORM's identity
+    /// map.
+    loaded: HashMap<(&'static str, &'static str), HashMap<String, Raw>>,
     /// `{ "id": ... }` references written for rows not loaded, to confirm they exist.
-    references: Vec<(&'static str, String)>,
+    references: Vec<(&'static str, &'static str, String)>,
     computed: Vec<Computed>,
     relation_sql: Vec<(&'static str, &'static str, String, &'static str)>,
     root_pivot_joins: String,
 }
 
 /// Values a route works out itself for a level of the tree, because they come from another
-/// module (a variant's calculated price) or from the route's own code (its stock).
+/// module (a variant's calculated price) or from the route's own code (a cart's totals).
 struct Computed {
     entity: &'static str,
     name: &'static str,
-    /// Per row key. A row without a value makes the reader decline.
+    /// Per row key. As a relation, a row without a value makes the reader decline; as a field,
+    /// it is left out.
     values: HashMap<String, Value>,
     /// Set after the query by Medusa's route (`variant.inventory_quantity = ...`): written last,
     /// and only for the rows that have a value.
@@ -94,8 +131,8 @@ impl<'a> Graph<'a> {
         }
     }
 
-    /// A relation `name` of `entity` that lives in another module: the reader does not load it
-    /// and writes `values` (by the row's key) where Medusa writes that relation.
+    /// A relation or a field `name` of `entity` the route provides itself: the reader does not
+    /// load it and writes `values` (by the row's key) where Medusa writes it.
     pub fn with_computed(
         mut self,
         entity: &'static str,
@@ -165,7 +202,9 @@ impl<'a> Graph<'a> {
         ids: &[String],
         node: &Node,
     ) -> Result<Option<Vec<Value>>, sqlx::Error> {
-        let entity = model::entity(self.module, entity_name);
+        let module = self.module;
+        let entity = model::entity(module, entity_name);
+        let node = &self.with_join_keys(module, entity_name, node, true);
         let Some(list) = in_list(ids.iter().map(String::as_str)) else {
             return Ok(None);
         };
@@ -180,7 +219,7 @@ impl<'a> Graph<'a> {
             );
             read(self.db, &sql, entity).await?
         };
-        let Some(level) = self.load(entity_name, rows, node, true).await? else {
+        let Some(level) = self.load(module, entity_name, rows, node, true).await? else {
             return Ok(None);
         };
 
@@ -205,199 +244,323 @@ impl<'a> Graph<'a> {
         Ok(Some(out))
     }
 
+    /// The tree with the keys Medusa's planner adds to follow a link: the foreign key on the
+    /// level that holds it, and the target's key on the level it leads to.
+    fn with_join_keys(
+        &self,
+        module: &'static str,
+        entity_name: &str,
+        node: &Node,
+        root: bool,
+    ) -> Node {
+        let entity = model::entity(module, entity_name);
+        let explicit = |n: &Node| !n.star() && !n.fields.is_empty();
+        let mut out = Node {
+            fields: node.fields.clone(),
+            children: Vec::with_capacity(node.children.len()),
+        };
+        let ensure = |n: &mut Node, key: &str| {
+            if explicit(n) && !n.fields.iter().any(|f| f == key) {
+                n.fields.push(key.to_owned());
+            }
+        };
+        // The cart module returns the key of every nested level, asked for or not.
+        if !root && module == "cart" {
+            ensure(&mut out, entity.pk());
+        }
+        for (name, child) in &node.children {
+            let prepared = if self.computed(entity_name, name).is_some() {
+                clone(child)
+            } else if let Some(target) = entity
+                .prop(name)
+                .filter(|p| !p.is_scalar() && !p.is_foreign_key())
+                .and_then(|p| p.target.as_deref())
+            {
+                self.with_join_keys(module, target, child, false)
+            } else {
+                match model::link(module, entity_name, name) {
+                    Some(Link::ForeignKey {
+                        module: m,
+                        entity: e,
+                        column,
+                        target_key,
+                    }) => {
+                        ensure(&mut out, column);
+                        let mut c = self.with_join_keys(m, e, child, false);
+                        ensure(&mut c, target_key);
+                        c
+                    }
+                    Some(Link::Table {
+                        module: m,
+                        entity: e,
+                        target_key,
+                        ..
+                    }) => {
+                        let mut c = self.with_join_keys(m, e, child, false);
+                        ensure(&mut c, target_key);
+                        c
+                    }
+                    None => clone(child),
+                }
+            };
+            out.children.push((name.clone(), prepared));
+        }
+        out
+    }
+
     /// Loads the relations `node` asks for under `rows`, recursively.
     fn load<'s>(
         &'s mut self,
+        module: &'static str,
         entity_name: &'static str,
         rows: Vec<Raw>,
         node: &'s Node,
         root: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Option<Level>, sqlx::Error>> + Send + 's>> {
         Box::pin(async move {
-            let entity = model::entity(self.module, entity_name);
-            let registry = self.loaded.entry(entity_name).or_default();
+            let entity = model::entity(module, entity_name);
+            let registry = self.loaded.entry((module, entity_name)).or_default();
             for r in &rows {
                 if let Some(k) = r.get(entity.pk()).and_then(key_text) {
                     registry.insert(k, r.clone());
                 }
             }
-            let mut plans = Vec::new();
+            let owners: Vec<String> = rows
+                .iter()
+                .filter_map(|r| key_text(r.get(entity.pk())?))
+                .collect();
+            let Some(owner_list) = in_list(owners.iter().map(String::as_str)) else {
+                return Ok(None);
+            };
+
+            let mut plans: Vec<Plan> = Vec::new();
             for (name, child_node) in &node.children {
                 if self.computed(entity_name, name).is_some() {
                     continue;
                 }
-                // A relation of this entity in its own module; anything else (a link to
-                // another module the route did not compute) is not read here.
-                let Some(prop) = entity
+                let own = entity
                     .prop(name)
-                    .filter(|p| !p.is_scalar() && !p.is_foreign_key())
-                else {
-                    return Ok(None);
-                };
-                let Some(target_name) = prop.target.as_deref() else {
-                    return Ok(None);
-                };
-                let Some((target_name, target)) = model::model().modules[self.module]
-                    .entities
-                    .get_key_value(target_name)
-                    .map(|(k, v)| (k.as_str(), v))
-                else {
-                    return Ok(None);
-                };
-                let live = if target.soft_delete {
-                    "and x.deleted_at is null"
-                } else {
-                    ""
-                };
-
-                let (many, owner_key, sql, key_column) = if prop.is_to_one() {
-                    if prop.mapped_by.is_some() {
-                        return Ok(None);
-                    }
-                    let Some(fk) = prop.join_columns.first() else {
-                        return Ok(None);
-                    };
-                    let Some(list) = in_list(rows.iter().filter_map(|r| r.get(fk)?.as_str()))
-                    else {
-                        return Ok(None);
-                    };
-                    let sql = format!(
-                        "select {} from \"{}\" as x where x.\"{}\" in ({list}) {live}",
-                        select_expr(target, "x"),
-                        target.table,
-                        target.pk()
-                    );
-                    (false, fk.clone(), sql, target.pk().to_owned())
-                } else {
-                    let owners: Vec<String> = rows
-                        .iter()
-                        .filter_map(|r| key_text(r.get(entity.pk())?))
-                        .collect();
-                    let Some(list) = in_list(owners.iter().map(String::as_str)) else {
-                        return Ok(None);
-                    };
-                    if let Some((_, _, custom, _)) = self
-                        .relation_sql
-                        .iter()
-                        .find(|(e, r, _, _)| *e == entity_name && r == name)
-                    {
-                        let sql = custom
-                            .replace("{select}", &select_expr(target, "x"))
-                            .replace("{list}", &list);
-                        (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
-                    } else if prop.kind == "1:m" {
-                        let Some(fk) = prop
-                            .mapped_by
-                            .as_deref()
-                            .and_then(|m| target.prop(m))
-                            .and_then(|back| back.join_columns.first())
-                        else {
+                    .filter(|p| !p.is_scalar() && !p.is_foreign_key());
+                let plan = match own {
+                    Some(prop) => {
+                        let Some((target_name, target)) = prop.target.as_deref().and_then(|t| {
+                            model::model().modules[module]
+                                .entities
+                                .get_key_value(t)
+                                .map(|(k, v)| (k.as_str(), v))
+                        }) else {
                             return Ok(None);
                         };
-                        let order = RELATION_ORDER
-                            .iter()
-                            .find(|(e, r, _)| *e == entity_name && r == name)
-                            .map(|(_, _, o)| format!(" order by x.{o}"))
-                            .unwrap_or_default();
-                        let live = live
-                            .strip_prefix("and ")
-                            .map(|l| format!("{l} and "))
-                            .unwrap_or_default();
-                        let sql = format!(
-                            "select {} from \"{}\" as x where {live}x.\"{fk}\" in ({list}){order}",
-                            select_expr(target, "x"),
-                            target.table,
-                        );
-                        (true, entity.pk().to_owned(), sql, fk.clone())
-                    } else if prop.kind == "m:n" {
-                        let (Some(pivot), Some(own), Some(inv)) = (
-                            prop.pivot_table.as_deref(),
-                            prop.join_columns.first(),
-                            prop.inverse_join_columns.first(),
-                        ) else {
-                            return Ok(None);
-                        };
-                        let order = prop
-                            .fixed_order_column
-                            .as_deref()
-                            .map(|c| format!(" order by p0.\"{c}\" asc"))
-                            .unwrap_or_default();
-                        let sql = format!(
-                            "select p0.\"{own}\" as owner_key, {} from \"{pivot}\" as p0 \
-                             inner join \"{}\" as x on p0.\"{inv}\" = x.\"{}\"{} \
-                             where p0.\"{own}\" in ({list}) {live}{order}",
-                            select_expr(target, "x"),
-                            target.table,
-                            target.pk(),
-                            if root {
-                                self.root_pivot_joins.as_str()
-                            } else {
-                                ""
+                        let live = live_clause(target);
+                        let (many, owner_key, sql, key_column) = if prop.is_to_one() {
+                            if prop.mapped_by.is_some() {
+                                return Ok(None);
                             }
-                        );
-                        (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
-                    } else {
-                        return Ok(None);
+                            let Some(fk) = prop.join_columns.first() else {
+                                return Ok(None);
+                            };
+                            let Some(list) =
+                                in_list(rows.iter().filter_map(|r| r.get(fk)?.as_str()))
+                            else {
+                                return Ok(None);
+                            };
+                            let sql = format!(
+                                "select {} from \"{}\" as x where x.\"{}\" in ({list}){live}",
+                                select_expr(target, "x"),
+                                target.table,
+                                target.pk()
+                            );
+                            (false, fk.clone(), sql, target.pk().to_owned())
+                        } else if let Some((_, _, custom, _)) = self
+                            .relation_sql
+                            .iter()
+                            .find(|(e, r, _, _)| *e == entity_name && r == name)
+                        {
+                            let sql = custom
+                                .replace("{select}", &select_expr(target, "x"))
+                                .replace("{list}", &owner_list);
+                            (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
+                        } else if prop.kind == "1:m" {
+                            let Some(fk) = prop
+                                .mapped_by
+                                .as_deref()
+                                .and_then(|m| target.prop(m))
+                                .and_then(|back| back.join_columns.first())
+                            else {
+                                return Ok(None);
+                            };
+                            let order = RELATION_ORDER
+                                .iter()
+                                .find(|(e, r, _)| *e == entity_name && r == name)
+                                .map(|(_, _, o)| format!(" order by x.{o}"))
+                                .unwrap_or_default();
+                            let sql = format!(
+                                "select {} from \"{}\" as x where x.\"{fk}\" in ({owner_list}){live}{order}",
+                                select_expr(target, "x"),
+                                target.table,
+                            );
+                            (true, entity.pk().to_owned(), sql, fk.clone())
+                        } else if prop.kind == "m:n" {
+                            let (Some(pivot), Some(own), Some(inv)) = (
+                                prop.pivot_table.as_deref(),
+                                prop.join_columns.first(),
+                                prop.inverse_join_columns.first(),
+                            ) else {
+                                return Ok(None);
+                            };
+                            let order = prop
+                                .fixed_order_column
+                                .as_deref()
+                                .map(|c| format!(" order by p0.\"{c}\" asc"))
+                                .unwrap_or_default();
+                            let sql = format!(
+                                "select p0.\"{own}\" as owner_key, {} from \"{pivot}\" as p0 \
+                                 inner join \"{}\" as x on p0.\"{inv}\" = x.\"{}\"{} \
+                                 where p0.\"{own}\" in ({owner_list}){live}{order}",
+                                select_expr(target, "x"),
+                                target.table,
+                                target.pk(),
+                                if root {
+                                    self.root_pivot_joins.as_str()
+                                } else {
+                                    ""
+                                }
+                            );
+                            (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
+                        } else {
+                            return Ok(None);
+                        };
+                        Plan {
+                            name,
+                            node: child_node,
+                            module,
+                            entity_name: target_name,
+                            entity: target,
+                            many,
+                            kind: Kind::Own,
+                            owner_key,
+                            sql,
+                            key_column,
+                        }
                     }
+                    // Not this entity's own: a link to another module, or nothing known.
+                    None => match model::link(module, entity_name, name) {
+                        Some(Link::ForeignKey {
+                            module: m,
+                            entity: e,
+                            column,
+                            target_key,
+                        }) => {
+                            let target = model::entity(m, e);
+                            let Some(list) =
+                                in_list(rows.iter().filter_map(|r| r.get(column)?.as_str()))
+                            else {
+                                return Ok(None);
+                            };
+                            let sql = format!(
+                                "select {} from \"{}\" as x where x.\"{target_key}\" in ({list}){}",
+                                select_expr(target, "x"),
+                                target.table,
+                                live_clause(target)
+                            );
+                            Plan {
+                                name,
+                                node: child_node,
+                                module: m,
+                                entity_name: e,
+                                entity: target,
+                                many: false,
+                                kind: Kind::ForeignKey,
+                                owner_key: column.to_owned(),
+                                sql,
+                                key_column: target_key.to_owned(),
+                            }
+                        }
+                        Some(Link::Table {
+                            module: m,
+                            entity: e,
+                            table,
+                            owner_column,
+                            target_column,
+                            target_key,
+                            list,
+                        }) => {
+                            let target = model::entity(m, e);
+                            let sql = format!(
+                                "select l.\"{owner_column}\" as owner_key, {} from \"{table}\" as l \
+                                 inner join \"{}\" as x on x.\"{target_key}\" = l.\"{target_column}\" \
+                                 where l.\"{owner_column}\" in ({owner_list}) and l.deleted_at is null{} \
+                                 order by l.\"id\" asc",
+                                select_expr(target, "x"),
+                                target.table,
+                                live_clause(target)
+                            );
+                            Plan {
+                                name,
+                                node: child_node,
+                                module: m,
+                                entity_name: e,
+                                entity: target,
+                                many: list,
+                                kind: Kind::Table,
+                                owner_key: entity.pk().to_owned(),
+                                sql,
+                                key_column: "owner_key".to_owned(),
+                            }
+                        }
+                        None => return Ok(None),
+                    },
                 };
-
-                plans.push((
-                    name,
-                    child_node,
-                    target_name,
-                    target,
-                    many,
-                    owner_key,
-                    sql,
-                    key_column,
-                ));
+                plans.push(plan);
             }
 
             // The relations of a level do not depend on each other: read them together.
             let db = self.db;
-            let results = futures_util::future::try_join_all(plans.iter().map(
-                |(_, _, _, target, _, _, sql, key_column)| async move {
-                    // No keys to look up: Medusa's ORM does not run the query either.
-                    if sql.contains(" in ()") {
-                        return Ok(vec![]);
-                    }
-                    let owner = (key_column == "owner_key").then_some("owner_key");
-                    read_keyed(db, sql, target, owner).await
-                },
-            ))
+            let results = futures_util::future::try_join_all(plans.iter().map(|plan| async move {
+                // No keys to look up: Medusa's ORM does not run the query either.
+                if plan.sql.contains(" in ()") {
+                    return Ok(vec![]);
+                }
+                let owner = (plan.key_column == "owner_key").then_some("owner_key");
+                read_keyed(db, &plan.sql, plan.entity, owner).await
+            }))
             .await?;
 
             let mut children = Vec::with_capacity(plans.len());
-            for ((name, child_node, target_name, _, many, owner_key, _, key_column), found) in
-                plans.into_iter().zip(results)
-            {
+            for (plan, found) in plans.into_iter().zip(results) {
                 let mut index: HashMap<String, Vec<usize>> = HashMap::new();
                 let mut child_rows = Vec::with_capacity(found.len());
                 for (i, (owner, row)) in found.into_iter().enumerate() {
                     let key = match owner {
                         Some(k) => Some(k),
-                        None => row.get(&key_column).and_then(key_text),
+                        None => row.get(&plan.key_column).and_then(key_text),
                     };
                     if let Some(k) = key {
                         index.entry(k).or_default().push(i);
                     }
                     child_rows.push(row);
                 }
+                // Several rows through one link table: their order was never checked.
+                if plan.kind == Kind::Table && index.values().any(|rows| rows.len() > 1) {
+                    return Ok(None);
+                }
                 let Some(level) = self
-                    .load(target_name, child_rows, child_node, false)
+                    .load(plan.module, plan.entity_name, child_rows, plan.node, false)
                     .await?
                 else {
                     return Ok(None);
                 };
                 children.push(Child {
-                    name: name.clone(),
-                    many,
-                    owner_key,
+                    name: plan.name.clone(),
+                    many: plan.many,
+                    kind: plan.kind,
+                    owner_key: plan.owner_key,
                     index,
                     level,
                 });
             }
             Ok(Some(Level {
+                module,
                 entity_name,
                 entity,
                 rows,
@@ -414,7 +577,9 @@ impl<'a> Graph<'a> {
                     .children
                     .iter()
                     .find(|c| &c.name == name)
-                    .is_some_and(|c| self.reaches_other_module(&c.level, child_node))
+                    .is_some_and(|c| {
+                        c.kind != Kind::Own || self.reaches_other_module(&c.level, child_node)
+                    })
         })
     }
 
@@ -429,11 +594,16 @@ impl<'a> Graph<'a> {
         let entity = level.entity;
         let key = raw.get(entity.pk()).and_then(key_text);
 
-        // The relations asked for, each already shaped, in the order of the field tree.
-        let mut relations: Vec<(&str, Value)> = Vec::with_capacity(node.children.len());
+        // The relations asked for, each already shaped, in the order of the field tree. A link
+        // to another module that leads nowhere is left out; an own to-one is `null`.
+        let mut relations: Vec<(&str, Kind, Value)> = Vec::with_capacity(node.children.len());
         for (name, child_node) in &node.children {
             if let Some(c) = self.computed(level.entity_name, name) {
-                relations.push((name.as_str(), c.values.get(key.as_ref()?)?.clone()));
+                relations.push((
+                    name.as_str(),
+                    Kind::Table,
+                    c.values.get(key.as_ref()?)?.clone(),
+                ));
                 continue;
             }
             let child = level.children.iter().find(|c| &c.name == name)?;
@@ -452,19 +622,22 @@ impl<'a> Graph<'a> {
                 }
                 Value::Array(items)
             } else {
-                match found.and_then(|f| f.first()) {
-                    Some(&j) => self.serialize(&child.level, j, child_node, Some(under))?,
-                    None => Value::Null,
+                match (found.and_then(|f| f.first()), child.kind) {
+                    (Some(&j), _) => self.serialize(&child.level, j, child_node, Some(under))?,
+                    (None, Kind::Own) => Value::Null,
+                    // A foreign key that points at nothing was never seen on Medusa.
+                    (None, Kind::ForeignKey) if owner.is_some() => return None,
+                    (None, _) => continue,
                 }
             };
-            relations.push((name.as_str(), value));
+            relations.push((name.as_str(), child.kind, value));
         }
 
         let mut out = Map::new();
         if node.star() {
             // The ORM's serializer: columns and to-one references in definition order...
             for prop in &entity.properties {
-                if prop.hidden {
+                if prop.hidden || prop.getter {
                     continue;
                 }
                 if prop.is_scalar() {
@@ -484,7 +657,7 @@ impl<'a> Graph<'a> {
                         continue;
                     }
                     // Asked for: written here, where the property is defined.
-                    if let Some((_, v)) = relations.iter().find(|(n, _)| *n == prop.name) {
+                    if let Some((_, _, v)) = relations.iter().find(|(n, _, _)| *n == prop.name) {
                         out.insert(prop.name.clone(), v.clone());
                         continue;
                     }
@@ -492,17 +665,21 @@ impl<'a> Graph<'a> {
                     let value = match fk.and_then(Value::as_str) {
                         None => Value::Null,
                         Some(id) => {
-                            let (target_name, target_entity) = model::model().modules[self.module]
+                            let (target_name, target_entity) = model::model().modules[level.module]
                                 .entities
                                 .get_key_value(target)?;
                             match self
                                 .loaded
-                                .get(target_name.as_str())
+                                .get(&(level.module, target_name.as_str()))
                                 .and_then(|m| m.get(id))
                             {
                                 Some(row) => columns_only(target_entity, row)?,
                                 None => {
-                                    self.references.push((target_name.as_str(), id.to_owned()));
+                                    self.references.push((
+                                        level.module,
+                                        target_name.as_str(),
+                                        id.to_owned(),
+                                    ));
                                     json!({ "id": id })
                                 }
                             }
@@ -514,17 +691,14 @@ impl<'a> Graph<'a> {
             // ...then the collections asked for, also in definition order...
             for prop in &entity.properties {
                 if (prop.kind == "1:m" || prop.kind == "m:n")
-                    && let Some((_, v)) = relations.iter().find(|(n, _)| *n == prop.name)
+                    && let Some((_, _, v)) = relations.iter().find(|(n, _, _)| *n == prop.name)
                 {
                     out.insert(prop.name.clone(), v.clone());
                 }
             }
-            // ...and what other modules add, in the order of the field tree.
-            for (name, value) in relations {
-                let own = entity.prop(name).is_some();
-                if !own && !out.contains_key(name) {
-                    out.insert(name.to_owned(), value);
-                }
+            // ...then the big numbers read through a getter...
+            for prop in entity.properties.iter().filter(|p| p.getter && !p.hidden) {
+                out.insert(prop.name.clone(), scalar(raw, prop)?);
             }
         } else {
             // `filterFields`: the fields in their order, then the relations.
@@ -532,38 +706,71 @@ impl<'a> Graph<'a> {
                 return None;
             }
             for f in &node.fields {
-                let prop = entity.prop(f)?;
-                if prop.is_scalar() {
-                    out.insert(f.clone(), scalar(raw, prop)?);
-                } else if prop.is_foreign_key() {
-                    out.insert(
-                        f.clone(),
-                        raw.get(&prop.columns[0]).cloned().unwrap_or(Value::Null),
-                    );
-                } else {
-                    // A relation named as a plain field takes this place when it is also loaded.
-                    let (_, v) = relations.iter().find(|(n, _)| *n == f.as_str())?;
-                    out.insert(f.clone(), v.clone());
+                match entity.prop(f) {
+                    Some(prop) if prop.is_scalar() => {
+                        out.insert(f.clone(), scalar(raw, prop)?);
+                    }
+                    Some(prop) if prop.is_foreign_key() => {
+                        out.insert(
+                            f.clone(),
+                            raw.get(&prop.columns[0]).cloned().unwrap_or(Value::Null),
+                        );
+                    }
+                    // A relation named as a plain field takes this place when it is loaded.
+                    Some(_) => {
+                        let (_, _, v) = relations.iter().find(|(n, _, _)| *n == f.as_str())?;
+                        out.insert(f.clone(), v.clone());
+                    }
+                    // Not a property: a value the route computed (a cart's `total`), or
+                    // nothing, which Medusa leaves out.
+                    None => {
+                        if let Some(v) = self
+                            .computed(level.entity_name, f)
+                            .filter(|c| !c.appended)
+                            .and_then(|c| c.values.get(key.as_ref()?))
+                        {
+                            out.insert(f.clone(), v.clone());
+                        }
+                    }
                 }
             }
-            // Relations that reach into another module come first: Medusa's query planner
-            // registers their path before the others.
-            let first: Vec<bool> = node
-                .children
+        }
+        // The level's own relations (those that reach into another module first: Medusa's
+        // planner registers their path before the others), then the links by foreign key, then
+        // the ones through a link table or provided by the route.
+        let reaches: Vec<bool> = node
+            .children
+            .iter()
+            .map(|(name, child_node)| {
+                level
+                    .children
+                    .iter()
+                    .find(|c| &c.name == name)
+                    .is_some_and(|c| {
+                        c.kind == Kind::Own && self.reaches_other_module(&c.level, child_node)
+                    })
+            })
+            .collect();
+        let reach_of = |name: &str| {
+            node.children
                 .iter()
-                .map(|(name, child_node)| {
-                    level
-                        .children
-                        .iter()
-                        .find(|c| &c.name == name)
-                        .is_some_and(|c| self.reaches_other_module(&c.level, child_node))
-                })
-                .collect();
-            for pass in [true, false] {
-                for ((name, value), reaches) in relations.iter().zip(&first) {
-                    if *reaches == pass && !out.contains_key(*name) {
-                        out.insert((*name).to_owned(), value.clone());
-                    }
+                .position(|(n, _)| n == name)
+                .is_some_and(|i| reaches[i])
+        };
+        let star = node.star();
+        for (kind, first) in [
+            (Kind::Own, true),
+            (Kind::Own, false),
+            (Kind::ForeignKey, false),
+            (Kind::Table, false),
+        ] {
+            for (name, k, value) in &relations {
+                // In a `*` level the own relations were placed above.
+                let wanted = *k == kind
+                    && (kind != Kind::Own || (!star && reach_of(name) == first))
+                    && (kind == Kind::Own || !first);
+                if wanted && !out.contains_key(*name) {
+                    out.insert((*name).to_owned(), value.clone());
                 }
             }
         }
@@ -583,15 +790,15 @@ impl<'a> Graph<'a> {
     /// Whether every `{ "id": ... }` written points at a live row; a dangling one was never
     /// checked against Medusa.
     async fn references_exist(&self) -> Result<bool, sqlx::Error> {
-        let mut by_entity: HashMap<&str, Vec<String>> = HashMap::new();
-        for (entity, id) in &self.references {
-            let ids = by_entity.entry(entity).or_default();
+        let mut by_entity: HashMap<(&str, &str), Vec<String>> = HashMap::new();
+        for (module, entity, id) in &self.references {
+            let ids = by_entity.entry((module, entity)).or_default();
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
         }
-        for (name, ids) in by_entity {
-            let entity = model::entity(self.module, name);
+        for ((module, name), ids) in by_entity {
+            let entity = model::entity(module, name);
             let live = if entity.soft_delete {
                 " and deleted_at is null"
             } else {
@@ -610,6 +817,25 @@ impl<'a> Graph<'a> {
             }
         }
         Ok(true)
+    }
+}
+
+fn clone(node: &Node) -> Node {
+    Node {
+        fields: node.fields.clone(),
+        children: node
+            .children
+            .iter()
+            .map(|(n, c)| (n.clone(), clone(c)))
+            .collect(),
+    }
+}
+
+fn live_clause(entity: &Entity) -> &'static str {
+    if entity.soft_delete {
+        " and x.deleted_at is null"
+    } else {
+        ""
     }
 }
 

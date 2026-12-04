@@ -55,7 +55,7 @@ Foundations first, then by what a storefront uses, then the admin:
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | open | 0/12 |  |  |
+| `store/carts` | open | 0/12 | session 2026-12-04 | starting with `GET /store/carts/:id` |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 3/8 |  |  |
