@@ -15,7 +15,7 @@ Medusa on recorded real traffic.
 > **Status: the read-only catalog and the customer's profile are ported; the rest of the backend
 > is planned in [docs/plan.md](docs/plan.md).** Products, categories, collections, regions,
 > currencies and `/store/customers/me` are served from Rust and match Medusa: 67/67 recorded cases
-> and 814 more requests on a real store, 73/73 reads with arbitrary `fields` on a plain Medusa, and
+> and 814 more requests on a real store, 101/101 reads with arbitrary `fields` on a plain Medusa, and
 > two write scenarios whose answers, database rows and events are compared. What Rust does not
 > fully understand, and everything that writes, is still forwarded to Medusa. This README keeps
 > what is measured apart from what is planned.
@@ -69,6 +69,7 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/products`, with any `fields`, variant options and managed inventory
 - ✅ `GET /store/collections`, `GET /store/collections/:id`
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
+- ✅ `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
 - ✅ `GET /store/customers/me`, for a customer's bearer token
 - Next, in [docs/plan.md](docs/plan.md): the rest of the Store API (carts, checkout, orders),
   auth, workers and the Admin API.

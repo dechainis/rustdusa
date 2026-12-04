@@ -82,3 +82,35 @@
 /store/products?fields=handle,variants.sku,variants.images.url
 /store/regions?fields=name,countries.name
 /store/product-categories?fields=name,*products
+
+# categories on the generic reader
+/store/product-categories?fields=name
+/store/product-categories?fields=name,*parent_category,*parent_category.parent_category,*category_children
+/store/product-categories?fields=%2Acategory_children%2C+%2Aparent_category%2C+%2Aparent_category.parent_category&limit=100
+/store/product-categories?fields=name,parent_category.name,category_children.name
+/store/product-categories?parent_category_id=null
+/store/product-categories?handle=tops
+/store/product-categories?handle=hidden
+/store/product-categories?fields=-parent_category,-category_children,%2Bdeleted_at
+/store/product-categories/pcat_missing
+/store/product-categories/${CATEGORY}
+/store/product-categories/${CATEGORY}?fields=name,*category_children
+
+# tags, types, options
+/store/product-tags
+/store/product-tags?fields=value
+/store/product-tags?fields=-products
+/store/product-tags?fields=-products,%2Bmetadata&limit=2&offset=1
+/store/product-tags/ptag_missing
+/store/product-tags/${TAG}?fields=id,value,metadata
+/store/product-types
+/store/product-types?fields=-products
+/store/product-types?fields=value,metadata
+/store/product-types/${TYPE}?fields=*
+/store/product-types/ptyp_missing
+/store/product-options
+/store/product-options?limit=2&offset=1
+/store/product-options?fields=title,values.value
+/store/product-options?fields=title,*values
+/store/product-options/${OPTION}
+/store/product-options/opt_missing

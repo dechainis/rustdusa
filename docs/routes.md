@@ -34,8 +34,10 @@ It declines, and the request goes to Medusa, for what it was not checked against
 another module the route did not provide, a to-one relation asked for under a `*` level, a
 dangling reference, a column type it does not know.
 
-Checked with `tools/compare_reads.py scenarios/reads-store.txt`: 73 paths with different `fields`
-on a seeded plain Medusa, 73 identical byte for byte, 68 answered by rustdusa.
+Checked with `tools/compare_reads.py scenarios/reads-store.txt`: 101 paths with different
+`fields` on a seeded plain Medusa (the starter's seed plus `reference/src/scripts/seed-extra.ts`:
+tags, types, collections, categories three levels deep), 101 identical byte for byte, 91 answered
+by rustdusa.
 
 
 Each route here was checked against responses recorded from Medusa 2.23.1 with
@@ -46,43 +48,32 @@ Medusa answered, not guessed.
 
 ## `GET /store/product-categories`, `GET /store/product-categories/:id`
 
-Code: [`crates/rustdusa-server/src/store/categories.rs`](../crates/rustdusa-server/src/store/categories.rs).
-Recorded cases: 14, all passing. Planting a wrong order for the children makes 5 of them fail,
-which is how we know the check catches it.
-
-**Answered in Rust when** the request has a live publishable key linked to a sales channel, no
-`Origin`, `If-None-Match` or `x-medusa-locale` header, and only these query parameters, each once:
-
-| Parameter | Accepted values |
-| --- | --- |
-| `fields` | absent, or the storefront's `*category_children, *parent_category, *parent_category.parent_category` |
-| `limit` | digits, 1 to 1000 (default 50) |
-| `offset` | digits (default 0) |
-| `handle` | one non-empty value |
-| `parent_category_id` | `null` (root categories) or one `pcat_…` id |
-
-Only `fields` is accepted on `/:id`. Everything else is forwarded to Medusa: `q`, `order`,
-`include_ancestors_tree`, `include_descendants_tree`, operators (`created_at[$gt]`), arrays,
-`locale`, and malformed values, whose validation errors stay Medusa's.
+Code: [`store/categories.rs`](../crates/rustdusa-server/src/store/categories.rs). Takes `fields`
+over the category, its parent and its children, and on the list `limit` (default 50), `offset`,
+one `handle` and `parent_category_id` (`null` for the roots, or one id). `q`, `order`,
+`include_ancestors_tree`, `include_descendants_tree`, `products` and deeper relations go to
+Medusa.
 
 **Medusa behavior kept on purpose:**
 
 - Only `is_active = true` and `is_internal = false` categories are listed, ordered by `id`, then
-  `rank`.
-- The parent (`parent_category`) is joined with no `is_active`/`is_internal` filter, and nested
-  with every column (`mpath`, `is_active`, `is_internal`, `deleted_at`).
-- Children (`category_children`) come from a second query with **no `ORDER BY`** and no
-  `is_active`/`is_internal` filter, so they arrive in the table's physical order. rustdusa runs the
-  same query to get the same order.
+  `rank`. The parent and the children are read with no such filter.
+- A parent's own parent is never written, even when `fields` asks for
+  `parent_category.parent_category`.
 - `GET /store/product-categories/<unknown id>` answers **`200 {}`**, not 404: the route checks
   `if (!category)` on the array `query.graph` returns.
-- Dates are `Date.toISOString()`: milliseconds, truncated, UTC.
-- Headers: `X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy`, `Vary: Origin`,
-  `Access-Control-Allow-Credentials` and Express's weak `ETag`.
 
-**Not checked, so forwarded at runtime:** a category whose parent has a parent (three levels), or
-whose parent row is missing. The store this was recorded on has two levels; when the data has a
-deeper tree, that request goes to Medusa until a recording covers it.
+Checked on a real store (14 recorded cases; planting a wrong order for the children makes 5
+fail) and on the plain Medusa, three levels deep.
+
+## `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
+
+Code: [`store/simple.rs`](../crates/rustdusa-server/src/store/simple.rs): one description per
+route. Not deleted, ordered by `id`, with `limit` (default 50), `offset` and `fields`. An unknown
+id answers Medusa's 404 (`Product tag with id: <id> was not found`). Filters and `q` go to
+Medusa, as does `products` under them, which tags and types include by default: Medusa applies
+its published-products rules there, so those routes are answered here when `fields` leaves
+`products` out.
 
 ## `GET /store/regions`, `GET /store/regions/:id`
 

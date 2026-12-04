@@ -42,6 +42,7 @@ def main():
     ap.add_argument("--var-sql", action="append", default=[])
     ap.add_argument("--bearer", help="token sent as Authorization: Bearer")
     ap.add_argument("--show", type=int, default=5, help="differences to print")
+    ap.add_argument("--forwarded", action="store_true", help="list the paths rustdusa forwarded")
     a = ap.parse_args()
 
     def sql(q):
@@ -69,6 +70,8 @@ def main():
         s2, b2, h2 = get(a.rust, path, headers)
         by_rust = h2.get("x-rustdusa-served") == "1"
         served += by_rust
+        if a.forwarded and not by_rust:
+            print(f"forwarded {s2} {path}")
         if (s1, b1) == (s2, b2):
             same += 1
         else:

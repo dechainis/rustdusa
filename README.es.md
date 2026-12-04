@@ -15,7 +15,7 @@ Medusa sobre tráfico real grabado.
 > **Estado: el catálogo de solo lectura y el perfil del cliente están portados; el resto del
 > backend está planeado en [docs/plan.md](docs/plan.md).** Productos, categorías, colecciones,
 > regiones, monedas y `/store/customers/me` se sirven desde Rust y coinciden con Medusa: 67/67
-> casos grabados y 814 pedidos más en una tienda real, 73/73 lecturas con `fields` arbitrarios en
+> casos grabados y 814 pedidos más en una tienda real, 101/101 lecturas con `fields` arbitrarios en
 > un Medusa limpio, y dos escenarios de escritura donde se comparan respuestas, filas y eventos.
 > Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.
@@ -65,7 +65,8 @@ rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md
 
 **Ya en Rust:** ✅ `/store/product-categories`, ✅ `/store/products` (con cualquier `fields`,
 variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regions`,
-✅ `/store/currencies`, ✅ `/store/customers/me`.
+✅ `/store/currencies`, ✅ `/store/product-tags`, ✅ `/store/product-types`,
+✅ `/store/product-options`, ✅ `/store/customers/me`.
 
 **Todavía en Medusa:** carrito, checkout, pagos, pedidos, login, admin, workflows, suscriptores y
 jobs. El plan ([docs/plan.md](docs/plan.md)) es portar todo el backend propio de Medusa, por

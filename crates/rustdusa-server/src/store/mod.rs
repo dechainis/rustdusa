@@ -6,6 +6,7 @@ pub mod currencies;
 pub mod customers;
 pub mod products;
 pub mod regions;
+pub mod simple;
 
 use crate::{Shared, medusa_http};
 use axum::{
@@ -15,7 +16,6 @@ use axum::{
     response::Response,
 };
 use serde_json::Value;
-use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
 
 /// The query string as Medusa's `qs` reads it, or `None` when a key repeats (an array in `qs`),
@@ -173,20 +173,6 @@ pub fn js_number(text: &str) -> Option<Value> {
     let f: f64 = t.parse().ok()?;
     let v = serde_json::Number::from_f64(f)?;
     (v.to_string() == t && t.len() <= 16).then_some(Value::Number(v))
-}
-
-pub fn opt_str(r: &PgRow, col: &str) -> Value {
-    r.get::<Option<String>, _>(col).into()
-}
-
-pub fn ts(r: &PgRow, col: &str) -> Value {
-    medusa_http::iso(r.get(col)).into()
-}
-
-pub fn opt_ts(r: &PgRow, col: &str) -> Value {
-    r.get::<Option<chrono::DateTime<chrono::Utc>>, _>(col)
-        .map(medusa_http::iso)
-        .into()
 }
 
 #[cfg(test)]

@@ -12,13 +12,14 @@
 //! - one-to-many and many-to-many relations are read with a second query, `where fk in (...)`,
 //!   with **no ORDER BY** unless Medusa has one (a pivot's `id`, a product's image `rank`): rows
 //!   come in the order Postgres returns them, and the same statement is run here;
-//! - in a `*` level, a to-one relation that was not asked for still shows: `null` without a
-//!   foreign key, the whole row when the same request loaded that row elsewhere (the ORM's
-//!   identity map), `{ "id": ... }` otherwise. A reference back to the level above is left out.
+//! - in a `*` level, a to-one relation shows where it is defined, asked for or not: when not
+//!   asked for, `null` without a foreign key, the whole row when the same request loaded that row
+//!   elsewhere (the ORM's identity map), `{ "id": ... }` otherwise. A reference to the kind of
+//!   entity the level hangs from is left out, even when asked for.
 //!
 //! Anything it has not been checked against makes it decline (`Ok(None)`), and the route forwards
-//! the request to Medusa: a relation of another module, a column type it does not know, a to-one
-//! relation asked for under a `*` level.
+//! the request to Medusa: a relation of another module, a column type it does not know, a
+//! reference to a row that is gone.
 
 use crate::fields::Node;
 use crate::medusa_http;
@@ -476,12 +477,15 @@ impl<'a> Graph<'a> {
                         raw.get(&prop.columns[0]).cloned().unwrap_or(Value::Null),
                     );
                 } else if prop.is_to_one() {
-                    if relations.iter().any(|(n, _)| *n == prop.name) {
-                        // A to-one asked for under `*`: its place among the columns is unchecked.
-                        return None;
-                    }
                     let target = prop.target.as_deref()?;
+                    // A reference to the kind of entity this row hangs from is left out, even
+                    // when asked for (a category's parent's parent).
                     if Some(target) == parent {
+                        continue;
+                    }
+                    // Asked for: written here, where the property is defined.
+                    if let Some((_, v)) = relations.iter().find(|(n, _)| *n == prop.name) {
+                        out.insert(prop.name.clone(), v.clone());
                         continue;
                     }
                     let fk = prop.join_columns.first().and_then(|c| raw.get(c));
@@ -517,7 +521,8 @@ impl<'a> Graph<'a> {
             }
             // ...and what other modules add, in the order of the field tree.
             for (name, value) in relations {
-                if !out.contains_key(name) {
+                let own = entity.prop(name).is_some();
+                if !own && !out.contains_key(name) {
                     out.insert(name.to_owned(), value);
                 }
             }

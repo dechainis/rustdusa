@@ -83,6 +83,30 @@ fn router(state: Shared) -> Router {
         )
         .route("/store/customers/me", read(store::customers::me))
         .route("/store/products", read(store::products::list))
+        .route(
+            "/store/product-tags",
+            read(simple_list(&store::simple::PRODUCT_TAGS)),
+        )
+        .route(
+            "/store/product-tags/{id}",
+            read(simple_one(&store::simple::PRODUCT_TAGS)),
+        )
+        .route(
+            "/store/product-types",
+            read(simple_list(&store::simple::PRODUCT_TYPES)),
+        )
+        .route(
+            "/store/product-types/{id}",
+            read(simple_one(&store::simple::PRODUCT_TYPES)),
+        )
+        .route(
+            "/store/product-options",
+            read(simple_list(&store::simple::PRODUCT_OPTIONS)),
+        )
+        .route(
+            "/store/product-options/{id}",
+            read(simple_one(&store::simple::PRODUCT_OPTIONS)),
+        )
         .route("/store/regions", read(store::regions::list))
         .route("/store/regions/{id}", read(store::regions::retrieve))
         .route("/store/currencies", read(store::currencies::list))
@@ -97,6 +121,26 @@ fn router(state: Shared) -> Router {
         )
         .fallback(forward)
         .with_state(state)
+}
+
+type Boxed = std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send>>;
+
+fn simple_list(
+    route: &'static store::simple::Simple,
+) -> impl Fn(State<Shared>, Request<Body>) -> Boxed + Clone + Send + Sync + 'static {
+    move |State(state), req| Box::pin(store::simple::list(state, req, route))
+}
+
+fn simple_one(
+    route: &'static store::simple::Simple,
+) -> impl Fn(State<Shared>, axum::extract::Path<String>, Request<Body>) -> Boxed
++ Clone
++ Send
++ Sync
++ 'static {
+    move |State(state), axum::extract::Path(id), req| {
+        Box::pin(store::simple::retrieve(state, id, req, route))
+    }
 }
 
 /// A ported GET route. Every other method on the same path (a CORS preflight, a write Medusa
