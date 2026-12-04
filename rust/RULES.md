@@ -9,3 +9,4 @@ Behavior the port must keep exactly, learned from corrections. Every agent promp
 - Numbers are written as JavaScript prints them (1.0 from jsonb is 1); a number JavaScript would print differently makes the route decline.
 - A figure goes in the README only when measured with bench/catalog.sh against Medusa on the same machine and data, back to back.
 - A unit is checked against the plain Medusa in reference/, never only against a customized store.
+- serde_json is built with float_roundtrip: without it a decimal read from Postgres or a file can be off by one bit and print differently from JavaScript.

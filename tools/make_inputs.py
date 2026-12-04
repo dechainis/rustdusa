@@ -3,6 +3,7 @@
 
   reads.jsonl    every path of scenarios/reads-store.txt
   account.jsonl  the logged-in customer's reads, with a long-lived token for the fixture customer
+  carts.jsonl    a cart read with many `fields`
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
@@ -104,6 +105,38 @@ write("account.jsonl", [
     ("orders", "GET", "/store/orders", AUTH, None),
     ("order", "GET", "/store/orders/${ORDER}", AUTH, None),
 ])
+
+cart_fields = [
+    "id,email",
+    "id,total",
+    "id,total,*items",
+    "%2Bitems.total,%2Bitems.subtotal,%2Bitems.tax_total,%2Bitems.original_total,%2Bitems.discount_total",
+    "%2Bshipping_methods.total,%2Bshipping_methods.subtotal,%2Bshipping_methods.original_total",
+    "*items,*items.tax_lines,*items.adjustments",
+    "id,items.title,items.unit_price,items.quantity,shipping_methods.amount",
+    "id,subtotal,shipping_methods.amount",
+    "*customer,*region",
+    "id,*promotions",
+    "id,*payment_collection",
+    "-items,-shipping_methods",
+    "-total,-subtotal",
+    "id,item_discount_total,credit_line_total",
+    "*shipping_address,*billing_address",
+    "id,*items.product,*items.variant",
+    "id,items.product.title,items.variant.sku",
+    "%2Bitems.product.handle,%2Bitems.variant.title",
+    "*credit_lines,%2Bmetadata",
+    "id,raw_total",
+    "*sales_channel",
+    "id,total,*shipping_methods",
+    "id,*items,*shipping_methods",
+    "id,shipping_methods.tax_lines.rate,items.tax_lines.rate,items.adjustments.amount",
+]
+write("carts.jsonl", [
+    (f"{name} {fields}", "GET", f"/store/carts/${{{var}}}?fields={fields}", KEY, None)
+    for var, name in (("CART_READY", "ready"), ("CART_DONE", "done"))
+    for fields in cart_fields
+] + [("empty no totals", "GET", "/store/carts/${CART_EMPTY}?fields=id,email,*items", KEY, None)])
 
 address = {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Munich", "country_code": "de"}
 write("writes.jsonl", [

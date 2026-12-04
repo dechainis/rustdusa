@@ -25,6 +25,27 @@ Facts:
   the pivot has an `id` (`fixed_order`) or the module adds one (a product's images by `rank`).
 - Dates are `Date.toISOString()`. `jsonb` goes through `JSON.parse`, so `1.0` is `1`.
 
+Across modules (seen on the cart; `query/dist/joiner/compile.js` and `execute.js`):
+- A relation to an entity of another module goes through a link: a foreign key on the entity
+  (`cart.customer_id`) or a link table (`cart_promotion`). Both are in the dumped model.
+- The planner adds the keys a link needs: the foreign key to the fields of the level that holds
+  it, and the target's key to the level it leads to, after the fields asked for.
+- A level writes its own relations first, then the links by foreign key, then the ones through
+  a link table, each group in field order. A link that leads nowhere is left out (no key at
+  all), where an own to-one relation would be `null`.
+- A level named only on the way to a relation (`items.product.title` with no field of `items`)
+  has no field of its own: just those keys and the relations.
+- Each link is a separate call to the target module, with a fresh identity map: a variant read
+  through `items.variant` shows its product as `{ "id" }` even when `items.product` loaded it.
+- A key kept beside a relation without being stored itself (`cart.shipping_address_id`) is only
+  written when it has a value.
+- A one-to-one relation owned by the other side (`payment_session.payment`) shows in a `*` level
+  as `{ "id" }` when the other row exists, `null` otherwise.
+- Big number columns read through a getter (`amount`, `unit_price`) come last in a `*` level,
+  after the collections.
+- A cart's shipping methods always carry `id`, like a product's variants; the cause was not
+  found in the source, so it is a list in `graph.rs` (`ALWAYS_KEYED`).
+
 Traps:
 - `product_type.metadata` is `json`, not `jsonb`: its key order is the stored text's.
 - Variants picked field by field still carry `id`; other relations do not.

@@ -100,6 +100,36 @@ Code: [`store/collections.rs`](../rust/app/src/store/collections.rs). Takes
 desc`). When `fields` asks for `products`, it is answered here only when no product at all points
 at the returned collections, so `products` is `[]`; otherwise Medusa serializes the products.
 
+## `GET /store/carts/:id`
+
+Code: [`store/carts.rs`](../rust/app/src/store/carts.rs), [`totals.rs`](../rust/app/src/totals.rs),
+[`decimal.rs`](../rust/app/src/decimal.rs). Takes `fields`. No login is needed: the cart id is the
+secret.
+
+The cart, its items, shipping methods, addresses and credit lines come from the cart module; the
+customer, the region, each item's product and variant, the promotions and the payment collection
+come from other modules, through Medusa's links.
+
+**Medusa behavior kept on purpose:**
+
+- Totals are computed only when `fields` names one of the totals the cart module looks for; with
+  none, the answer has no total at all. They are exact decimals written as JavaScript numbers,
+  0 when within 0.0001 of zero.
+- An item or a shipping method asked for with `*` also shows its `adjustments` and `tax_lines`,
+  then each total and each total's raw decimal.
+- `customer`, `payment_collection` and other links are left out when there is none; an address
+  that is not set is `null`, and its `..._id` key is left out.
+- A shipping method always carries its `id`.
+- An unknown id answers `404 {"type":"not_found","message":"Cart with id '<id>' not found"}`.
+
+**Sent to Medusa at runtime:** a cart asked for whole (`fields=*`), a `*` level over items or
+shipping methods that have tax lines or adjustments (the totals Medusa writes on those were not
+compared), several promotions on one cart (their order was not compared).
+
+Checked with 54 recorded cases (four carts: empty, with items, ready to pay, completed with its
+payment; 49 `fields` variations) and with the totals of 14 carts computed by Medusa's own
+function.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

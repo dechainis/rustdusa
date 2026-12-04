@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/store/carts/cart_01M91E1M79FXATZHQFBFG4Y6X2?fields=id,*payment_collection"
+
+[request.headers]
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

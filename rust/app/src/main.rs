@@ -13,12 +13,14 @@
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
 mod auth;
+mod decimal;
 mod fields;
 mod graph;
 mod medusa_http;
 mod model;
 mod proxy;
 mod store;
+mod totals;
 
 use axum::{
     Router,
@@ -80,6 +82,7 @@ fn router(state: Shared) -> Router {
             "/store/product-categories/{id}",
             read(store::categories::retrieve),
         )
+        .route("/store/carts/{id}", read(store::carts::retrieve))
         .route("/store/customers/me", read(store::customers::me))
         .route(
             "/store/customers/me/addresses",

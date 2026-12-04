@@ -39,6 +39,22 @@ use std::pin::Pin;
 
 type Raw = Map<String, Value>;
 
+/// Declines (`return Ok(None)`), saying why when debugging.
+macro_rules! decline {
+    ($($arg:tt)*) => {{
+        declined(|| format!($($arg)*));
+        return Ok(None)
+    }};
+}
+
+/// With `RUSTDUSA_DEBUG=1`, says on stderr why the reader declined a request.
+fn declined(why: impl FnOnce() -> String) {
+    static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DEBUG.get_or_init(|| std::env::var("RUSTDUSA_DEBUG").as_deref() == Ok("1")) {
+        eprintln!("rustdusa: reader declined: {}", why());
+    }
+}
+
 /// Columns that are `json`, not `jsonb`, in Medusa's schema: read as text to keep their key
 /// order, which `to_jsonb` would not.
 const JSON_TEXT_COLUMNS: [(&str, &str); 1] = [("product_type", "metadata")];
@@ -46,13 +62,21 @@ const JSON_TEXT_COLUMNS: [(&str, &str); 1] = [("product_type", "metadata")];
 /// ORDER BY clauses Medusa's modules add to a relation, by (entity, relation).
 const RELATION_ORDER: [(&str, &str, &str); 1] = [("Product", "images", "rank asc")];
 
+/// Entities whose nested levels always carry their primary key, after the fields asked for.
+const ALWAYS_KEYED: [(&str, &str); 1] = [("cart", "ShippingMethod")];
+
 /// One entity's rows at a level of the tree, with the relations loaded under them.
 struct Level {
+    /// The module call that read these rows (see `Graph::loaded`).
+    call: usize,
     module: &'static str,
     entity_name: &'static str,
     entity: &'static Entity,
     rows: Vec<Raw>,
     children: Vec<Child>,
+    /// For a `*` level: the one-to-one relations whose key is on the other side, as
+    /// relation name → this row's key → the other row's key.
+    inverse: HashMap<&'static str, HashMap<String, String>>,
 }
 
 /// Where a relation lives, which decides its place in the answer and what a missing one is.
@@ -95,9 +119,11 @@ struct Plan<'n> {
 pub struct Graph<'a> {
     db: &'a PgPool,
     module: &'static str,
-    /// Every row read by this request, by module, entity and primary key: the ORM's identity
-    /// map.
-    loaded: HashMap<(&'static str, &'static str), HashMap<String, Raw>>,
+    /// Every row read, by module call, entity and primary key: the ORM's identity map. Medusa
+    /// asks a module once for an entity and its own relations, and again for each link that
+    /// leads into it, each time with a fresh map.
+    loaded: HashMap<(usize, &'static str), HashMap<String, Raw>>,
+    calls: usize,
     /// `{ "id": ... }` references written for rows not loaded, to confirm they exist.
     references: Vec<(&'static str, &'static str, String)>,
     computed: Vec<Computed>,
@@ -116,6 +142,9 @@ struct Computed {
     /// Set after the query by Medusa's route (`variant.inventory_quantity = ...`): written last,
     /// and only for the rows that have a value.
     appended: bool,
+    /// Set by Medusa's module on the row itself (a line item's totals): in a `*` level it
+    /// follows the row's own properties, before what other modules add.
+    on_row: bool,
 }
 
 impl<'a> Graph<'a> {
@@ -124,6 +153,7 @@ impl<'a> Graph<'a> {
             db,
             module,
             loaded: HashMap::new(),
+            calls: 0,
             references: Vec::new(),
             computed: Vec::new(),
             relation_sql: Vec::new(),
@@ -144,6 +174,26 @@ impl<'a> Graph<'a> {
             name,
             values,
             appended: false,
+            on_row: false,
+        });
+        self
+    }
+
+    /// A value Medusa's module sets on each `entity` row itself (a line item's `total`): where
+    /// the fields ask for it, and in a `*` level after the row's own properties, in the order
+    /// these are given.
+    pub fn with_on_row(
+        mut self,
+        entity: &'static str,
+        name: &'static str,
+        values: HashMap<String, Value>,
+    ) -> Self {
+        self.computed.push(Computed {
+            entity,
+            name,
+            values,
+            appended: false,
+            on_row: true,
         });
         self
     }
@@ -161,6 +211,7 @@ impl<'a> Graph<'a> {
             name,
             values,
             appended: true,
+            on_row: false,
         });
         self
     }
@@ -219,7 +270,7 @@ impl<'a> Graph<'a> {
             );
             read(self.db, &sql, entity).await?
         };
-        let Some(level) = self.load(module, entity_name, rows, node, true).await? else {
+        let Some(level) = self.load(0, module, entity_name, rows, node, true).await? else {
             return Ok(None);
         };
 
@@ -254,7 +305,8 @@ impl<'a> Graph<'a> {
         root: bool,
     ) -> Node {
         let entity = model::entity(module, entity_name);
-        let explicit = |n: &Node| !n.star() && !n.fields.is_empty();
+        // A level with no field of its own still carries the keys its relations need.
+        let explicit = |n: &Node| !n.star();
         let mut out = Node {
             fields: node.fields.clone(),
             children: Vec::with_capacity(node.children.len()),
@@ -264,8 +316,8 @@ impl<'a> Graph<'a> {
                 n.fields.push(key.to_owned());
             }
         };
-        // The cart module returns the key of every nested level, asked for or not.
-        if !root && module == "cart" {
+        // Seen on Medusa: these come with their key even when the fields leave it out.
+        if !root && ALWAYS_KEYED.contains(&(module, entity_name)) {
             ensure(&mut out, entity.pk());
         }
         for (name, child) in &node.children {
@@ -311,6 +363,7 @@ impl<'a> Graph<'a> {
     /// Loads the relations `node` asks for under `rows`, recursively.
     fn load<'s>(
         &'s mut self,
+        call: usize,
         module: &'static str,
         entity_name: &'static str,
         rows: Vec<Raw>,
@@ -319,7 +372,7 @@ impl<'a> Graph<'a> {
     ) -> Pin<Box<dyn Future<Output = Result<Option<Level>, sqlx::Error>> + Send + 's>> {
         Box::pin(async move {
             let entity = model::entity(module, entity_name);
-            let registry = self.loaded.entry((module, entity_name)).or_default();
+            let registry = self.loaded.entry((call, entity_name)).or_default();
             for r in &rows {
                 if let Some(k) = r.get(entity.pk()).and_then(key_text) {
                     registry.insert(k, r.clone());
@@ -330,7 +383,7 @@ impl<'a> Graph<'a> {
                 .filter_map(|r| key_text(r.get(entity.pk())?))
                 .collect();
             let Some(owner_list) = in_list(owners.iter().map(String::as_str)) else {
-                return Ok(None);
+                decline!("loading under {entity_name} (point 1)");
             };
 
             let mut plans: Vec<Plan> = Vec::new();
@@ -349,20 +402,43 @@ impl<'a> Graph<'a> {
                                 .get_key_value(t)
                                 .map(|(k, v)| (k.as_str(), v))
                         }) else {
-                            return Ok(None);
+                            decline!("loading under {entity_name} (point 2)");
                         };
                         let live = live_clause(target);
                         let (many, owner_key, sql, key_column) = if prop.is_to_one() {
-                            if prop.mapped_by.is_some() {
-                                return Ok(None);
+                            if let Some(back) = prop.mapped_by.as_deref() {
+                                // The inverse side of a one-to-one: the key is on the target.
+                                let Some(fk) =
+                                    target.prop(back).and_then(|b| b.join_columns.first())
+                                else {
+                                    decline!("no key for {entity_name}.{name}")
+                                };
+                                let sql = format!(
+                                    "select {} from \"{}\" as x where x.\"{fk}\" in ({owner_list}){live}",
+                                    select_expr(target, "x"),
+                                    target.table,
+                                );
+                                plans.push(Plan {
+                                    name,
+                                    node: child_node,
+                                    module,
+                                    entity_name: target_name,
+                                    entity: target,
+                                    many: false,
+                                    kind: Kind::Own,
+                                    owner_key: entity.pk().to_owned(),
+                                    sql,
+                                    key_column: fk.clone(),
+                                });
+                                continue;
                             }
                             let Some(fk) = prop.join_columns.first() else {
-                                return Ok(None);
+                                decline!("loading under {entity_name} (point 4)");
                             };
                             let Some(list) =
                                 in_list(rows.iter().filter_map(|r| r.get(fk)?.as_str()))
                             else {
-                                return Ok(None);
+                                decline!("loading under {entity_name} (point 5)");
                             };
                             let sql = format!(
                                 "select {} from \"{}\" as x where x.\"{}\" in ({list}){live}",
@@ -387,7 +463,7 @@ impl<'a> Graph<'a> {
                                 .and_then(|m| target.prop(m))
                                 .and_then(|back| back.join_columns.first())
                             else {
-                                return Ok(None);
+                                decline!("loading under {entity_name} (point 6)");
                             };
                             let order = RELATION_ORDER
                                 .iter()
@@ -406,7 +482,7 @@ impl<'a> Graph<'a> {
                                 prop.join_columns.first(),
                                 prop.inverse_join_columns.first(),
                             ) else {
-                                return Ok(None);
+                                decline!("loading under {entity_name} (point 7)");
                             };
                             let order = prop
                                 .fixed_order_column
@@ -428,7 +504,7 @@ impl<'a> Graph<'a> {
                             );
                             (true, entity.pk().to_owned(), sql, "owner_key".to_owned())
                         } else {
-                            return Ok(None);
+                            decline!("loading under {entity_name} (point 8)");
                         };
                         Plan {
                             name,
@@ -455,7 +531,7 @@ impl<'a> Graph<'a> {
                             let Some(list) =
                                 in_list(rows.iter().filter_map(|r| r.get(column)?.as_str()))
                             else {
-                                return Ok(None);
+                                decline!("loading under {entity_name} (point 9)");
                             };
                             let sql = format!(
                                 "select {} from \"{}\" as x where x.\"{target_key}\" in ({list}){}",
@@ -508,7 +584,12 @@ impl<'a> Graph<'a> {
                                 key_column: "owner_key".to_owned(),
                             }
                         }
-                        None => return Ok(None),
+                        None => {
+                            declined(|| {
+                                format!("{entity_name}.{name} is not a relation or a known link")
+                            });
+                            decline!("loading under {entity_name} (point 10)");
+                        }
                     },
                 };
                 plans.push(plan);
@@ -542,13 +623,33 @@ impl<'a> Graph<'a> {
                 }
                 // Several rows through one link table: their order was never checked.
                 if plan.kind == Kind::Table && index.values().any(|rows| rows.len() > 1) {
-                    return Ok(None);
+                    declined(|| {
+                        format!(
+                            "several rows through the link table of {entity_name}.{}",
+                            plan.name
+                        )
+                    });
+                    decline!("loading under {entity_name} (point 11)");
                 }
+                // A link into another module is a module call of its own.
+                let child_call = if plan.kind == Kind::Own {
+                    call
+                } else {
+                    self.calls += 1;
+                    self.calls
+                };
                 let Some(level) = self
-                    .load(plan.module, plan.entity_name, child_rows, plan.node, false)
+                    .load(
+                        child_call,
+                        plan.module,
+                        plan.entity_name,
+                        child_rows,
+                        plan.node,
+                        false,
+                    )
                     .await?
                 else {
-                    return Ok(None);
+                    decline!("loading under {entity_name} (point 12)");
                 };
                 children.push(Child {
                     name: plan.name.clone(),
@@ -559,12 +660,45 @@ impl<'a> Graph<'a> {
                     level,
                 });
             }
+            // A `*` level shows its one-to-one relations even when nobody asked for them; when
+            // the key is on the other side, it has to be looked up.
+            let mut inverse: HashMap<&'static str, HashMap<String, String>> = HashMap::new();
+            if node.star() && !owner_list.is_empty() {
+                for prop in &entity.properties {
+                    let (true, Some(back), Some(target_name)) = (
+                        prop.is_to_one() && node.child(&prop.name).is_none(),
+                        prop.mapped_by.as_deref(),
+                        prop.target.as_deref(),
+                    ) else {
+                        continue;
+                    };
+                    let Some(target) = model::model().modules[module].entities.get(target_name)
+                    else {
+                        decline!("no entity {target_name} for {entity_name}.{}", prop.name)
+                    };
+                    let Some(fk) = target.prop(back).and_then(|b| b.join_columns.first()) else {
+                        decline!("no key for {entity_name}.{}", prop.name)
+                    };
+                    let sql = format!(
+                        "select x.\"{fk}\"::text, x.\"{}\"::text from \"{}\" as x \
+                         where x.\"{fk}\" in ({owner_list}){}",
+                        target.pk(),
+                        target.table,
+                        live_clause(target)
+                    );
+                    let found: Vec<(String, String)> =
+                        sqlx::query_as(&sql).fetch_all(self.db).await?;
+                    inverse.insert(prop.name.as_str(), found.into_iter().collect());
+                }
+            }
             Ok(Some(Level {
+                call,
                 module,
                 entity_name,
                 entity,
                 rows,
                 children,
+                inverse,
             }))
         })
     }
@@ -584,6 +718,20 @@ impl<'a> Graph<'a> {
     }
 
     fn serialize(
+        &mut self,
+        level: &Level,
+        i: usize,
+        node: &Node,
+        parent: Option<&str>,
+    ) -> Option<Value> {
+        let out = self.serialize_row(level, i, node, parent);
+        if out.is_none() {
+            declined(|| format!("writing a {} (fields {:?})", level.entity_name, node.fields));
+        }
+        out
+    }
+
+    fn serialize_row(
         &mut self,
         level: &Level,
         i: usize,
@@ -641,8 +789,11 @@ impl<'a> Graph<'a> {
                     continue;
                 }
                 if prop.is_scalar() {
-                    if prop.persist {
-                        out.insert(prop.name.clone(), scalar(raw, prop)?);
+                    let value = scalar(raw, prop)?;
+                    // A key kept beside a relation without being stored itself
+                    // (`shipping_address_id`) is only there when it has a value.
+                    if prop.persist || !value.is_null() {
+                        out.insert(prop.name.clone(), value);
                     }
                 } else if prop.is_foreign_key() {
                     out.insert(
@@ -661,8 +812,22 @@ impl<'a> Graph<'a> {
                         out.insert(prop.name.clone(), v.clone());
                         continue;
                     }
-                    let fk = prop.join_columns.first().and_then(|c| raw.get(c));
-                    let value = match fk.and_then(Value::as_str) {
+                    // The key is this row's column, or the other row's when the relation is
+                    // owned by the other side.
+                    let fk: Option<String> = match prop.mapped_by {
+                        None => prop
+                            .join_columns
+                            .first()
+                            .and_then(|c| raw.get(c))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        Some(_) => level
+                            .inverse
+                            .get(prop.name.as_str())
+                            .and_then(|m| m.get(key.as_ref()?))
+                            .cloned(),
+                    };
+                    let value = match fk.as_deref() {
                         None => Value::Null,
                         Some(id) => {
                             let (target_name, target_entity) = model::model().modules[level.module]
@@ -670,7 +835,7 @@ impl<'a> Graph<'a> {
                                 .get_key_value(target)?;
                             match self
                                 .loaded
-                                .get(&(level.module, target_name.as_str()))
+                                .get(&(level.call, target_name.as_str()))
                                 .and_then(|m| m.get(id))
                             {
                                 Some(row) => columns_only(target_entity, row)?,
@@ -700,15 +865,26 @@ impl<'a> Graph<'a> {
             for prop in entity.properties.iter().filter(|p| p.getter && !p.hidden) {
                 out.insert(prop.name.clone(), scalar(raw, prop)?);
             }
-        } else {
-            // `filterFields`: the fields in their order, then the relations.
-            if node.fields.is_empty() {
-                return None;
+            // ...then what the module itself set on the row.
+            for c in self
+                .computed
+                .iter()
+                .filter(|c| c.on_row && c.entity == level.entity_name)
+            {
+                if let Some(v) = key.as_ref().and_then(|k| c.values.get(k)) {
+                    out.insert(c.name.to_owned(), v.clone());
+                }
             }
+        } else {
+            // `filterFields`: the fields in their order, then the relations. A level named only
+            // on the way to a relation has no field of its own, just the keys and the relations.
             for f in &node.fields {
                 match entity.prop(f) {
                     Some(prop) if prop.is_scalar() => {
-                        out.insert(f.clone(), scalar(raw, prop)?);
+                        let value = scalar(raw, prop)?;
+                        if prop.persist || !value.is_null() {
+                            out.insert(f.clone(), value);
+                        }
                     }
                     Some(prop) if prop.is_foreign_key() => {
                         out.insert(

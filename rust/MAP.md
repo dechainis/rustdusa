@@ -51,11 +51,11 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-18 of 497 endpoints answered by rustdusa (3.6%).
+19 of 497 endpoints answered by rustdusa (3.8%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | open | 0/12 | session 2026-12-04 | starting with `GET /store/carts/:id` |
+| `store/carts` | partial | 1/12 | session 2026-12-04 | `GET /store/carts/:id` done: 54 cases, replay 181/181. Next: the writes, which need the events ([research/events.md](research/events.md)) |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 3/8 |  |  |

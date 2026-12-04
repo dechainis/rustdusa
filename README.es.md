@@ -12,9 +12,10 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: Rust responde 18 de los 497 endpoints de Medusa (el catálogo de solo lectura y el
-> perfil del cliente); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
-> regiones, monedas y `/store/customers/me` se sirven desde Rust y coinciden con Medusa: 132/132
+> **Estado: Rust responde 19 de los 497 endpoints de Medusa (el catálogo de solo lectura, el
+> perfil del cliente y la lectura de un carrito con sus totales); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
+> regiones, monedas, `/store/customers/me` y `/store/carts/:id` se sirven desde Rust y coinciden
+> con Medusa: 181/181
 > casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
 > 101/101 lecturas con `fields` arbitrarios, dos escenarios de escritura, y en una tienda real
 > 67/67 casos grabados y 814 pedidos más.
@@ -67,7 +68,8 @@ rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md
 **Ya en Rust:** ✅ `/store/product-categories`, ✅ `/store/products` (con cualquier `fields`,
 variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regions`,
 ✅ `/store/currencies`, ✅ `/store/product-tags`, ✅ `/store/product-types`,
-✅ `/store/product-options`, ✅ `/store/customers/me` y sus direcciones.
+✅ `/store/product-options`, ✅ `/store/customers/me` y sus direcciones, ✅ `/store/carts/:id`
+(con totales en decimal exacto).
 
 **Todavía en Medusa:** carrito, checkout, pagos, pedidos, login, admin, workflows, suscriptores y
 jobs. El plan ([rust/MAP.md](rust/MAP.md)) es portar todo el backend propio de Medusa, por

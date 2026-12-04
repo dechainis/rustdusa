@@ -102,7 +102,7 @@ pub fn select(fields: Option<&str>, config: &RouteConfig) -> Vec<String> {
 
 /// A level of the field tree: its own fields, in order, and the relations under it, in the order
 /// they first appear.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Node {
     pub fields: Vec<String>,
     pub children: Vec<(String, Node)>,

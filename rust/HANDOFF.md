@@ -5,21 +5,23 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints answered by rustdusa: 18 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-- Recorded cases: 132, replay 132/132 against the front door, fallback rate 27.3% (36/132)
+- Endpoints answered by rustdusa: 19 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+- Recorded cases: 181, replay 181/181 against the front door, fallback rate 16.6% (30/181)
   ([app-cases/replay-report.md](app-cases/replay-report.md)). The cases include the database
   rows and events each request leaves.
-- Read list on running servers: 101/101 identical, 91 answered in Rust
-  (`tools/compare_reads.py scenarios/reads-store.txt`).
 - Scenarios: `cart-basic` and `customer-account` pass (`tools/check.sh`).
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
+- The reader (`graph.rs`) follows links between modules; cart totals are exact decimals
+  (`totals.rs`, 14 golden carts from Medusa).
 
 ## Next unit
 
-`store/carts`, starting with `GET /store/carts/:id` (four recorded cases, all forwarded today:
-`writes-001` to `writes-004`). Read [research/cart-totals.md](research/cart-totals.md) and fill it
-before porting: the totals need exact decimal arithmetic. Then the cart writes, which need
-[research/events.md](research/events.md): a write served by Rust must publish Medusa's events.
+`store/carts` is claimed and partial: `GET /store/carts/:id` is done. Next are its writes
+(`POST /store/carts`, line items, update, shipping methods, taxes, promotions, complete), all
+recorded and forwarded today (`writes-008` to `writes-014`). Before the first one, fill
+[research/events.md](research/events.md): a write served by Rust must publish Medusa's events on
+the Redis bus (BullMQ), and the recorded cases already hold the events each write publishes.
+Then `store/shipping-options` and `store/payment-providers` (reads, forwarded today).
 
 ## In progress or broken
 

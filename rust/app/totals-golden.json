@@ -1,0 +1,1155 @@
+[
+ {
+  "name": "empty",
+  "input": {
+   "currency_code": "eur",
+   "items": [],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 0,
+    "subtotal": 0,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 0,
+    "original_subtotal": 0,
+    "original_tax_total": 0,
+    "item_total": 0,
+    "item_subtotal": 0,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 0,
+    "original_item_subtotal": 0,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "plain",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "10",
+     "quantity": 1,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    },
+    {
+     "id": "b",
+     "unit_price": "2.75",
+     "quantity": 3,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [
+    {
+     "id": "s",
+     "amount": "10",
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 28.25,
+    "subtotal": 28.25,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 28.25,
+    "original_subtotal": 28.25,
+    "original_tax_total": 0,
+    "item_total": 18.25,
+    "item_subtotal": 18.25,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 18.25,
+    "original_item_subtotal": 18.25,
+    "original_item_tax_total": 0,
+    "shipping_total": 10,
+    "shipping_subtotal": 10,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 10,
+    "original_shipping_total": 10
+   },
+   "items": [
+    {
+     "subtotal": 10,
+     "total": 10,
+     "original_subtotal": 10,
+     "original_total": 10,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    },
+    {
+     "subtotal": 8.25,
+     "total": 8.25,
+     "original_subtotal": 8.25,
+     "original_total": 8.25,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": [
+    {
+     "amount": 10,
+     "subtotal": 10,
+     "total": 10,
+     "original_subtotal": 10,
+     "original_total": 10,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ]
+  }
+ },
+ {
+  "name": "tax_exclusive",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "19.99",
+     "quantity": 2,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [
+    {
+     "id": "s",
+     "amount": "4.9",
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 53.4072,
+    "subtotal": 44.88,
+    "tax_total": 8.5272,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 53.4072,
+    "original_subtotal": 44.88,
+    "original_tax_total": 8.5272,
+    "item_total": 47.5762,
+    "item_subtotal": 39.98,
+    "item_tax_total": 7.5962,
+    "item_discount_total": 0,
+    "original_item_total": 47.5762,
+    "original_item_subtotal": 39.98,
+    "original_item_tax_total": 7.5962,
+    "shipping_total": 5.831,
+    "shipping_subtotal": 4.9,
+    "shipping_tax_total": 0.931,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0.931,
+    "original_shipping_subtotal": 4.9,
+    "original_shipping_total": 5.831
+   },
+   "items": [
+    {
+     "subtotal": 39.98,
+     "total": 47.5762,
+     "original_subtotal": 39.98,
+     "original_total": 47.5762,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 7.5962,
+     "original_tax_total": 7.5962
+    }
+   ],
+   "shipping_methods": [
+    {
+     "amount": 4.9,
+     "subtotal": 4.9,
+     "total": 5.831,
+     "original_subtotal": 4.9,
+     "original_total": 5.831,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0.931,
+     "original_tax_total": 0.931
+    }
+   ]
+  }
+ },
+ {
+  "name": "tax_inclusive",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "19.99",
+     "quantity": 2,
+     "is_tax_inclusive": true,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": []
+    },
+    {
+     "id": "b",
+     "unit_price": "100",
+     "quantity": 1,
+     "is_tax_inclusive": true,
+     "tax_lines": [
+      {
+       "rate": 7
+      },
+      {
+       "rate": 2.5
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [
+    {
+     "id": "s",
+     "amount": "5.95",
+     "is_tax_inclusive": true,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 145.93,
+    "subtotal": 129.9208395687042,
+    "tax_total": 16.009160431295808,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 145.93,
+    "original_subtotal": 129.9208395687042,
+    "original_tax_total": 16.009160431295808,
+    "item_total": 139.98,
+    "item_subtotal": 124.9208395687042,
+    "item_tax_total": 15.059160431295807,
+    "item_discount_total": 0,
+    "original_item_total": 139.98,
+    "original_item_subtotal": 124.9208395687042,
+    "original_item_tax_total": 15.059160431295807,
+    "shipping_total": 5.95,
+    "shipping_subtotal": 5,
+    "shipping_tax_total": 0.95,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0.95,
+    "original_shipping_subtotal": 5,
+    "original_shipping_total": 5.95
+   },
+   "items": [
+    {
+     "subtotal": 33.596638655462186,
+     "total": 39.98,
+     "original_subtotal": 33.596638655462186,
+     "original_total": 39.98,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 6.383361344537815,
+     "original_tax_total": 6.383361344537815
+    },
+    {
+     "subtotal": 91.32420091324201,
+     "total": 100,
+     "original_subtotal": 91.32420091324201,
+     "original_total": 100,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 8.67579908675799,
+     "original_tax_total": 8.67579908675799
+    }
+   ],
+   "shipping_methods": [
+    {
+     "amount": 5.95,
+     "subtotal": 5,
+     "total": 5.95,
+     "original_subtotal": 5,
+     "original_total": 5.95,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0.95,
+     "original_tax_total": 0.95
+    }
+   ]
+  }
+ },
+ {
+  "name": "two_rates",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "33.33",
+     "quantity": 3,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 7
+      },
+      {
+       "rate": 2.5
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 109.48905,
+    "subtotal": 99.99,
+    "tax_total": 9.49905,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 109.48905,
+    "original_subtotal": 99.99,
+    "original_tax_total": 9.49905,
+    "item_total": 109.48905,
+    "item_subtotal": 99.99,
+    "item_tax_total": 9.49905,
+    "item_discount_total": 0,
+    "original_item_total": 109.48905,
+    "original_item_subtotal": 99.99,
+    "original_item_tax_total": 9.49905,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 99.99,
+     "total": 109.48905,
+     "original_subtotal": 99.99,
+     "original_total": 109.48905,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 9.49905,
+     "original_tax_total": 9.49905
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "discount",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "10",
+     "quantity": 3,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 25
+      }
+     ],
+     "adjustments": [
+      {
+       "amount": "10",
+       "is_tax_inclusive": false
+      }
+     ]
+    }
+   ],
+   "shipping_methods": [
+    {
+     "id": "s",
+     "amount": "8",
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 25
+      }
+     ],
+     "adjustments": [
+      {
+       "amount": "3"
+      }
+     ]
+    }
+   ],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 31.25,
+    "subtotal": 38,
+    "tax_total": 6.25,
+    "discount_total": 16.25,
+    "discount_subtotal": 13,
+    "discount_tax_total": 3.25,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 47.5,
+    "original_subtotal": 38,
+    "original_tax_total": 9.5,
+    "item_total": 25,
+    "item_subtotal": 30,
+    "item_tax_total": 5,
+    "item_discount_total": 12.5,
+    "original_item_total": 37.5,
+    "original_item_subtotal": 30,
+    "original_item_tax_total": 7.5,
+    "shipping_total": 6.25,
+    "shipping_subtotal": 8,
+    "shipping_tax_total": 1.25,
+    "shipping_discount_total": 3.75,
+    "original_shipping_tax_total": 2,
+    "original_shipping_subtotal": 8,
+    "original_shipping_total": 10
+   },
+   "items": [
+    {
+     "subtotal": 30,
+     "total": 25,
+     "original_subtotal": 30,
+     "original_total": 37.5,
+     "discount_subtotal": 10,
+     "discount_tax_total": 2.5,
+     "discount_total": 12.5,
+     "tax_total": 5,
+     "original_tax_total": 7.5
+    }
+   ],
+   "shipping_methods": [
+    {
+     "amount": 8,
+     "subtotal": 8,
+     "total": 6.25,
+     "original_subtotal": 8,
+     "original_total": 10,
+     "discount_subtotal": 3,
+     "discount_tax_total": 0.75,
+     "discount_total": 3.75,
+     "tax_total": 1.25,
+     "original_tax_total": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "discount_inclusive",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "59.5",
+     "quantity": 2,
+     "is_tax_inclusive": true,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": [
+      {
+       "amount": "11.9",
+       "is_tax_inclusive": true
+      },
+      {
+       "amount": "1",
+       "is_tax_inclusive": false
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "unit_price": "7",
+     "quantity": 7,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 19
+      }
+     ],
+     "adjustments": [
+      {
+       "amount": "1",
+       "is_tax_inclusive": true
+      }
+     ]
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 163.22,
+    "subtotal": 149,
+    "tax_total": 26.06033613445378,
+    "discount_total": 14.09,
+    "discount_subtotal": 11.840336134453782,
+    "discount_tax_total": 2.2496638655462187,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 177.31,
+    "original_subtotal": 149,
+    "original_tax_total": 28.31,
+    "item_total": 163.22,
+    "item_subtotal": 149,
+    "item_tax_total": 26.06033613445378,
+    "item_discount_total": 14.09,
+    "original_item_total": 177.31,
+    "original_item_subtotal": 149,
+    "original_item_tax_total": 28.31,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 100,
+     "total": 105.91,
+     "original_subtotal": 100,
+     "original_total": 119,
+     "discount_subtotal": 11,
+     "discount_tax_total": 2.09,
+     "discount_total": 13.09,
+     "tax_total": 16.91,
+     "original_tax_total": 19
+    },
+    {
+     "subtotal": 49,
+     "total": 57.31,
+     "original_subtotal": 49,
+     "original_total": 58.31,
+     "discount_subtotal": 0.8403361344537815,
+     "discount_tax_total": 0.15966386554621848,
+     "discount_total": 1,
+     "tax_total": 9.15033613445378,
+     "original_tax_total": 9.31
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "thirds",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "0.1",
+     "quantity": 3,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": [
+      {
+       "amount": "0.2",
+       "is_tax_inclusive": false
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "unit_price": "1",
+     "quantity": 3,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 33.333
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 4.09999,
+    "subtotal": 3.3,
+    "tax_total": 0.99999,
+    "discount_total": 0.2,
+    "discount_subtotal": 0.2,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 4.29999,
+    "original_subtotal": 3.3,
+    "original_tax_total": 0.99999,
+    "item_total": 4.09999,
+    "item_subtotal": 3.3,
+    "item_tax_total": 0.99999,
+    "item_discount_total": 0.2,
+    "original_item_total": 4.29999,
+    "original_item_subtotal": 3.3,
+    "original_item_tax_total": 0.99999,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 0.3,
+     "total": 0.1,
+     "original_subtotal": 0.3,
+     "original_total": 0.3,
+     "discount_subtotal": 0.2,
+     "discount_tax_total": 0,
+     "discount_total": 0.2,
+     "tax_total": 0,
+     "original_tax_total": 0
+    },
+    {
+     "subtotal": 3,
+     "total": 3.99999,
+     "original_subtotal": 3,
+     "original_total": 3.99999,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0.99999,
+     "original_tax_total": 0.99999
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "zero_quantity",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "5",
+     "quantity": 0,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 10
+      }
+     ],
+     "adjustments": [
+      {
+       "amount": "1",
+       "is_tax_inclusive": false
+      }
+     ]
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 0,
+    "subtotal": 0,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 0,
+    "original_subtotal": 0,
+    "original_tax_total": 0,
+    "item_total": 0,
+    "item_subtotal": 0,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 0,
+    "original_item_subtotal": 0,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 0,
+     "total": 0,
+     "original_subtotal": 0,
+     "original_total": 0,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "credit",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "50",
+     "quantity": 1,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": [
+    {
+     "amount": "12.5"
+    },
+    {
+     "amount": "0.25"
+    }
+   ]
+  },
+  "expect": {
+   "cart": {
+    "total": 37.25,
+    "subtotal": 50,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 12.75,
+    "credit_line_subtotal": 12.75,
+    "credit_line_tax_total": 0,
+    "original_total": 50,
+    "original_subtotal": 50,
+    "original_tax_total": 0,
+    "item_total": 50,
+    "item_subtotal": 50,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 50,
+    "original_item_subtotal": 50,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 50,
+     "total": 50,
+     "original_subtotal": 50,
+     "original_total": 50,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "credit_dust",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "50",
+     "quantity": 1,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": [
+    {
+     "amount": "0.004"
+    }
+   ]
+  },
+  "expect": {
+   "cart": {
+    "total": 50,
+    "subtotal": 50,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 50,
+    "original_subtotal": 50,
+    "original_tax_total": 0,
+    "item_total": 50,
+    "item_subtotal": 50,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 50,
+    "original_item_subtotal": 50,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 50,
+     "total": 50,
+     "original_subtotal": 50,
+     "original_total": 50,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "credit_dust_jpy",
+  "input": {
+   "currency_code": "jpy",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "500",
+     "quantity": 1,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": [
+    {
+     "amount": "0.4"
+    }
+   ]
+  },
+  "expect": {
+   "cart": {
+    "total": 500,
+    "subtotal": 500,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 500,
+    "original_subtotal": 500,
+    "original_tax_total": 0,
+    "item_total": 500,
+    "item_subtotal": 500,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 500,
+    "original_item_subtotal": 500,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 500,
+     "total": 500,
+     "original_subtotal": 500,
+     "original_total": 500,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "tiny",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "0.00004",
+     "quantity": 2,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    },
+    {
+     "id": "b",
+     "unit_price": "0.00006",
+     "quantity": 1,
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 0.00014,
+    "subtotal": 0.00014,
+    "tax_total": 0,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 0.00014,
+    "original_subtotal": 0.00014,
+    "original_tax_total": 0,
+    "item_total": 0.00014,
+    "item_subtotal": 0.00014,
+    "item_tax_total": 0,
+    "item_discount_total": 0,
+    "original_item_total": 0.00014,
+    "original_item_subtotal": 0.00014,
+    "original_item_tax_total": 0,
+    "shipping_total": 0,
+    "shipping_subtotal": 0,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0,
+    "original_shipping_total": 0
+   },
+   "items": [
+    {
+     "subtotal": 0,
+     "total": 0,
+     "original_subtotal": 0,
+     "original_total": 0,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    },
+    {
+     "subtotal": 0,
+     "total": 0,
+     "original_subtotal": 0,
+     "original_total": 0,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ],
+   "shipping_methods": []
+  }
+ },
+ {
+  "name": "large",
+  "input": {
+   "currency_code": "eur",
+   "items": [
+    {
+     "id": "a",
+     "unit_price": "123456789.123456789",
+     "quantity": 987,
+     "is_tax_inclusive": false,
+     "tax_lines": [
+      {
+       "rate": 17.5
+      }
+     ],
+     "adjustments": []
+    }
+   ],
+   "shipping_methods": [
+    {
+     "id": "s",
+     "amount": "0.01",
+     "is_tax_inclusive": false,
+     "tax_lines": [],
+     "adjustments": []
+    }
+   ],
+   "credit_lines": []
+  },
+  "expect": {
+   "cart": {
+    "total": 143175924766.21094,
+    "subtotal": 121851850864.86185,
+    "tax_total": 21324073901.349075,
+    "discount_total": 0,
+    "discount_subtotal": 0,
+    "discount_tax_total": 0,
+    "credit_line_total": 0,
+    "credit_line_subtotal": 0,
+    "credit_line_tax_total": 0,
+    "original_total": 143175924766.21094,
+    "original_subtotal": 121851850864.86185,
+    "original_tax_total": 21324073901.349075,
+    "item_total": 143175924766.20093,
+    "item_subtotal": 121851850864.85185,
+    "item_tax_total": 21324073901.349075,
+    "item_discount_total": 0,
+    "original_item_total": 143175924766.20093,
+    "original_item_subtotal": 121851850864.85185,
+    "original_item_tax_total": 21324073901.349075,
+    "shipping_total": 0.01,
+    "shipping_subtotal": 0.01,
+    "shipping_tax_total": 0,
+    "shipping_discount_total": 0,
+    "original_shipping_tax_total": 0,
+    "original_shipping_subtotal": 0.01,
+    "original_shipping_total": 0.01
+   },
+   "items": [
+    {
+     "subtotal": 121851850864.85185,
+     "total": 143175924766.20093,
+     "original_subtotal": 121851850864.85185,
+     "original_total": 143175924766.20093,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 21324073901.349075,
+     "original_tax_total": 21324073901.349075
+    }
+   ],
+   "shipping_methods": [
+    {
+     "amount": 0.01,
+     "subtotal": 0.01,
+     "total": 0.01,
+     "original_subtotal": 0.01,
+     "original_total": 0.01,
+     "discount_subtotal": 0,
+     "discount_tax_total": 0,
+     "discount_total": 0,
+     "tax_total": 0,
+     "original_tax_total": 0
+    }
+   ]
+  }
+ }
+]
