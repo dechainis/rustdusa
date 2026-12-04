@@ -37,7 +37,18 @@ pub fn json(status: StatusCode, value: &serde_json::Value) -> Response {
         header::ETAG,
         HeaderValue::from_str(&etag(&body)).expect("etag"),
     );
+    if mark_served() {
+        h.insert("x-rustdusa-served", HeaderValue::from_static("1"));
+    }
     res
+}
+
+/// With `RUSTDUSA_MARK=1` (the scenario checker sets it), answers built here carry
+/// `x-rustdusa-served: 1`, so a check can tell them from forwarded ones. Off otherwise: Medusa
+/// sends no such header.
+fn mark_served() -> bool {
+    static MARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MARK.get_or_init(|| std::env::var("RUSTDUSA_MARK").as_deref() == Ok("1"))
 }
 
 /// Medusa's error answer for a missing record: `{"type":"not_found","message":...}` with a 404.

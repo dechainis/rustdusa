@@ -8,9 +8,11 @@
 //! - `PORT`: where to listen (default 9200)
 //! - `MEDUSA_URL`: the Medusa backend everything not ported goes to, e.g. `http://127.0.0.1:9000`
 //! - `DATABASE_URL`: Medusa's Postgres, read-only use
+//! - `JWT_SECRET`: Medusa's `http.jwtSecret`, to recognize logged-in customers
 //! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
+mod auth;
 mod medusa_http;
 mod proxy;
 mod store;
@@ -29,6 +31,9 @@ pub struct AppState {
     pub db: sqlx::PgPool,
     pub upstream: proxy::Upstream,
     pub ported: bool,
+    /// `JWT_SECRET`, the secret Medusa signs its tokens with. Without it, routes that need a
+    /// logged-in actor are forwarded.
+    pub jwt_secret: Option<String>,
 }
 
 pub type Shared = Arc<AppState>;
@@ -56,6 +61,7 @@ async fn main() {
         db,
         upstream: proxy::Upstream::new(&env("MEDUSA_URL")),
         ported: std::env::var("RUSTDUSA_PORTED").as_deref() != Ok("off"),
+        jwt_secret: std::env::var("JWT_SECRET").ok().filter(|s| !s.is_empty()),
     });
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
@@ -67,20 +73,37 @@ async fn main() {
 
 fn router(state: Shared) -> Router {
     Router::new()
-        .route("/store/product-categories", get(store::categories::list))
+        .route("/store/product-categories", read(store::categories::list))
         .route(
             "/store/product-categories/{id}",
-            get(store::categories::retrieve),
+            read(store::categories::retrieve),
         )
-        .route("/store/products", get(store::products::list))
-        .route("/store/regions", get(store::regions::list))
-        .route("/store/regions/{id}", get(store::regions::retrieve))
-        .route("/store/currencies", get(store::currencies::list))
-        .route("/store/currencies/{code}", get(store::currencies::retrieve))
-        .route("/store/collections", get(store::collections::list))
-        .route("/store/collections/{id}", get(store::collections::retrieve))
+        .route("/store/customers/me", read(store::customers::me))
+        .route("/store/products", read(store::products::list))
+        .route("/store/regions", read(store::regions::list))
+        .route("/store/regions/{id}", read(store::regions::retrieve))
+        .route("/store/currencies", read(store::currencies::list))
+        .route(
+            "/store/currencies/{code}",
+            read(store::currencies::retrieve),
+        )
+        .route("/store/collections", read(store::collections::list))
+        .route(
+            "/store/collections/{id}",
+            read(store::collections::retrieve),
+        )
         .fallback(forward)
         .with_state(state)
+}
+
+/// A ported GET route. Every other method on the same path (a CORS preflight, a write Medusa
+/// still serves) is forwarded, not refused.
+fn read<H, T>(handler: H) -> axum::routing::MethodRouter<Shared>
+where
+    H: axum::handler::Handler<T, Shared>,
+    T: 'static,
+{
+    get(handler).fallback(forward)
 }
 
 async fn forward(State(state): State<Shared>, req: Request<Body>) -> Response {

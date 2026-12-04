@@ -43,7 +43,8 @@ import time
 import urllib.error
 import urllib.request
 
-ID = re.compile(r"\b([a-z]+(?:_[a-z]+)*)_([0-9A-HJKMNP-TV-Z]{26})\b")
+# Medusa's ids: a ULID, usually after a prefix (`cart_01...`); a few tables use the bare ULID.
+ID = re.compile(r"\b(?:([a-z]+(?:_[a-z]+)*)_)?([0-9A-HJKMNP-TV-Z]{26})\b")
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?")
 JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 # Tables Medusa writes for its own bookkeeping, compared only on request (--strict-tables).
@@ -130,7 +131,8 @@ def run_steps(base, direct_base, scenario, variables):
             doc = json.loads(raw)
         except ValueError:
             doc = raw.decode(errors="replace")
-        answer = {"step": step["name"], "status": status, "body": doc}
+        answer = {"step": step["name"], "status": status, "body": doc,
+                  "_served": got.get("x-rustdusa-served") == "1"}
         for h in step.get("compare_headers", scenario.get("compare_headers", [])):
             answer.setdefault("headers", {})[h] = got.get(h)
         answers.append(answer)
@@ -172,8 +174,9 @@ class Normalizer:
         if self.new_ids is not None and key not in self.new_ids:
             return key
         if key not in self.ids:
-            n = sum(1 for k in self.ids if k.startswith(m.group(1) + "_")) + 1
-            self.ids[key] = f"{m.group(1)}#{n}"
+            prefix = m.group(1) or "ulid"
+            n = sum(1 for v in self.ids.values() if v.startswith(prefix + "#")) + 1
+            self.ids[key] = f"{prefix}#{n}"
         return self.ids[key]
 
     def _ts(self, m):
@@ -409,25 +412,14 @@ def main():
             stop(p)
 
     (ans_r, db_r, ev_r), (ans_c, db_c, ev_c) = results["reference"], results["candidate"]
-    forwarded = []
-    if os.path.exists(fallback_log):
-        forwarded = open(fallback_log).read().splitlines()
     failures = served = 0
     for step, r, c in zip(scenario["steps"], ans_r, ans_c):
+        # rustdusa marks the answers it built (RUSTDUSA_MARK=1); the rest came from Medusa.
+        by_rust = c.pop("_served")
+        r.pop("_served")
+        served += by_rust
+        who = "medusa, direct" if step.get("direct") else ("rust" if by_rust else "forwarded")
         d = first_diff(r, c)
-        if step.get("direct"):
-            who = "medusa, direct"
-        else:
-            # The fallback log has one "METHOD path" line per forwarded request, in order.
-            method = step.get("method", "GET")
-            hit = next((i for i, f in enumerate(forwarded)
-                        if f.split(" ")[0] == method and same_route(step["path"], f.split(" ", 1)[1])), None)
-            if hit is not None:
-                del forwarded[: hit + 1]
-                who = "forwarded"
-            else:
-                who = "rust"
-                served += 1
         print(f"{'ok  ' if not d else 'DIFF'} {r['step']}: {r['status']} [{who}]" + (f"\n     {d}" if d else ""))
         failures += bool(d)
     for t in sorted(set(db_r) | set(db_c)):
@@ -440,12 +432,6 @@ def main():
           f"{len(ev_r)} events: " + ("same answers, same database, same events" if not failures
                                       else f"{failures} differences"))
     sys.exit(1 if failures else 0)
-
-
-def same_route(template, path):
-    """Whether a step's path (with ${vars}) is the forwarded path, ignoring the query string."""
-    pattern = re.sub(r"\\\$\\\{\w+\\\}", "[^/]+", re.escape(template.split("?")[0]))
-    return re.fullmatch(pattern, path.split("?")[0]) is not None
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod collections;
 pub mod currencies;
+pub mod customers;
 pub mod products;
 pub mod regions;
 
