@@ -1,0 +1,44 @@
+# Store API reads, with the fields a storefront may ask for. Compared with tools/compare_reads.py.
+
+# regions
+/store/regions
+/store/regions?limit=1&offset=1
+/store/regions?fields=id,name
+/store/regions?fields=id,name,*countries
+/store/regions?fields=-metadata
+/store/regions?fields=%2Bmetadata,-countries
+/store/regions?fields=countries.iso_2,countries.name
+/store/regions?fields=name,countries.iso_2
+/store/regions?fields=*countries,currency_code
+/store/regions?fields=*payment_providers
+/store/regions?fields=nope
+/store/regions?fields=
+/store/regions/${REGION}
+/store/regions/${REGION}?fields=id,*countries
+/store/regions/${REGION}?fields=currency_code,countries.display_name
+/store/regions/reg_missing
+/store/regions/reg_missing?fields=id
+
+# currencies
+/store/currencies
+/store/currencies?limit=200
+/store/currencies?fields=code,name
+/store/currencies?fields=%2Bcreated_at,%2Bupdated_at,%2Bdeleted_at
+/store/currencies?fields=-symbol,-rounding
+/store/currencies?fields=symbol_native
+/store/currencies/usd
+/store/currencies/EUR?fields=code
+/store/currencies/chf
+/store/currencies/xxx
+
+# collections
+/store/collections
+/store/collections?fields=id,title
+/store/collections?fields=%2Bmetadata,%2Bdeleted_at
+/store/collections?fields=*products
+/store/collections?handle=nope&fields=*products
+/store/collections/pcol_missing
+
+# categories
+/store/product-categories
+/store/product-categories?limit=2&offset=1

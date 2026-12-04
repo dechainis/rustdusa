@@ -13,7 +13,10 @@
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
 mod auth;
+mod fields;
+mod graph;
 mod medusa_http;
+mod model;
 mod proxy;
 mod store;
 

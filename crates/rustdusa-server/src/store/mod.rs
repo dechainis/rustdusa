@@ -66,6 +66,16 @@ pub fn take_page(q: &mut HashMap<String, String>, default_limit: i64) -> Option<
     Some(Page { limit, offset })
 }
 
+/// Takes `fields` out of the query and returns the field tree Medusa would build for the route
+/// whose query config is `route_key` (see [`crate::model::route`]).
+pub fn take_fields(q: &mut HashMap<String, String>, route_key: &str) -> crate::fields::Node {
+    let fields = q.remove("fields");
+    crate::fields::tree(&crate::fields::select(
+        fields.as_deref(),
+        crate::model::route(route_key),
+    ))
+}
+
 /// True when the request carries a publishable key that is live and linked to a sales channel.
 /// A missing, unknown or revoked key is left to Medusa, which answers it with its own error.
 pub async fn valid_publishable_key(db: &sqlx::PgPool, headers: &HeaderMap) -> bool {
