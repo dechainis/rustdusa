@@ -1,0 +1,80 @@
+//! What a Medusa Store API JSON answer looks like on the wire: the headers its HTTP stack adds and
+//! Express's weak ETag. Ported routes answer through [`json`] so they cannot drift from it.
+
+use axum::{
+    body::Body,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::Response,
+};
+use base64::Engine;
+use sha1::{Digest, Sha1};
+
+/// A JSON answer as Medusa (Express `res.json`) sends it.
+pub fn json(status: StatusCode, value: &serde_json::Value) -> Response {
+    let body = serde_json::to_vec(value).expect("json");
+    let mut res = Response::new(Body::from(body.clone()));
+    *res.status_mut() = status;
+    let h = res.headers_mut();
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static("frame-ancestors 'self'"),
+    );
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        HeaderValue::from_static("true"),
+    );
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json; charset=utf-8"),
+    );
+    h.insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag(&body)).expect("etag"),
+    );
+    res
+}
+
+/// Express's default weak ETag: `W/"<length in hex>-<first 27 chars of base64 sha1>"`.
+pub fn etag(body: &[u8]) -> String {
+    let hash = base64::engine::general_purpose::STANDARD.encode(Sha1::digest(body));
+    format!("W/\"{:x}-{}\"", body.len(), &hash[..27])
+}
+
+/// Requests a ported route leaves to Medusa whatever their path: CORS (`Origin`), conditional
+/// requests (`If-None-Match`, answered 304 by Express) and a requested locale (translations).
+pub fn needs_medusa(headers: &HeaderMap) -> bool {
+    headers.contains_key(header::ORIGIN)
+        || headers.contains_key(header::IF_NONE_MATCH)
+        || headers.contains_key("x-medusa-locale")
+}
+
+/// Medusa serializes dates with `Date.toISOString()`: milliseconds, truncated, in UTC.
+pub fn iso(ts: chrono::DateTime<chrono::Utc>) -> String {
+    ts.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etag_matches_express() {
+        // node -e 'console.log(require("etag")(JSON.stringify({a:1}), { weak: true }))'
+        assert_eq!(etag(br#"{"a":1}"#), "W/\"7-n4nHQM60bXQYySSnisV5QdXpZSA\"");
+    }
+
+    #[test]
+    fn iso_truncates_like_postgres_date() {
+        // node: require("postgres-date")("2026-11-14 00:48:55.036999+00").toISOString()
+        let ts = chrono::DateTime::parse_from_rfc3339("2026-11-14T00:48:55.036999Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert_eq!(iso(ts), "2026-11-14T00:48:55.036Z");
+    }
+}

@@ -1,4 +1,4 @@
-# Medusa baseline
+# How the numbers are measured
 
 Measured on 2026-12-04. Every Rust number added later must be measured the same way, on the same
 machine and data, or it does not go in the README.
@@ -30,6 +30,33 @@ the server process's RSS and CPU every 0.5 s.
 | Latency | p50 48.9 ms, p99 65.7 ms, max 124 ms |
 | CPU | 115% average, 165% peak (of 800%) |
 
+## Ported: `GET /store/product-categories` (2026-12-04)
+
+Same machine and database as above; Medusa restarted with the same settings; the two servers
+measured back to back.
+`bench/catalog.sh` with the path
+`/store/product-categories?fields=*category_children, *parent_category, *parent_category.parent_category&limit=100`
+(19,623-byte answer), 30 s at 20 connections.
+
+| Metric | Medusa | rustdusa |
+| --- | --- | --- |
+| RSS peak | 517 MB | 12 MB |
+| Throughput | 235.9 req/s (7,058 responses) | 1,044.2 req/s (31,309 responses) |
+| Latency p50 / p99 | 83.6 / 112.5 ms | 18.6 / 27.8 ms |
+| CPU average | 109% | 76% |
+
+An earlier run of the same test had Postgres's statement log on (`log_statement=all`, used to read
+Medusa's SQL), which slows both sides: Medusa 210.7 req/s, p50 94.7 ms, 792 MB peak; rustdusa
+905.7 req/s, p50 20.9 ms, 12.8 MB peak. Only the run without the log is quoted in the README.
+
+Idle RSS is not quoted: on macOS a Node process left idle has pages compressed, and Medusa read
+328 MB before one run and 63 MB before the next. rustdusa reads 6 to 10 MB.
+
+All responses 200. rustdusa forwarded none of them to Medusa (fallback log empty). Bodies and ETags
+of Medusa and rustdusa compared byte for byte on four requests (list, by handle, by id, unknown id):
+identical. rustdusa ran with a 10-connection Postgres pool and did not use a full core, so it was
+likely held back by Postgres, not by its own CPU.
+
 ## What this does not say
 
 - Postgres CPU and memory are not counted; they stay the same whoever serves the route.
@@ -37,5 +64,8 @@ the server process's RSS and CPU every 0.5 s.
   baseline will be added next to this one.
 - A laptop is not a server. Ratios between Medusa and Rust on the same machine mean more than the
   absolute numbers.
-- The Rust skeleton's own footprint (about 3 MB idle answering only `/health`) is not compared
-  here: it does no database work yet, so the comparison would be meaningless.
+- Medusa keeps running beside rustdusa for every route not ported and everything that writes. The
+  memory a ported route saves is what Medusa would grow by while serving that route, not
+  Medusa's idle footprint.
+- A storefront that caches catalog pages (Next.js, a CDN) sends Medusa fewer catalog requests than
+  this load test does.

@@ -12,34 +12,41 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: día uno.** El servidor Rust solo responde `/health`. Todavía no hay rutas de Medusa
-> portadas. Este README separa lo medido de lo planeado.
+> **Estado: primera ruta portada.** `GET /store/product-categories` y `/store/product-categories/:id`
+> se sirven desde Rust y coinciden con Medusa en todos los casos grabados (14/14). Lo demás sigue
+> yendo a Medusa. Este README separa lo medido de lo planeado.
 
 > rustdusa es un proyecto independiente, sin relación con Medusa ni sus mantenedores.
 
 ## Por qué
 
-En un servidor chico, la memoria de Node suele acabarse antes que la CPU. Medido en una tienda real
-con Medusa 2.23.1 (unos 700 productos), en una laptop:
+Medido en una tienda real con Medusa 2.23.1 (unos 700 productos, 23 categorías), en una misma
+laptop, con los mismos datos, la misma petición y la misma carga (30 s, 20 conexiones), sin contar
+Postgres:
 
-| | Medusa 2.23.1 (Node 26) |
-| --- | --- |
-| Memoria en reposo | **410 MB** RSS |
-| Memoria pico con carga | **763 MB** RSS |
-| `GET /store/products?limit=12`, 20 conexiones, 30 s | 403 req/s, p50 49 ms, p99 66 ms |
-| CPU con esa carga | ~1.15 núcleos (un proceso de Node) |
+**`GET /store/product-categories`** con los `fields` de la tienda y `limit=100`:
 
-Cómo se midió y qué no dice: [docs/baseline.md](docs/baseline.md).
+| | Medusa 2.23.1 (Node 26) | rustdusa | |
+| --- | --- | --- | --- |
+| Peticiones/s | 236 | **1,044** | ×4.4 |
+| Latencia p50 / p99 | 84 / 112 ms | **18.6 / 27.8 ms** | ×4.5 / ×4.0 |
+| Memoria pico con carga | 517 MB | **12 MB** | ×43 |
+| CPU promedio | 109 % | 76 % | |
 
-La meta es servir el catálogo desde Rust con una fracción de esa memoria y usando todos los núcleos
-en un solo proceso, mientras Medusa sigue haciendo todo lo que escribe. Las cifras de Rust entran a
-la tabla solo cuando una ruta portada pase sus comprobaciones y se mida con los mismos datos y la
-misma máquina.
+Mismas respuestas y ETags byte a byte; ninguna petición pasó a Medusa durante la prueba. El pico
+de memoria de Medusa varió entre corridas (517 MB aquí, 792 MB en una anterior); el de rustdusa no.
+
+**Antes de citar el ×43:** Medusa sigue corriendo al lado para todo lo que escribe, así que su
+memoria en reposo no desaparece. Lo que ahorra una ruta portada es lo que Medusa gastaría
+sirviéndola con carga, y la latencia de cada respuesta.
+
+Cómo se midió y qué no dice: [docs/baseline.md](docs/baseline.md). Qué hace cada ruta, con las
+rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md).
 
 ## Alcance
 
-**Primero (lecturas, sin efectos):** `GET /store/products`, `/store/products/:id`,
-`/store/product-categories`, `/store/collections`, `/store/regions`, `/store/currencies`.
+**Primero (lecturas, sin efectos):** ✅ `/store/product-categories`, `/store/products`, `/store/products/:id`,
+`/store/collections`, `/store/regions`, `/store/currencies`.
 
 **Se queda en Medusa:** carrito, checkout, pagos, pedidos, clientes y login, admin, workflows,
 suscriptores, jobs y plugins.

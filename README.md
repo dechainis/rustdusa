@@ -12,8 +12,10 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: day one.** The Rust server only answers `/health`. No Medusa route is ported yet.
-> This README says what is measured and what is planned, and keeps the two apart.
+> **Status: first route ported.** `GET /store/product-categories` and
+> `GET /store/product-categories/:id` are served from Rust and match Medusa on every recorded case
+> (14/14). Everything else is still forwarded to Medusa. This README keeps what is measured apart
+> from what is planned.
 
 > rustdusa is an independent project. It is not affiliated with, endorsed by or supported by
 > Medusa or its maintainers. "Medusa" is used only to say what this works with.
@@ -21,28 +23,37 @@ Medusa on recorded real traffic.
 ## Why
 
 On a small server, Node's memory is usually the limit before the CPU is. Measured on a real
-Medusa 2.23.1 store (about 700 products) on a laptop:
+Medusa 2.23.1 store (about 700 products, 23 categories) on one laptop, same data, same request,
+same load (30 s, 20 connections), Postgres not counted:
 
-| | Medusa 2.23.1 (Node 26) |
-| --- | --- |
-| Memory, idle | **410 MB** RSS |
-| Memory, peak under load | **763 MB** RSS |
-| `GET /store/products?limit=12`, 20 connections, 30 s | 403 req/s, p50 49 ms, p99 66 ms |
-| CPU under that load | ~1.15 cores (one Node process) |
+**`GET /store/product-categories`** with the storefront's `fields` and `limit=100` (a 19.6 KB answer):
 
-How it was measured, and what it does not say: [docs/baseline.md](docs/baseline.md).
+| | Medusa 2.23.1 (Node 26) | rustdusa | |
+| --- | --- | --- | --- |
+| Throughput | 236 req/s | **1,044 req/s** | ×4.4 |
+| Latency p50 / p99 | 84 / 112 ms | **18.6 / 27.8 ms** | ×4.5 / ×4.0 |
+| Memory, peak under load | 517 MB RSS | **12 MB RSS** | ×43 |
+| CPU, average | 109% | 76% | |
 
-The goal is to serve the catalog (products, categories, collections, search) from Rust with a
-fraction of that memory, using every core in one process, while Medusa keeps doing everything
-that writes. The Rust numbers go in this table only once a ported route passes its checks and is
-measured on the same data and the same machine.
+Same bodies and ETags, byte for byte; no request fell back to Medusa during the run. Medusa's peak
+memory moved between runs (517 MB here, 792 MB in an earlier run), rustdusa's did not.
+
+**Medusa alone, `GET /store/products?limit=12`** (not ported yet): 403 req/s, p50 49 ms, p99 66 ms,
+410 MB idle, 763 MB peak.
+
+How these were measured, and what they do not say: [docs/baseline.md](docs/baseline.md).
+
+**Read this before quoting the ×43.** Medusa still runs next to rustdusa for everything that
+writes, so its idle memory does not go away. What a ported route saves is the memory and CPU
+Medusa would spend *serving that route under load*, and the latency of each answer.
 
 ## What is in scope
 
 **Ported first (reads, no side effects):**
 
+- ✅ `GET /store/product-categories`, `GET /store/product-categories/:id`
 - `GET /store/products`, `GET /store/products/:id`
-- `GET /store/product-categories`, `GET /store/collections`
+- `GET /store/collections`
 - `GET /store/regions`, `GET /store/currencies`
 
 **Stays in Medusa:** carts, checkout, payments, orders, customers and auth, the admin, workflows,
@@ -61,12 +72,23 @@ are not reimplemented.
 4. **Switch on.** The front door serves that route; everything else still goes to Medusa. The
    fallback rate is tracked until the catalog no longer touches Node.
 
+### Only what it fully understands
+
+A ported route answers a request only when it understands all of it: a live publishable key, no
+`Origin` (CORS), no `If-None-Match`, no requested locale, and only the query parameters it was
+checked against. Anything else (an unknown parameter, `q`, `order`, operators, a missing key) goes
+to Medusa, which keeps its own validation and errors. `RUSTDUSA_PORTED=off` forwards everything.
+
+Medusa's own quirks are kept, on purpose, so the storefront sees no difference. They are listed
+per route in [docs/routes.md](docs/routes.md).
+
 ## Layout
 
 ```
-crates/rustdusa-server   the front door (axum)
+crates/rustdusa-server   the front door (axum + sqlx), ported routes in src/store/
 bench/                   load test used for every number in this README
-docs/baseline.md         how the Medusa baseline was measured
+docs/baseline.md         how every number was measured
+docs/routes.md           what each ported route does, Medusa quirks included
 ```
 
 ## Run
@@ -74,9 +96,12 @@ docs/baseline.md         how the Medusa baseline was measured
 Requires Rust 1.85+ (edition 2024).
 
 ```sh
-cargo run --release -p rustdusa-server   # listens on 127.0.0.1:9200 (PORT to change)
-curl localhost:9200/health
+export DATABASE_URL=postgres://...      # Medusa's database (read only)
+export MEDUSA_URL=http://127.0.0.1:9000 # the Medusa backend everything else goes to
+cargo run --release -p rustdusa-server  # listens on 127.0.0.1:9200 (PORT to change)
 ```
+
+Point the storefront's backend URL at rustdusa instead of Medusa.
 
 Benchmark a Medusa (or rustdusa) Store API:
 
