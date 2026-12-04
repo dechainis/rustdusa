@@ -61,8 +61,9 @@ rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md
 
 **Primero (lecturas, sin efectos):** ✅ `/store/product-categories`, ✅ `/store/products` (los
 pedidos de la tienda), ✅ `/store/collections`, ✅ `/store/regions`, ✅ `/store/currencies`.
-Después: `/store/products/:id` y los demás parámetros de `/store/products` (`q`, `id`), y
-productos con inventario, listas de precios o variantes con opciones.
+Después: los demás parámetros de `/store/products` (`q`, `id`) y productos con inventario, listas
+de precios o variantes con opciones. `/store/products/:id` se queda en Medusa por ahora: la tienda
+solo lo llama al agregar al carrito.
 
 **Se queda en Medusa:** carrito, checkout, pagos, pedidos, clientes y login, admin, workflows,
 suscriptores, jobs y plugins.

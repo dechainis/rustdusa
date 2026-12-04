@@ -66,8 +66,9 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/products`, for the storefront's requests (cards, catalog pages, product page)
 - ✅ `GET /store/collections`, `GET /store/collections/:id`
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
-- Next: `GET /store/products/:id`, the rest of `/store/products` (`q`, `id`), and products with
-  managed inventory, price lists or variant options
+- Next: the rest of `/store/products` (`q`, `id`) and products with managed inventory, price lists
+  or variant options. `GET /store/products/:id` stays in Medusa for now: the storefront only calls
+  it while adding to the cart.
 
 **Stays in Medusa:** carts, checkout, payments, orders, customers and auth, the admin, workflows,
 subscribers, jobs and plugins. Medusa's module system, dependency injection and workflow engine
