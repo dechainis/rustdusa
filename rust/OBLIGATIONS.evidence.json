@@ -1,0 +1,224 @@
+{
+  "schema": "rust-anything/evidence@1",
+  "sources": {
+    "cli_cases": 0,
+    "http_cases": 132,
+    "units": []
+  },
+  "families": [
+    {
+      "family": "export",
+      "total": 6,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 6
+    },
+    {
+      "family": "command",
+      "total": 0,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 0
+    },
+    {
+      "family": "flag",
+      "total": 0,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 0
+    },
+    {
+      "family": "route",
+      "total": 0,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 0
+    },
+    {
+      "family": "env",
+      "total": 11,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 11
+    },
+    {
+      "family": "error-path",
+      "total": 2,
+      "matched": 0,
+      "declared": 0,
+      "uncovered": 2
+    }
+  ],
+  "entries": [
+    {
+      "id": "export:reference/medusa-config.ts#default",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"default\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "export:reference/src/scripts/dump-model.ts#default",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"default\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "export:reference/src/scripts/seed-extra.ts#default",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"default\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "export:reference/src/scripts/seed.ts#default",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"default\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "export:reference/src/subscribers/record-events.ts#config",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"config\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "export:reference/src/subscribers/record-events.ts#default",
+      "family": "export",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no unit crate under rust/ lists it: bridge the unit and record its cases",
+      "candidate": "{\"fn\":\"default\",\"args\":[\"<arg>\"]}"
+    },
+    {
+      "id": "env:ADMIN_CORS",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `ADMIN_CORS`",
+      "candidate": "{\"args\":[],\"env\":{\"ADMIN_CORS\":\"<value>\"}}"
+    },
+    {
+      "id": "env:AUTH_CORS",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `AUTH_CORS`",
+      "candidate": "{\"args\":[],\"env\":{\"AUTH_CORS\":\"<value>\"}}"
+    },
+    {
+      "id": "env:COOKIE_SECRET",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `COOKIE_SECRET`",
+      "candidate": "{\"args\":[],\"env\":{\"COOKIE_SECRET\":\"<value>\"}}"
+    },
+    {
+      "id": "env:DATABASE_URL",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `DATABASE_URL`",
+      "candidate": "{\"args\":[],\"env\":{\"DATABASE_URL\":\"<value>\"}}"
+    },
+    {
+      "id": "env:EVENT_LOG",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `EVENT_LOG`",
+      "candidate": "{\"args\":[],\"env\":{\"EVENT_LOG\":\"<value>\"}}"
+    },
+    {
+      "id": "env:GOLDEN_OUT",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `GOLDEN_OUT`",
+      "candidate": "{\"args\":[],\"env\":{\"GOLDEN_OUT\":\"<value>\"}}"
+    },
+    {
+      "id": "env:JWT_SECRET",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `JWT_SECRET`",
+      "candidate": "{\"args\":[],\"env\":{\"JWT_SECRET\":\"<value>\"}}"
+    },
+    {
+      "id": "env:MODEL_OUT",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `MODEL_OUT`",
+      "candidate": "{\"args\":[],\"env\":{\"MODEL_OUT\":\"<value>\"}}"
+    },
+    {
+      "id": "env:REDIS_URL",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `REDIS_URL`",
+      "candidate": "{\"args\":[],\"env\":{\"REDIS_URL\":\"<value>\"}}"
+    },
+    {
+      "id": "env:ROUTES_OUT",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `ROUTES_OUT`",
+      "candidate": "{\"args\":[],\"env\":{\"ROUTES_OUT\":\"<value>\"}}"
+    },
+    {
+      "id": "env:STORE_CORS",
+      "family": "env",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "no recorded CLI case sets `STORE_CORS`",
+      "candidate": "{\"args\":[],\"env\":{\"STORE_CORS\":\"<value>\"}}"
+    },
+    {
+      "id": "error:reference/src/scripts/dump-model.ts#dumpModel:throw new Error(\"set MODEL_OUT to the file to write\")",
+      "family": "error-path",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "`dumpModel` is not an exported function of a bridged unit: bind a case",
+      "candidate": "{\"fn\":\"dumpModel\",\"args\":[\"<input that reaches: throw new Error(\\\"set MODEL_OUT to the file to write\\\")>\"]}"
+    },
+    {
+      "id": "error:reference/src/scripts/dump-routes.js#(module):throw new Error(\"set ROUTES_OUT to the file to write\")",
+      "family": "error-path",
+      "state": "uncovered",
+      "cases": [],
+      "case_count": 0,
+      "note": "raised at module level, outside any function: bind a case"
+    }
+  ]
+}

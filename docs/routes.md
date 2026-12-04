@@ -8,10 +8,10 @@ than GET on these paths.
 ## The generic reader
 
 Regions, currencies, collections, the customer and products are read by one piece of code,
-[`graph.rs`](../crates/rustdusa-server/src/graph.rs), from Medusa's own model
-([`medusa-model.json`](../crates/rustdusa-server/medusa-model.json), dumped by
+[`graph.rs`](../rust/app/src/graph.rs), from Medusa's own model
+([`medusa-model.json`](../rust/app/medusa-model.json), dumped by
 `reference/src/scripts/dump-model.ts`). They take **any `fields`** their Medusa route allows:
-[`fields.rs`](../crates/rustdusa-server/src/fields.rs) ports Medusa's field selection and is
+[`fields.rs`](../rust/app/src/fields.rs) ports Medusa's field selection and is
 tested on 510 cases produced by Medusa's own `prepareListQuery`.
 
 What the reader copies from Medusa, each seen on a plain Medusa 2.23.1:
@@ -48,7 +48,7 @@ Medusa answered, not guessed.
 
 ## `GET /store/product-categories`, `GET /store/product-categories/:id`
 
-Code: [`store/categories.rs`](../crates/rustdusa-server/src/store/categories.rs). Takes `fields`
+Code: [`store/categories.rs`](../rust/app/src/store/categories.rs). Takes `fields`
 over the category, its parent and its children, and on the list `limit` (default 50), `offset`,
 one `handle` and `parent_category_id` (`null` for the roots, or one id). `q`, `order`,
 `include_ancestors_tree`, `include_descendants_tree`, `products` and deeper relations go to
@@ -60,6 +60,10 @@ Medusa.
   `rank`. The parent and the children are read with no such filter.
 - A parent's own parent is never written, even when `fields` asks for
   `parent_category.parent_category`.
+- **A read that writes.** When `fields` replaces the defaults (`fields=name,...`) and asks for
+  both the parent and the children in full, Medusa sets every category's `updated_at` to now.
+  rustdusa forwards exactly that request, so the side effect stays Medusa's. Found by recording
+  the database after each request.
 - `GET /store/product-categories/<unknown id>` answers **`200 {}`**, not 404: the route checks
   `if (!category)` on the array `query.graph` returns.
 
@@ -68,7 +72,7 @@ fail) and on the plain Medusa, three levels deep.
 
 ## `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
 
-Code: [`store/simple.rs`](../crates/rustdusa-server/src/store/simple.rs): one description per
+Code: [`store/simple.rs`](../rust/app/src/store/simple.rs): one description per
 route. Not deleted, ordered by `id`, with `limit` (default 50), `offset` and `fields`. An unknown
 id answers Medusa's 404 (`Product tag with id: <id> was not found`). Filters and `q` go to
 Medusa, as does `products` under them, which tags and types include by default: Medusa applies
@@ -77,29 +81,29 @@ its published-products rules there, so those routes are answered here when `fiel
 
 ## `GET /store/regions`, `GET /store/regions/:id`
 
-Code: [`store/regions.rs`](../crates/rustdusa-server/src/store/regions.rs). Takes `fields`, and
+Code: [`store/regions.rs`](../rust/app/src/store/regions.rs). Takes `fields`, and
 `limit` (1 to 1000, default 50) and `offset` on the list. Regions not deleted, ordered by `id`.
 `payment_providers` (another module), `q` and filters go to Medusa. An unknown or deleted id
 answers `404 {"type":"not_found","message":"Region with id: <id> was not found"}`.
 
 ## `GET /store/currencies`, `GET /store/currencies/:code`
 
-Code: [`store/currencies.rs`](../crates/rustdusa-server/src/store/currencies.rs). Takes `fields`,
+Code: [`store/currencies.rs`](../rust/app/src/store/currencies.rs). Takes `fields`,
 `limit` and `offset`. Ordered by `code`. The code is matched in lower case:
 `/store/currencies/PEN` answers the `pen` currency (the recording caught this; the first version
 answered 404). `rounding` is a JavaScript number: `0`, `0.05`.
 
 ## `GET /store/collections`, `GET /store/collections/:id`
 
-Code: [`store/collections.rs`](../crates/rustdusa-server/src/store/collections.rs). Takes
+Code: [`store/collections.rs`](../rust/app/src/store/collections.rs). Takes
 `fields`, `limit` (default 10), `offset` and one `handle`. Newest first (`order by created_at
 desc`). When `fields` asks for `products`, it is answered here only when no product at all points
 at the returned collections, so `products` is `[]`; otherwise Medusa serializes the products.
 
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
-Code: [`store/customers.rs`](../crates/rustdusa-server/src/store/customers.rs) and
-[`auth.rs`](../crates/rustdusa-server/src/auth.rs). Each takes `fields`; the address list also
+Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and
+[`auth.rs`](../rust/app/src/auth.rs). Each takes `fields`; the address list also
 `limit` (default 50) and `offset`, ordered by `id`. Another customer's address, or a missing one,
 answers `404 Address with id: <id> was not found`.
 
@@ -114,7 +118,7 @@ rows and events, 10 of them answered by rustdusa.
 
 ## `GET /store/products`
 
-Code: [`store/products.rs`](../crates/rustdusa-server/src/store/products.rs).
+Code: [`store/products.rs`](../rust/app/src/store/products.rs).
 
 **Answered in Rust when** the request carries no `Authorization` or `Cookie` (a customer can
 change prices) and has only:

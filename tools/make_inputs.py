@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Writes rust/inputs/*.jsonl, the requests `tools/record.sh` records, from the fixture's ids:
+
+  reads.jsonl    every path of scenarios/reads-store.txt
+  account.jsonl  the logged-in customer's reads, with a long-lived token for the fixture customer
+  writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
+
+The ids are read from the template database (tools/db.py load), so run it after the fixture
+changes. The token is signed with the reference Medusa's default JWT secret.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PG = os.environ.get("RUSTDUSA_PG_CONTAINER", "rustdusa-pg")
+
+
+def sql(q):
+    out = subprocess.run(["docker", "exec", PG, "psql", "-U", "postgres", "-d", "rustdusa_fixture", "-AtX", "-c", q],
+                         capture_output=True, text=True, check=True)
+    return out.stdout.strip().split("\n")[0]
+
+
+def first(table, where="true"):
+    return sql(f"select id from {table} where deleted_at is null and {where} order by id limit 1")
+
+
+def jwt(claims, secret="supersecret"):
+    enc = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    head = enc(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    body = enc(json.dumps(claims, separators=(",", ":")).encode())
+    sig = hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
+    return f"{head}.{body}.{enc(sig)}"
+
+
+V = {
+    "PK": sql("select token from api_key where type = 'publishable' and deleted_at is null order by id limit 1"),
+    "REGION": first("region"),
+    "CATEGORY": first("product_category", "parent_category_id is not null and is_active"),
+    "TAG": first("product_tag"),
+    "TYPE": first("product_type"),
+    "OPTION": first("product_option"),
+    "CUSTOMER": first("customer", "has_account"),
+    "ADDRESS": first("customer_address"),
+    "CART_EMPTY": first("cart", "email is null and not exists (select 1 from cart_line_item i where i.cart_id = cart.id)"),
+    "CART_ITEMS": first("cart", "email is null and exists (select 1 from cart_line_item i where i.cart_id = cart.id)"),
+    "CART_READY": first("cart", "email = 'shopper@example.com'"),
+    "CART_DONE": first("cart", "completed_at is not null"),
+    "ORDER": first('"order"'),
+    "VARIANT": sql("select v.id from product_variant v join product p on p.id = v.product_id where p.handle = 'shorts' order by v.id limit 1"),
+}
+V["ITEM"] = first("cart_line_item", f"cart_id = '{V['CART_ITEMS']}'")
+identity = sql(f"select id from auth_identity where app_metadata->>'customer_id' = '{V['CUSTOMER']}'")
+V["TOKEN"] = jwt({
+    "actor_id": V["CUSTOMER"], "actor_type": "customer", "auth_identity_id": identity, "auth_provider": "emailpass",
+    "mfa_enabled": False, "mfa_challenge_completed_at": None, "app_metadata": {"customer_id": V["CUSTOMER"]},
+    "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+})
+KEY = {"x-publishable-api-key": V["PK"]}
+AUTH = {**KEY, "authorization": f"Bearer {V['TOKEN']}"}
+
+
+def fill(text):
+    return re.sub(r"\$\{(\w+)\}", lambda m: V[m.group(1)], text)
+
+
+def write(name, cases):
+    seen = set()
+    with open(os.path.join(ROOT, "rust/inputs", name), "w") as f:
+        for i, (label, method, path, headers, body) in enumerate(cases):
+            slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:60]
+            case = f"{name.split('.')[0]}-{i + 1:03d}-{slug}"
+            assert case not in seen
+            seen.add(case)
+            entry = {"name": case, "method": method, "path": fill(path), "headers": headers}
+            if body is not None:
+                entry["headers"] = {**headers, "content-type": "application/json"}
+                entry["body"] = fill(json.dumps(body))
+            f.write(json.dumps(entry) + "\n")
+    print(f"{name}: {len(cases)} requests")
+
+
+reads = []
+for line in open(os.path.join(ROOT, "scenarios/reads-store.txt")):
+    line = line.strip()
+    if line and not line.startswith("#"):
+        reads.append((line.split("?")[0].replace("/store/", "") + " " + line.split("?")[-1][:30], "GET", line, KEY, None))
+write("reads.jsonl", reads)
+
+write("account.jsonl", [
+    ("me", "GET", "/store/customers/me", AUTH, None),
+    ("me fields", "GET", "/store/customers/me?fields=id,email,*addresses", AUTH, None),
+    ("me no token", "GET", "/store/customers/me", KEY, None),
+    ("me bad token", "GET", "/store/customers/me", {**KEY, "authorization": "Bearer nope"}, None),
+    ("addresses", "GET", "/store/customers/me/addresses", AUTH, None),
+    ("addresses page", "GET", "/store/customers/me/addresses?limit=1&offset=1&fields=city", AUTH, None),
+    ("address", "GET", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
+    ("address missing", "GET", "/store/customers/me/addresses/cuaddr_missing", AUTH, None),
+    ("orders", "GET", "/store/orders", AUTH, None),
+    ("order", "GET", "/store/orders/${ORDER}", AUTH, None),
+])
+
+address = {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Munich", "country_code": "de"}
+write("writes.jsonl", [
+    ("cart read empty", "GET", "/store/carts/${CART_EMPTY}", KEY, None),
+    ("cart read items", "GET", "/store/carts/${CART_ITEMS}", KEY, None),
+    ("cart read ready", "GET", "/store/carts/${CART_READY}", KEY, None),
+    ("cart read completed", "GET", "/store/carts/${CART_DONE}", KEY, None),
+    ("cart read missing", "GET", "/store/carts/cart_missing", KEY, None),
+    ("shipping options", "GET", "/store/shipping-options?cart_id=${CART_READY}", KEY, None),
+    ("payment providers", "GET", "/store/payment-providers?region_id=${REGION}", KEY, None),
+    ("cart create", "POST", "/store/carts", KEY, {"region_id": "${REGION}"}),
+    ("cart create with item", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "${VARIANT}", "quantity": 2}]}),
+    ("cart add item", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY, {"variant_id": "${VARIANT}", "quantity": 1}),
+    ("cart change quantity", "POST", "/store/carts/${CART_ITEMS}/line-items/${ITEM}", KEY, {"quantity": 5}),
+    ("cart set email", "POST", "/store/carts/${CART_ITEMS}", KEY, {"email": "new@example.com"}),
+    ("cart remove item", "DELETE", "/store/carts/${CART_ITEMS}/line-items/${ITEM}", KEY, None),
+    ("cart add item missing variant", "POST", "/store/carts/${CART_EMPTY}/line-items", KEY,
+     {"variant_id": "variant_missing", "quantity": 1}),
+    ("login", "POST", "/auth/customer/emailpass", KEY, {"email": "ana@example.com", "password": "correct horse battery"}),
+    ("login wrong password", "POST", "/auth/customer/emailpass", KEY, {"email": "ana@example.com", "password": "nope"}),
+    ("register", "POST", "/auth/customer/emailpass/register", KEY, {"email": "new@example.com", "password": "another one"}),
+    ("customer update", "POST", "/store/customers/me", AUTH, {"phone": "+49 30 111111"}),
+    ("address create", "POST", "/store/customers/me/addresses", AUTH, address),
+    ("address update", "POST", "/store/customers/me/addresses/${ADDRESS}", AUTH, {"city": "Potsdam"}),
+    ("address delete", "DELETE", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
+])

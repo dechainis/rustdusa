@@ -1,0 +1,23 @@
+# Port map: rustdusa
+
+0 of 3 units have a Rust port.
+
+## Ports
+
+None yet: `rust-anything bridge` starts one.
+
+## Not ported yet
+
+In the order `analyze` suggests.
+
+| Unit | Status | Lines | Exports | Readiness |
+| --- | --- | ---: | ---: | ---: |
+| `reference/src/subscribers/` | ready | 8 | 0 | 94 |
+| `reference/medusa-config.ts` | ready | 22 | 0 | 89 |
+| `reference/src/scripts/` | blocked | 1184 | 0 | 20 |
+
+1 of these unit has no port on purpose (1 blocked, 0 kept in the original), so 2 units are left to port:
+
+- `reference/src/scripts/`: blocked, Uses dynamic code (eval, code built at runtime or computed imports)
+
+Regenerate with `rust-anything map --write`. Commit this file: when the original changes upstream, the next map marks every port whose recording it outdated.

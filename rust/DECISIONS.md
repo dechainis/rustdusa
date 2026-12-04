@@ -1,0 +1,126 @@
+# Decisions
+
+The decisions this port depends on, as short ADRs: numbered in order, never renumbered. A changed
+decision gets a new ADR that supersedes the old one. `Status: accepted` means the user said so;
+`Status: proposed` means it is the working assumption until the user answers (see the open
+questions in [MAP.md](MAP.md)).
+
+## ADR-001: An HTTP server with workers, ported behind a front door
+Status: accepted (2026-12-04)
+Context: Medusa is an HTTP backend (Store, Admin and Auth APIs) with background work (event
+subscribers, a workflow engine, scheduled jobs). Its logic lives in the `@medusajs/*` packages,
+not in the application's own source, so it cannot be bridged function by function.
+Decision: A Rust server (`rust/app`, the front door) owns the entry point. It answers the routes
+that are ported and forwards everything else to an unmodified Medusa on the same database.
+Consequences: The app runs at every step. A unit is a group of routes, not a source file. The
+fallback rate is the share of requests Medusa still answers.
+
+## ADR-002: Medusa itself, nothing store-specific
+Status: accepted (2026-12-04)
+Context: The port started on a real store with its own routes, subscribers and modules (payment
+and email providers, custom tables).
+Decision: rustdusa ports Medusa's own backend only. A store's own code is wired in by that store
+once rustdusa covers Medusa; until then it keeps running in the store's Medusa behind the front
+door.
+Consequences: No store name, data or key in this repository. Payments are checked with Medusa's
+built-in `system` provider. Private recordings of the real store stay in that store's repository.
+
+## ADR-003: The original is a plain Medusa 2.23.1 with seed data
+Status: accepted (2026-12-04)
+Context: Checking against a customized store would copy its customizations into the port.
+Decision: `reference/` holds a plain Medusa 2.23.1 with the official starter's seed plus
+`seed-extra.ts`. Every unit from the cart on is checked against it. The one file added to it,
+`record-events.ts`, only writes each event to a log.
+Consequences: Anyone can reproduce the checks. The model and route configs are dumped from this
+Medusa (`dump-model.ts`, `dump-routes.js`), not written by hand.
+
+## ADR-004: Equivalence bar
+Status: accepted (2026-12-04)
+Context: Storefronts and the admin dashboard read these answers; caches key on ETags.
+Decision: Reads: the same status and the same body byte for byte (so the same ETag), and the
+headers Medusa's HTTP stack adds. Writes: the same answers after mapping the ids each run
+generates and the timestamps it writes; the same rows added, changed and removed; the same events
+published. Medusa's bugs are kept (`200 {}` for an unknown category id) and listed in
+`docs/routes.md`; fixing one is its own change, with the user's yes.
+Consequences: Key order, number formatting and row order without ORDER BY are part of the port.
+
+## ADR-005: Same database, same configuration, same wire
+Status: accepted (2026-12-04)
+Context: Medusa and rustdusa run side by side for the whole migration.
+Decision: rustdusa uses Medusa's Postgres schema as it is, reads Medusa's settings from the same
+environment variables (`DATABASE_URL`, `JWT_SECRET`, `COOKIE_SECRET`, `REDIS_URL`), and serves the
+same routes, status codes and error bodies. It never migrates the schema.
+Consequences: Any route can go back to Medusa by switching it off (`RUSTDUSA_PORTED=off`).
+
+## ADR-006: Stack
+Status: accepted (2026-12-04)
+Context: See [research/](research/).
+Decision: tokio, axum 0.8, sqlx 0.8 on Postgres, serde_json with `preserve_order`, reqwest for the
+forward path, hmac/sha2 for JWTs. One binary.
+Consequences: No ORM: the reader in `graph.rs` plays that part from the dumped model.
+
+## ADR-007: Answer only what is fully understood
+Status: accepted (2026-12-04)
+Context: A wrong answer is worse than a forwarded one.
+Decision: A ported route answers a request only when it understands every part of it and the
+data holds no case it was not checked against; otherwise it forwards the request, at runtime.
+Consequences: Each route documents what it declines. The fallback log says what to port next.
+
+## ADR-008: One generic reader instead of a serializer per route
+Status: accepted (2026-12-04)
+Context: Medusa has 497 endpoints; most read routes select fields, load an entity graph and
+write JSON.
+Decision: `fields.rs` ports Medusa's field selection and `graph.rs` reads any entity from the
+dumped model, with Medusa's key order and query shapes. A read route is a filter, a page and what
+is special about it.
+Consequences: A rule learned on one route holds for all of them. Relations of another module
+are provided per route until the reader follows links.
+
+## ADR-009: Write flows are checked as scenarios, single requests as recorded cases
+Status: accepted (2026-12-04)
+Context: `rust-anything app record` replays independent requests. A write flow needs the id an
+earlier answer generated (a cart id), which differs in every run.
+Decision: Single requests (reads, and writes on rows that exist in the fixture) are recorded
+and replayed with `rust-anything app record` and `app replay`, with the database dumped after
+each request. Chained flows are scenarios in `scenarios/`, run by `tools/check.sh`, which
+compares answers, changed rows and events of Medusa and of rustdusa from two copies of the same
+database.
+Consequences: Both must pass before a unit is done.
+
+## ADR-010: Events go to Medusa's bus
+Status: accepted (2026-12-04)
+Context: Subscribers, a store's own included, react to events (`cart.created`, `order.placed`).
+Decision: A write served by Rust publishes the events Medusa would, on the same Redis bus
+(BullMQ), until the workers themselves are ported.
+Consequences: The checker compares the events of every scenario.
+
+## ADR-011: The repository root is the port; the original is in `reference/`
+Status: accepted (2026-12-04)
+Context: rust-anything keeps a port's files in `<repo>/rust/`.
+Decision: `rust/` holds the map, the decisions, the cases, the research and the front door
+(`rust/app`). The original is `reference/`.
+Consequences: `rust-anything` commands run from the root.
+
+## ADR-012: Checkpoints
+Status: proposed (2026-12-04)
+Context: The port spans many sessions.
+Decision: Stop for the user at the end of each unit of the map (a route group), with the replay
+result, the scenarios, the fallback rate and the endpoint count.
+Consequences: `HANDOFF.md` is rewritten at each checkpoint.
+
+## ADR-013: Scope of the Admin API and of features outside commerce
+Status: proposed (2026-12-04)
+Context: 395 of the 497 endpoints are the Admin API. Some serve features a store may not use:
+MFA, RBAC, translations, views and layouts of the dashboard, the index and search modules, the
+`cloud` routes.
+Decision: Port all of the Admin API the dashboard needs for products, orders, customers,
+inventory, pricing, promotions, regions, shipping and settings. Leave MFA, RBAC, translations,
+search indexes and `cloud` forwarded until the rest is done, then decide.
+Consequences: Node cannot be switched off before that decision.
+
+## ADR-014: Cutover
+Status: proposed (2026-12-04)
+Context: The user decides when a deployment switches.
+Decision: Run rustdusa in front of Medusa first (it already is the front door), watch the
+fallback log on real traffic, and switch Medusa off only when it stays empty.
+Consequences: `rust-anything app shadow` can check a build on live traffic before that.

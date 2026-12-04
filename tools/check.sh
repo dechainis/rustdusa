@@ -6,9 +6,10 @@
 #   docker run -d --name rustdusa-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
 #   docker run -d --name rustdusa-redis -p 6379:6379 redis:7
 #   (cd reference && npm install)
-#   export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/medusa_plain
-#   docker exec rustdusa-pg psql -U postgres -c 'create database medusa_plain'
-#   (cd reference && npx medusa db:migrate && npx medusa exec ./src/scripts/seed.ts)
+#   tools/db.py load        # the committed fixture (rust/fixtures/) as the template database
+#
+# The fixture is the starter's seed, seed-extra.ts and tools/fixture_steps.py; tools/make-fixture.sh
+# rebuilds it from nothing.
 #
 # Environment (defaults match the setup above):
 #   RUSTDUSA_PG_CONTAINER, RUSTDUSA_REDIS_CONTAINER, RUSTDUSA_TEMPLATE,
@@ -17,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PG=${RUSTDUSA_PG_CONTAINER:-rustdusa-pg}
 REDIS=${RUSTDUSA_REDIS_CONTAINER:-rustdusa-redis}
-TEMPLATE=${RUSTDUSA_TEMPLATE:-medusa_plain}
+TEMPLATE=${RUSTDUSA_TEMPLATE:-rustdusa_fixture}
 DEFAULT_PG_URL='postgres://postgres:postgres@127.0.0.1:5432/{db}'
 DEFAULT_REDIS_URL='redis://127.0.0.1:6379/{n}'
 PG_URL=${RUSTDUSA_PG_URL:-$DEFAULT_PG_URL}

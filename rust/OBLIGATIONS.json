@@ -1,0 +1,408 @@
+{
+  "schema": "rust-anything/obligations@1",
+  "language": "ts",
+  "shape": "library",
+  "families": [
+    {
+      "family": "export",
+      "completeness": "partial",
+      "count": 6,
+      "reason": "5 sites could not be enumerated (first at reference/src/scripts/dump-fields-golden.js:11)",
+      "detectors": [
+        "oxc-exports"
+      ]
+    },
+    {
+      "family": "command",
+      "completeness": "unknown",
+      "count": 0,
+      "reason": "7 sites could not be enumerated (first at reference/medusa-config.ts:1)",
+      "detectors": [
+        "oxc-surface"
+      ]
+    },
+    {
+      "family": "flag",
+      "completeness": "unknown",
+      "count": 0,
+      "reason": "7 sites could not be enumerated (first at reference/medusa-config.ts:1)",
+      "detectors": [
+        "oxc-surface"
+      ]
+    },
+    {
+      "family": "route",
+      "completeness": "unknown",
+      "count": 0,
+      "reason": "7 sites could not be enumerated (first at reference/medusa-config.ts:1)",
+      "detectors": [
+        "oxc-surface"
+      ]
+    },
+    {
+      "family": "env",
+      "completeness": "partial",
+      "count": 11,
+      "reason": "7 sites could not be enumerated (first at reference/medusa-config.ts:1)",
+      "detectors": [
+        "oxc-surface",
+        "process.env"
+      ]
+    },
+    {
+      "family": "error-path",
+      "completeness": "partial",
+      "count": 2,
+      "reason": "5 sites could not be scanned, so error paths may be missing (first at reference/src/scripts/dump-fields-golden.js:11)",
+      "detectors": [
+        "oxc-throw"
+      ]
+    }
+  ],
+  "obligations": [
+    {
+      "id": "export:reference/medusa-config.ts#default",
+      "family": "export",
+      "name": "default",
+      "site": "reference/medusa-config.ts:7",
+      "unit": "reference/medusa-config.ts",
+      "detail": "commonjs"
+    },
+    {
+      "id": "export:reference/src/scripts/dump-model.ts#default",
+      "family": "export",
+      "name": "default",
+      "site": "reference/src/scripts/dump-model.ts:12",
+      "unit": "reference/src/scripts/",
+      "detail": "dumpModel"
+    },
+    {
+      "id": "export:reference/src/scripts/seed-extra.ts#default",
+      "family": "export",
+      "name": "default",
+      "site": "reference/src/scripts/seed-extra.ts:18",
+      "unit": "reference/src/scripts/",
+      "detail": "seedExtra"
+    },
+    {
+      "id": "export:reference/src/scripts/seed.ts#default",
+      "family": "export",
+      "name": "default",
+      "site": "reference/src/scripts/seed.ts:59",
+      "unit": "reference/src/scripts/",
+      "detail": "seedDemoData"
+    },
+    {
+      "id": "export:reference/src/subscribers/record-events.ts#config",
+      "family": "export",
+      "name": "config",
+      "site": "reference/src/subscribers/record-events.ts:13",
+      "unit": "reference/src/subscribers/",
+      "detail": "value"
+    },
+    {
+      "id": "export:reference/src/subscribers/record-events.ts#default",
+      "family": "export",
+      "name": "default",
+      "site": "reference/src/subscribers/record-events.ts:7",
+      "unit": "reference/src/subscribers/",
+      "detail": "recordEvents"
+    },
+    {
+      "id": "env:ADMIN_CORS",
+      "family": "env",
+      "name": "ADMIN_CORS",
+      "site": "reference/medusa-config.ts:13",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:AUTH_CORS",
+      "family": "env",
+      "name": "AUTH_CORS",
+      "site": "reference/medusa-config.ts:14",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:COOKIE_SECRET",
+      "family": "env",
+      "name": "COOKIE_SECRET",
+      "site": "reference/medusa-config.ts:16",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:DATABASE_URL",
+      "family": "env",
+      "name": "DATABASE_URL",
+      "site": "reference/medusa-config.ts:9",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:EVENT_LOG",
+      "family": "env",
+      "name": "EVENT_LOG",
+      "site": "reference/src/subscribers/record-events.ts:8",
+      "unit": "reference/src/subscribers/",
+      "detail": null
+    },
+    {
+      "id": "env:GOLDEN_OUT",
+      "family": "env",
+      "name": "GOLDEN_OUT",
+      "site": "reference/src/scripts/dump-fields-golden.js:42",
+      "unit": "reference/src/scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:JWT_SECRET",
+      "family": "env",
+      "name": "JWT_SECRET",
+      "site": "reference/medusa-config.ts:15",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:MODEL_OUT",
+      "family": "env",
+      "name": "MODEL_OUT",
+      "site": "reference/src/scripts/dump-model.ts:103",
+      "unit": "reference/src/scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:REDIS_URL",
+      "family": "env",
+      "name": "REDIS_URL",
+      "site": "reference/medusa-config.ts:5",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "env:ROUTES_OUT",
+      "family": "env",
+      "name": "ROUTES_OUT",
+      "site": "reference/src/scripts/dump-routes.js:41",
+      "unit": "reference/src/scripts/",
+      "detail": null
+    },
+    {
+      "id": "env:STORE_CORS",
+      "family": "env",
+      "name": "STORE_CORS",
+      "site": "reference/medusa-config.ts:12",
+      "unit": "reference/medusa-config.ts",
+      "detail": null
+    },
+    {
+      "id": "error:reference/src/scripts/dump-model.ts#dumpModel:throw new Error(\"set MODEL_OUT to the file to write\")",
+      "family": "error-path",
+      "name": "dumpModel",
+      "site": "reference/src/scripts/dump-model.ts:105",
+      "unit": "reference/src/scripts/",
+      "detail": "throw new Error(\"set MODEL_OUT to the file to write\")"
+    },
+    {
+      "id": "error:reference/src/scripts/dump-routes.js#(module):throw new Error(\"set ROUTES_OUT to the file to write\")",
+      "family": "error-path",
+      "name": "(module)",
+      "site": "reference/src/scripts/dump-routes.js:42",
+      "unit": "reference/src/scripts/",
+      "detail": "throw new Error(\"set ROUTES_OUT to the file to write\")"
+    }
+  ],
+  "unresolved": [
+    {
+      "family": "export",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "export",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "export",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "export",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "export",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    },
+    {
+      "family": "command",
+      "site": "reference/medusa-config.ts:1",
+      "reason": "package @medusajs/framework is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "command",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "command",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "command",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "command",
+      "site": "reference/src/scripts/seed-extra.ts:3",
+      "reason": "package @medusajs/medusa is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "command",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "command",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    },
+    {
+      "family": "flag",
+      "site": "reference/medusa-config.ts:1",
+      "reason": "package @medusajs/framework is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "flag",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "flag",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "flag",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "flag",
+      "site": "reference/src/scripts/seed-extra.ts:3",
+      "reason": "package @medusajs/medusa is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "flag",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "flag",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    },
+    {
+      "family": "route",
+      "site": "reference/medusa-config.ts:1",
+      "reason": "package @medusajs/framework is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "route",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "route",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "route",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "route",
+      "site": "reference/src/scripts/seed-extra.ts:3",
+      "reason": "package @medusajs/medusa is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "route",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "route",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    },
+    {
+      "family": "env",
+      "site": "reference/medusa-config.ts:1",
+      "reason": "package @medusajs/framework is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 4 files)"
+    },
+    {
+      "family": "env",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "env",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "env",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "env",
+      "site": "reference/src/scripts/seed-extra.ts:3",
+      "reason": "package @medusajs/medusa is not one rust-anything knows: it may declare commands, flags or routes, or read the environment (imported by 2 files)"
+    },
+    {
+      "family": "env",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "env",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    },
+    {
+      "family": "error-path",
+      "site": "reference/src/scripts/dump-fields-golden.js:11",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "error-path",
+      "site": "reference/src/scripts/dump-routes.js:21",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "error-path",
+      "site": "reference/src/scripts/dump-routes.js:27",
+      "reason": "an import whose specifier is not a literal: the module it loads is not known"
+    },
+    {
+      "family": "error-path",
+      "site": "reference/src/scripts/seed.ts:29",
+      "reason": "import \"../../.medusa/types/query-entry-points\" is not followed: no file of the repository backs it (a generated file?)"
+    },
+    {
+      "family": "error-path",
+      "site": "tools/compare_reads.py:1",
+      "reason": "6 Python file(s) are not read by the TypeScript/JavaScript scan (tools/compare_reads.py, tools/db.py, tools/fixture_steps.py, and 3 more)"
+    }
+  ]
+}

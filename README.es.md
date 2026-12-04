@@ -12,11 +12,12 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: el catálogo de solo lectura y el perfil del cliente están portados; el resto del
-> backend está planeado en [docs/plan.md](docs/plan.md).** Productos, categorías, colecciones,
-> regiones, monedas y `/store/customers/me` se sirven desde Rust y coinciden con Medusa: 67/67
-> casos grabados y 814 pedidos más en una tienda real, 101/101 lecturas con `fields` arbitrarios en
-> un Medusa limpio, y dos escenarios de escritura donde se comparan respuestas, filas y eventos.
+> **Estado: Rust responde 18 de los 497 endpoints de Medusa (el catálogo de solo lectura y el
+> perfil del cliente); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
+> regiones, monedas y `/store/customers/me` se sirven desde Rust y coinciden con Medusa: 132/132
+> casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
+> 101/101 lecturas con `fields` arbitrarios, dos escenarios de escritura, y en una tienda real
+> 67/67 casos grabados y 814 pedidos más.
 > Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.
 
@@ -69,7 +70,7 @@ variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regi
 ✅ `/store/product-options`, ✅ `/store/customers/me` y sus direcciones.
 
 **Todavía en Medusa:** carrito, checkout, pagos, pedidos, login, admin, workflows, suscriptores y
-jobs. El plan ([docs/plan.md](docs/plan.md)) es portar todo el backend propio de Medusa, por
+jobs. El plan ([rust/MAP.md](rust/MAP.md)) es portar todo el backend propio de Medusa, por
 fases; el código propio de una tienda (sus rutas, suscriptores, su proveedor de pagos) no es
 parte de rustdusa.
 

@@ -8,7 +8,7 @@ import { Modules } from "@medusajs/framework/utils"
 // and pivot tables; and the links between modules. rustdusa reads this file instead of repeating
 // Medusa's model by hand:
 //
-//   MODEL_OUT=../crates/rustdusa-server/medusa-model.json npx medusa exec ./src/scripts/dump-model.ts
+//   MODEL_OUT=../rust/app/medusa-model.json npx medusa exec ./src/scripts/dump-model.ts
 export default async function dumpModel({ container }: ExecArgs) {
   const modules: Record<string, unknown> = {}
   for (const key of Object.values(Modules)) {

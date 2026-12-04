@@ -11,7 +11,7 @@
       "method": "POST",
       "path": "/auth/customer/emailpass/register",
       "body": {
-        "email": "ana@example.com",
+        "email": "bea@example.com",
         "password": "correct horse battery"
       },
       "capture": {
@@ -26,8 +26,8 @@
         "authorization": "Bearer ${registration}"
       },
       "body": {
-        "email": "ana@example.com",
-        "first_name": "Ana",
+        "email": "bea@example.com",
+        "first_name": "Bea",
         "last_name": "Paz",
         "metadata": {
           "tier": 2.0
@@ -39,7 +39,7 @@
       "method": "POST",
       "path": "/auth/customer/emailpass",
       "body": {
-        "email": "ana@example.com",
+        "email": "bea@example.com",
         "password": "correct horse battery"
       },
       "capture": {
@@ -61,7 +61,7 @@
         "authorization": "Bearer ${token}"
       },
       "body": {
-        "first_name": "Ana",
+        "first_name": "Bea",
         "last_name": "Paz",
         "address_1": "Calle 1",
         "city": "Berlin",

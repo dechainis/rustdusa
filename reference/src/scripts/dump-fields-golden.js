@@ -2,14 +2,14 @@
 // GOLDEN_OUT): the final field list of prepareListQuery. rustdusa's port of the field selection
 // is tested against this file.
 //
-//   GOLDEN_OUT=../crates/rustdusa-server/fields-golden.json node src/scripts/dump-fields-golden.js
+//   GOLDEN_OUT=../rust/app/fields-golden.json node src/scripts/dump-fields-golden.js
 const fs = require("node:fs")
 const path = require("node:path")
 
 // The framework does not export this file: reach it next to @medusajs/medusa.
 const scope = path.dirname(path.dirname(require.resolve("@medusajs/medusa/package.json")))
 const { prepareListQuery } = require(path.join(scope, "framework/dist/http/utils/get-query-config.js"))
-const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../crates/rustdusa-server/medusa-routes.json"), "utf8")).routes
+const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../rust/app/medusa-routes.json"), "utf8")).routes
 
 const inputs = [
   undefined,

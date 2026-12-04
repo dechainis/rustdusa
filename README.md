@@ -12,11 +12,12 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: the read-only catalog and the customer's profile are ported; the rest of the backend
-> is planned in [docs/plan.md](docs/plan.md).** Products, categories, collections, regions,
-> currencies and `/store/customers/me` are served from Rust and match Medusa: 67/67 recorded cases
-> and 814 more requests on a real store, 101/101 reads with arbitrary `fields` on a plain Medusa, and
-> two write scenarios whose answers, database rows and events are compared. What Rust does not
+> **Status: 18 of Medusa's 497 endpoints are answered in Rust (the read-only catalog and the
+> customer's profile); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
+> currencies and `/store/customers/me` are served from Rust and match Medusa: 132/132 cases recorded
+> on a plain Medusa with rust-anything (answers, database rows and events), 101/101 reads with
+> arbitrary `fields`, two write scenarios, and on a real store 67/67 recorded cases and 814 more
+> requests. What Rust does not
 > fully understand, and everything that writes, is still forwarded to Medusa. This README keeps
 > what is measured apart from what is planned.
 
@@ -71,7 +72,7 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
 - ✅ `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
 - ✅ `GET /store/customers/me` and its addresses, for a customer's bearer token
-- Next, in [docs/plan.md](docs/plan.md): the rest of the Store API (carts, checkout, orders),
+- Next, in [rust/MAP.md](rust/MAP.md): the rest of the Store API (carts, checkout, orders),
   auth, workers and the Admin API.
 
 **Still in Medusa today:** carts, checkout, payments, orders, auth, the admin, workflows,
@@ -94,9 +95,10 @@ is a filter, a page and a few lines of what is special about it.
    disposable copy of the database.
 2. **Port.** The route is written in Rust (axum + sqlx on the same Postgres schema). No amount is
    computed: prices are copied from Postgres and written the way Medusa writes them.
-3. **Check.** Every recorded case must match: status, body and headers that matter. Reads are
-   also compared byte for byte on running servers (`tools/compare_reads.py`), and writes as whole
-   scenarios (`tools/check.sh`): same answers, same database rows, same events.
+3. **Check.** Every recorded case must match (`tools/replay.sh`, rust-anything's `app replay`):
+   status, body, headers, and the database rows and events the request leaves. Reads are also
+   compared byte for byte on running servers (`tools/compare_reads.py`), and chained writes as
+   scenarios (`tools/check.sh`): same answers, same rows, same events.
 4. **Switch on.** The front door serves that route; everything else still goes to Medusa. The
    fallback rate is tracked until the catalog no longer touches Node.
 
@@ -116,7 +118,7 @@ per route in [docs/routes.md](docs/routes.md).
 ## Layout
 
 ```
-crates/rustdusa-server   the front door (axum + sqlx), ported routes in src/store/
+rust/app   the front door (axum + sqlx), ported routes in src/store/
 bench/                   load test used for every number in this README
 docs/baseline.md         how every number was measured
 docs/routes.md           what each ported route does, Medusa quirks included
