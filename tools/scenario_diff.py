@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a write scenario run against Medusa alone and against rustdusa in front of Medusa.
+"""Compare a scenario run against Medusa alone and against rustdusa in front of Medusa.
 
 Reads can be checked one recorded request at a time. Writes cannot: they change the database,
 generate ids and feed the next request. This runs the same scenario twice, each time from a fresh
@@ -10,24 +10,28 @@ copy of the same database:
              Medusa on the same database
 
 then maps the ids each run generated (by order of first appearance), blanks timestamps written
-during the run, and compares every answer and the rows each run left in the database.
+during the run, opens JWTs, and compares every answer, the rows each run added, changed or
+removed, and the events each run published.
 
-Python 3 standard library only. Postgres is reached through `docker exec <container> psql`.
+Python 3.9+ standard library only. Postgres is reached through `docker exec <container> psql`.
+`tools/check.sh` wraps this with the local defaults.
 
-  tools/scenario_diff.py scenario.json \\
-    --template shop_template --container shop-pg \\
-    --db-url 'postgres://postgres:pw@127.0.0.1:5440/{db}' --redis-url 'redis://127.0.0.1:6390/{n}' \\
-    --medusa-cmd 'medusa-launcher {port} {db_url} {redis_url}' \\
-    --rust-cmd 'rustdusa-launcher {port} {db_url} {medusa_url}'
+A scenario is JSON:
 
-A scenario is JSON: {"headers": {...}, "steps": [{"name", "method", "path", "headers", "body",
-"capture": {"var": "cart.id"}}]}. `${var}` in a path, header or body is replaced by a value
-captured earlier (a dotted path into the JSON answer; `items.0.id` indexes a list).
+  {"headers": {...}, "settle_seconds": 2, "opaque_columns": ["table.column.path"],
+   "steps": [{"name", "method", "path", "headers", "body", "capture": {"var": "cart.id"},
+              "direct": false}]}
+
+`${var}` in a path, header or body is replaced by a `--var`, a `--var-sql` or a value captured
+from an earlier answer (a dotted path into the JSON; `items.0.id` indexes a list). A step with
+`"direct": true` goes straight to the candidate's Medusa, bypassing rustdusa: it checks that
+Medusa accepts what rustdusa wrote (a token, a password hash). `opaque_columns` names values
+that are random on both sides (a salted hash): only their presence is compared.
 """
 
 import argparse
+import base64
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -41,6 +45,7 @@ import urllib.request
 
 ID = re.compile(r"\b([a-z]+(?:_[a-z]+)*)_([0-9A-HJKMNP-TV-Z]{26})\b")
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?")
+JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 # Tables Medusa writes for its own bookkeeping, compared only on request (--strict-tables).
 BOOKKEEPING = {"workflow_execution", "mikro_orm_migrations", "script_migrations", "link_module_migrations"}
 
@@ -103,28 +108,32 @@ def dig(doc, path):
     return doc
 
 
-def run_steps(base, scenario):
-    env, answers = {}, []
+def run_steps(base, direct_base, scenario, variables):
+    env, answers = dict(variables), []
     for step in scenario["steps"]:
         headers = {**scenario.get("headers", {}), **step.get("headers", {})}
-        headers = subst(headers, env)
+        headers = {k: v for k, v in subst(headers, env).items() if v is not None}
         body = step.get("body")
         data = None
         if body is not None:
             data = json.dumps(subst(body, env)).encode()
             headers.setdefault("content-type", "application/json")
-        req = urllib.request.Request(base + subst(step["path"], env), data=data,
+        target = direct_base if step.get("direct") else base
+        req = urllib.request.Request(target + subst(step["path"], env), data=data,
                                      method=step.get("method", "GET"), headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
-                status, raw = r.status, r.read()
+                status, raw, got = r.status, r.read(), r.headers
         except urllib.error.HTTPError as e:
-            status, raw = e.code, e.read()
+            status, raw, got = e.code, e.read(), e.headers
         try:
             doc = json.loads(raw)
         except ValueError:
             doc = raw.decode(errors="replace")
-        answers.append({"step": step["name"], "status": status, "body": doc})
+        answer = {"step": step["name"], "status": status, "body": doc}
+        for h in step.get("compare_headers", scenario.get("compare_headers", [])):
+            answer.setdefault("headers", {})[h] = got.get(h)
+        answers.append(answer)
         for var, path in step.get("capture", {}).items():
             try:
                 env[var] = dig(doc, path)
@@ -143,33 +152,51 @@ def parse_ts(text):
     return dt.datetime.fromisoformat(f"{m.group(1)}.{frac}{tz}")
 
 
+def b64url(part):
+    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+
 class Normalizer:
     """Ids created during the run become <prefix>#n, numbered by first appearance in the answers
     (then in the changed rows); ids that already existed stay as they are. Timestamps written
-    during the run become <now>."""
+    during the run become <now>. A JWT becomes its header and claims, with `iat` checked to be
+    from the run and `exp` written as its distance from `iat`."""
 
     def __init__(self, since, new_ids=None):
         self.since = since
         self.new_ids = new_ids  # None: every id looking generated is treated as new
         self.ids = {}
 
+    def _id(self, m):
+        key = m.group(0)
+        if self.new_ids is not None and key not in self.new_ids:
+            return key
+        if key not in self.ids:
+            n = sum(1 for k in self.ids if k.startswith(m.group(1) + "_")) + 1
+            self.ids[key] = f"{m.group(1)}#{n}"
+        return self.ids[key]
+
+    def _ts(self, m):
+        try:
+            return "<now>" if parse_ts(m.group(0)) >= self.since else m.group(0)
+        except (ValueError, AttributeError):
+            return m.group(0)
+
+    def _jwt(self, m):
+        try:
+            header, claims, _ = m.group(0).split(".")
+            header, claims = json.loads(b64url(header)), json.loads(b64url(claims))
+        except ValueError:
+            return m.group(0)
+        iat = claims.get("iat")
+        if isinstance(iat, (int, float)):
+            if isinstance(claims.get("exp"), (int, float)):
+                claims["exp"] = f"iat+{claims['exp'] - iat}"
+            claims["iat"] = "<now>" if iat >= self.since.timestamp() - 1 else iat
+        return "<jwt " + json.dumps({"header": header, "claims": self.value(claims)}, ensure_ascii=False) + ">"
+
     def text(self, s):
-        def id_sub(m):
-            key = m.group(0)
-            if self.new_ids is not None and key not in self.new_ids:
-                return key
-            if key not in self.ids:
-                n = sum(1 for k in self.ids if k.startswith(m.group(1) + "_")) + 1
-                self.ids[key] = f"{m.group(1)}#{n}"
-            return self.ids[key]
-
-        def ts_sub(m):
-            try:
-                return "<now>" if parse_ts(m.group(0)) >= self.since else m.group(0)
-            except (ValueError, AttributeError):
-                return m.group(0)
-
-        return ISO.sub(ts_sub, ID.sub(id_sub, s))
+        return ISO.sub(self._ts, ID.sub(self._id, JWT.sub(self._jwt, s)))
 
     def value(self, v):
         if isinstance(v, str):
@@ -226,23 +253,51 @@ def template_id_set(container, template, tables):
     return ids
 
 
-def db_changes(changes, norm):
-    """Changed rows, normalized: `+` added or modified, `-` removed. Rows are numbered for new ids
-    in a stable order (sorted by their content with ids blanked) so both runs agree."""
-    blank = lambda r: ID.sub("<id>", r)
+def blank(text):
+    return ISO.sub("<ts>", ID.sub("<id>", JWT.sub("<jwt>", text)))
+
+
+def opaque_columns(table, row, opaque):
+    """Columns a scenario declares random on both sides (a salted hash): kept only as present."""
+    cols = [c.split(".", 1)[1] for c in opaque if c.startswith(table + ".")]
+    if not cols:
+        return row
+    doc = json.loads(row)
+    for c in cols:
+        node, parts = doc, c.split(".")
+        for p in parts[:-1]:
+            node = node.get(p) if isinstance(node, dict) else None
+        if isinstance(node, dict) and node.get(parts[-1]) is not None:
+            node[parts[-1]] = "<opaque>"
+    return json.dumps(doc, sort_keys=True, ensure_ascii=False)
+
+
+def db_changes(changes, norm, opaque):
+    """Changed rows, normalized: `+` added or modified, `-` removed. New ids not seen in the
+    answers are numbered in an order both runs agree on (rows sorted with ids blanked)."""
     out = {}
     for t in sorted(changes):
         added, removed = changes[t]
+        added = [opaque_columns(t, r, opaque) for r in added]
         for r in sorted(added, key=blank):
-            norm.text(r)  # number this table's new ids in a run-independent order
+            norm.text(r)
         out[t] = sorted(["+ " + json.dumps(norm.value(json.loads(r)), sort_keys=True, ensure_ascii=False) for r in added]
                         + ["- " + norm.text(r) for r in removed])
     return out
 
 
+def read_events(path, norm):
+    if not os.path.exists(path):
+        return []
+    lines = [l for l in open(path).read().splitlines() if l]
+    for l in sorted(lines, key=blank):
+        norm.text(l)
+    return sorted(json.dumps(norm.value(json.loads(l)), sort_keys=True, ensure_ascii=False) for l in lines)
+
+
 def first_diff(a, b, path="$"):
     if type(a) is not type(b):
-        return f"{path}: {json.dumps(a)[:120]} != {json.dumps(b)[:120]}"
+        return f"{path}: {json.dumps(a)[:160]} != {json.dumps(b)[:160]}"
     if isinstance(a, dict):
         if list(a) != list(b):
             return f"{path}: keys {list(a)} != {list(b)}"
@@ -259,7 +314,18 @@ def first_diff(a, b, path="$"):
             if d:
                 return d
         return None
-    return None if a == b else f"{path}: {json.dumps(a)[:120]} != {json.dumps(b)[:120]}"
+    return None if a == b else f"{path}: {json.dumps(a)[:160]} != {json.dumps(b)[:160]}"
+
+
+def report_sets(label, ref, cand):
+    same = ref == cand
+    print(f"{'ok  ' if same else 'DIFF'} {label}: {len(ref)} / {len(cand)}")
+    if not same:
+        for x in sorted(set(ref) - set(cand))[:3]:
+            print(f"     reference only: {x[:400]}")
+        for x in sorted(set(cand) - set(ref))[:3]:
+            print(f"     candidate only: {x[:400]}")
+    return same
 
 
 def main():
@@ -267,10 +333,14 @@ def main():
     ap.add_argument("scenario")
     ap.add_argument("--template", required=True, help="database both runs are copied from")
     ap.add_argument("--container", required=True, help="Postgres docker container")
+    ap.add_argument("--redis-container", help="Redis docker container, flushed per run")
     ap.add_argument("--db-url", required=True, help="Postgres URL with {db}")
     ap.add_argument("--redis-url", required=True, help="Redis URL with {n}, a database number per server")
-    ap.add_argument("--medusa-cmd", required=True, help="starts Medusa: {port} {db_url} {redis_url}")
-    ap.add_argument("--rust-cmd", required=True, help="starts rustdusa: {port} {db_url} {medusa_url}")
+    ap.add_argument("--medusa-cmd", required=True, help="starts Medusa: {port} {db_url} {redis_url} {event_log}")
+    ap.add_argument("--rust-cmd", required=True,
+                    help="starts rustdusa: {port} {db_url} {medusa_url} {redis_url} {fallback_log}")
+    ap.add_argument("--var", action="append", default=[], help="name=value for ${name}")
+    ap.add_argument("--var-sql", action="append", default=[], help="name=SQL run on the template")
     ap.add_argument("--prefix", default="sdiff")
     ap.add_argument("--ports", default="9301,9302,9303")
     ap.add_argument("--logs", default=".")
@@ -278,40 +348,59 @@ def main():
     ap.add_argument("--plant-sql", help="self-test: SQL run on the candidate database after its steps; "
                     "the comparison must then fail")
     a = ap.parse_args()
+    a.logs = os.path.abspath(a.logs)
 
     scenario = json.load(open(a.scenario))
+    variables = dict(v.split("=", 1) for v in a.var)
+    for v in a.var_sql:
+        name, sql = v.split("=", 1)
+        variables[name] = psql(a.container, a.template, sql).strip()
     p_ref, p_med, p_rust = a.ports.split(",")
     db_ref, db_cand = f"{a.prefix}_ref", f"{a.prefix}_cand"
     template_hashes = table_hashes(a.container, a.template)
     results, procs = {}, []
+    fallback_log = os.path.join(a.logs, f"{a.prefix}-fallback.log")
+    if os.path.exists(fallback_log):
+        os.remove(fallback_log)
     try:
         for side, db in (("reference", db_ref), ("candidate", db_cand)):
             # Anything written from here on, servers starting up included, is this run's.
             since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)
             clone(a.container, a.template, db)
-            url = a.db_url.format(db=db)
+            url = shlex.quote(a.db_url.format(db=db))
+            n = 1 if side == "reference" else 2
+            redis = shlex.quote(a.redis_url.format(n=n))
+            if a.redis_container:
+                subprocess.run(["docker", "exec", a.redis_container, "redis-cli", "-n", str(n), "flushdb"],
+                               capture_output=True)
             log = open(os.path.join(a.logs, f"{a.prefix}-{side}.log"), "w")
+            events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
+            if os.path.exists(events):
+                os.remove(events)
             if side == "reference":
-                procs.append(start(a.medusa_cmd.format(port=p_ref, db_url=shlex.quote(url),
-                                                       redis_url=shlex.quote(a.redis_url.format(n=1))), log))
-                base = f"http://127.0.0.1:{p_ref}"
+                procs.append(start(a.medusa_cmd.format(port=p_ref, db_url=url, redis_url=redis,
+                                                       event_log=shlex.quote(events)), log))
+                base = direct = f"http://127.0.0.1:{p_ref}"
                 wait_ready(base)
             else:
-                procs.append(start(a.medusa_cmd.format(port=p_med, db_url=shlex.quote(url),
-                                                       redis_url=shlex.quote(a.redis_url.format(n=2))), log))
-                wait_ready(f"http://127.0.0.1:{p_med}")
-                procs.append(start(a.rust_cmd.format(port=p_rust, db_url=shlex.quote(url),
-                                                     medusa_url=shlex.quote(f"http://127.0.0.1:{p_med}")), log))
+                direct = f"http://127.0.0.1:{p_med}"
+                procs.append(start(a.medusa_cmd.format(port=p_med, db_url=url, redis_url=redis,
+                                                       event_log=shlex.quote(events)), log))
+                wait_ready(direct)
+                procs.append(start(a.rust_cmd.format(port=p_rust, db_url=url, redis_url=redis,
+                                                     medusa_url=shlex.quote(direct),
+                                                     fallback_log=shlex.quote(fallback_log)), log))
                 base = f"http://127.0.0.1:{p_rust}"
                 wait_ready(base, 30)
-            answers = run_steps(base, scenario)
+            answers = run_steps(base, direct, scenario, variables)
             time.sleep(scenario.get("settle_seconds", 2))  # subscribers and async work
             if side == "candidate" and a.plant_sql:
                 psql(a.container, db, a.plant_sql)
             changes = raw_changes(a.container, a.template, template_hashes, db)
             created = new_ids(changes, template_id_set(a.container, a.template, changes))
             norm = Normalizer(since, created)
-            results[side] = (norm.value(answers), db_changes(changes, norm))
+            results[side] = (norm.value(answers), db_changes(changes, norm, scenario.get("opaque_columns", [])),
+                             read_events(events, norm))
             for p in procs:
                 stop(p)
             procs = []
@@ -319,30 +408,44 @@ def main():
         for p in procs:
             stop(p)
 
-    (ans_r, db_r), (ans_c, db_c) = results["reference"], results["candidate"]
-    failures = 0
-    for r, c in zip(ans_r, ans_c):
+    (ans_r, db_r, ev_r), (ans_c, db_c, ev_c) = results["reference"], results["candidate"]
+    forwarded = []
+    if os.path.exists(fallback_log):
+        forwarded = open(fallback_log).read().splitlines()
+    failures = served = 0
+    for step, r, c in zip(scenario["steps"], ans_r, ans_c):
         d = first_diff(r, c)
-        print(f"{'ok  ' if not d else 'DIFF'} {r['step']}: {r['status']}" + (f"\n     {d}" if d else ""))
+        if step.get("direct"):
+            who = "medusa, direct"
+        else:
+            # The fallback log has one "METHOD path" line per forwarded request, in order.
+            method = step.get("method", "GET")
+            hit = next((i for i, f in enumerate(forwarded)
+                        if f.split(" ")[0] == method and same_route(step["path"], f.split(" ", 1)[1])), None)
+            if hit is not None:
+                del forwarded[: hit + 1]
+                who = "forwarded"
+            else:
+                who = "rust"
+                served += 1
+        print(f"{'ok  ' if not d else 'DIFF'} {r['step']}: {r['status']} [{who}]" + (f"\n     {d}" if d else ""))
         failures += bool(d)
     for t in sorted(set(db_r) | set(db_c)):
-        same = db_r.get(t) == db_c.get(t)
-        note = " (bookkeeping, not compared)" if t in BOOKKEEPING and not a.strict_tables else ""
-        if note:
-            same = True
-        rows_r, rows_c = db_r.get(t, []), db_c.get(t, [])
-        print(f"{'ok  ' if same else 'DIFF'} table {t}: {len(rows_r)} changed rows / {len(rows_c)}{note}")
-        if not same:
-            failures += 1
-            only_r = sorted(set(rows_r) - set(rows_c))[:2]
-            only_c = sorted(set(rows_c) - set(rows_r))[:2]
-            for x in only_r:
-                print(f"     reference only: {x[:300]}")
-            for x in only_c:
-                print(f"     candidate only: {x[:300]}")
-    print(f"\n{len(ans_r)} steps, {len(set(db_r) | set(db_c))} tables changed: "
-          + ("same answers and same database" if not failures else f"{failures} differences"))
+        if t in BOOKKEEPING and not a.strict_tables:
+            print(f"--   table {t}: bookkeeping, not compared")
+            continue
+        failures += not report_sets(f"table {t} (changed rows)", db_r.get(t, []), db_c.get(t, []))
+    failures += not report_sets("events published", ev_r, ev_c)
+    print(f"\n{len(ans_r)} steps ({served} answered by rustdusa), {len(set(db_r) | set(db_c))} tables changed, "
+          f"{len(ev_r)} events: " + ("same answers, same database, same events" if not failures
+                                      else f"{failures} differences"))
     sys.exit(1 if failures else 0)
+
+
+def same_route(template, path):
+    """Whether a step's path (with ${vars}) is the forwarded path, ignoring the query string."""
+    pattern = re.sub(r"\\\$\\\{\w+\\\}", "[^/]+", re.escape(template.split("?")[0]))
+    return re.fullmatch(pattern, path.split("?")[0]) is not None
 
 
 if __name__ == "__main__":

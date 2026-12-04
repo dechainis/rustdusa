@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs scenarios (all of scenarios/*.json, or the ones given) through tools/scenario_diff.py:
+# the plain Medusa of reference/ against rustdusa in front of it, from copies of a seeded database.
+#
+# Local setup, once:
+#   docker run -d --name rustdusa-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+#   docker run -d --name rustdusa-redis -p 6379:6379 redis:7
+#   (cd reference && npm install)
+#   export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/medusa_plain
+#   docker exec rustdusa-pg psql -U postgres -c 'create database medusa_plain'
+#   (cd reference && npx medusa db:migrate && npx medusa exec ./src/scripts/seed.ts)
+#
+# Environment (defaults match the setup above):
+#   RUSTDUSA_PG_CONTAINER, RUSTDUSA_REDIS_CONTAINER, RUSTDUSA_TEMPLATE,
+#   RUSTDUSA_PG_URL (with {db}), RUSTDUSA_REDIS_URL (with {n}), RUSTDUSA_LOGS
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PG=${RUSTDUSA_PG_CONTAINER:-rustdusa-pg}
+REDIS=${RUSTDUSA_REDIS_CONTAINER:-rustdusa-redis}
+TEMPLATE=${RUSTDUSA_TEMPLATE:-medusa_plain}
+DEFAULT_PG_URL='postgres://postgres:postgres@127.0.0.1:5432/{db}'
+DEFAULT_REDIS_URL='redis://127.0.0.1:6379/{n}'
+PG_URL=${RUSTDUSA_PG_URL:-$DEFAULT_PG_URL}
+REDIS_URL=${RUSTDUSA_REDIS_URL:-$DEFAULT_REDIS_URL}
+LOGS=${RUSTDUSA_LOGS:-target/check}
+mkdir -p "$LOGS"
+cargo build --release -q
+
+if [ $# -eq 0 ]; then set -- scenarios/*.json; fi
+failed=0
+for scenario in "$@"; do
+  echo "== $scenario"
+  python3 tools/scenario_diff.py "$scenario" \
+    --template "$TEMPLATE" --container "$PG" --redis-container "$REDIS" \
+    --db-url "$PG_URL" --redis-url "$REDIS_URL" --logs "$LOGS" \
+    --medusa-cmd "'$PWD/tools/ref-medusa.sh' {port} {db_url} {redis_url} {event_log}" \
+    --rust-cmd "'$PWD/tools/rust-server.sh' {port} {db_url} {medusa_url} {redis_url} {fallback_log}" \
+    --var-sql "PK=select token from api_key where type = 'publishable' and deleted_at is null order by id limit 1" \
+    ${CHECK_ARGS:-} || failed=1
+done
+exit $failed

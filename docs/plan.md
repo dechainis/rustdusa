@@ -61,14 +61,14 @@ something that Medusa served before, checked against Medusa.
 7. **Node off** for Medusa's own code, when the fallback log stays empty under real traffic. A
    store's own code is then wired in on top of rustdusa.
 
-The reference these phases are checked against should be a plain Medusa 2.23.1 with no
-store-specific code, so a store's customizations never end up copied into rustdusa. The catalog
-was checked against a real store whose customizations do not touch those routes.
+These phases are checked against a plain Medusa 2.23.1 with the official seed data
+([`reference/`](../reference)), so a store's customizations never end up copied into rustdusa.
+The catalog was checked against a real store whose customizations do not touch those routes.
 
 ## Status
 
 | Phase | State |
 | --- | --- |
 | Catalog reads | done (67/67 recorded, 814 compared) |
-| 0. Checker for writes | done: [`tools/scenario_diff.py`](../tools/scenario_diff.py); a cart scenario (create, add items, change quantity, email, shipping options, remove) gives the same 8 answers and the same rows in 6 tables when rustdusa forwards it, and a planted change is caught. Not compared yet: events published on Redis |
+| 0. Checker for writes | done: `tools/check.sh` runs `scenarios/*.json` through [`tools/scenario_diff.py`](../tools/scenario_diff.py) against the plain Medusa in [`reference/`](../reference). It compares answers, changed rows and published events, and says which steps rustdusa answered. A planted change is caught |
 | 1 to 7 | not started |

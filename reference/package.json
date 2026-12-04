@@ -1,0 +1,27 @@
+{
+  "name": "rustdusa-reference",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A plain Medusa 2.23.1 with seed data: the reference rustdusa is checked against.",
+  "license": "MIT",
+  "scripts": {
+    "migrate": "medusa db:migrate",
+    "seed": "medusa exec ./src/scripts/seed.ts",
+    "start": "medusa start"
+  },
+  "dependencies": {
+    "@medusajs/admin-sdk": "2.23.1",
+    "@medusajs/cli": "2.23.1",
+    "@medusajs/framework": "2.23.1",
+    "@medusajs/medusa": "2.23.1"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.7.28",
+    "@types/node": "^20.12.11",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": { "variant_a": "products.0.variants.0.id", "variant_b": "products.1.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 2 },
+      "capture": { "item": "cart.items.0.id" }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_b}", "quantity": 1 }
+    },
+    {
+      "name": "change quantity",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item}",
+      "body": { "quantity": 3 }
+    },
+    { "name": "set email", "method": "POST", "path": "/store/carts/${cart}", "body": { "email": "shopper@example.com" } },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    { "name": "shipping options", "path": "/store/shipping-options?cart_id=${cart}" },
+    { "name": "remove item", "method": "DELETE", "path": "/store/carts/${cart}/line-items/${item}" }
+  ]
+}

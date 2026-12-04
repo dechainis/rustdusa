@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Starts rustdusa for the checker: rust-server.sh PORT DATABASE_URL MEDUSA_URL REDIS_URL [FALLBACK_LOG]
+set -euo pipefail
+export PORT=$1 DATABASE_URL=$2 MEDUSA_URL=$3 REDIS_URL=$4 RUST_ANYTHING_FALLBACK_LOG=${5:-}
+export JWT_SECRET=${JWT_SECRET:-supersecret} COOKIE_SECRET=${COOKIE_SECRET:-supersecret}
+exec "$(dirname "$0")/../target/release/rustdusa-server"

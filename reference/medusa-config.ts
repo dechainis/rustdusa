@@ -1,0 +1,26 @@
+import { defineConfig } from "@medusajs/framework/utils"
+
+// A plain Medusa: no custom modules, routes, workflows or links. With REDIS_URL it uses the Redis
+// event bus and workflow engine, as a deployed Medusa does; rustdusa publishes its events there.
+const REDIS_URL = process.env.REDIS_URL
+
+module.exports = defineConfig({
+  projectConfig: {
+    databaseUrl: process.env.DATABASE_URL,
+    redisUrl: REDIS_URL,
+    http: {
+      storeCors: process.env.STORE_CORS || "http://localhost:8000",
+      adminCors: process.env.ADMIN_CORS || "http://localhost:9000",
+      authCors: process.env.AUTH_CORS || "http://localhost:8000,http://localhost:9000",
+      jwtSecret: process.env.JWT_SECRET || "supersecret",
+      cookieSecret: process.env.COOKIE_SECRET || "supersecret",
+    },
+  },
+  admin: { disable: true },
+  modules: REDIS_URL
+    ? [
+        { resolve: "@medusajs/medusa/event-bus-redis", options: { redisUrl: REDIS_URL } },
+        { resolve: "@medusajs/medusa/workflow-engine-redis", options: { redis: { redisUrl: REDIS_URL } } },
+      ]
+    : [],
+})
