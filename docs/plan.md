@@ -73,5 +73,5 @@ The catalog was checked against a real store whose customizations do not touch t
 | 0. Checker for writes | done: `tools/check.sh` runs `scenarios/*.json` through [`tools/scenario_diff.py`](../tools/scenario_diff.py) against the plain Medusa in [`reference/`](../reference). It compares answers, changed rows and published events, and says which steps rustdusa answered. A planted change is caught |
 | Generic reader | done for one module at a time: `fields.rs` (510 golden cases from Medusa), `graph.rs`, the model and route configs dumped from `reference/`. 101/101 reads identical on the plain Medusa. Links between modules are still per route |
 | 1. Auth | started: bearer JWTs are verified (`auth.rs`); login, register, sessions and API keys are still Medusa's |
-| 2. Customer reads | started: `GET /store/customers/me`; orders not yet |
+| 2. Customer reads | started: `GET /store/customers/me` and its addresses; orders not yet |
 | 3 to 7 | not started |

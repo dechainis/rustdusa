@@ -70,7 +70,7 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/collections`, `GET /store/collections/:id`
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
 - ✅ `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
-- ✅ `GET /store/customers/me`, for a customer's bearer token
+- ✅ `GET /store/customers/me` and its addresses, for a customer's bearer token
 - Next, in [docs/plan.md](docs/plan.md): the rest of the Store API (carts, checkout, orders),
   auth, workers and the Admin API.
 

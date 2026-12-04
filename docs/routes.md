@@ -96,10 +96,12 @@ Code: [`store/collections.rs`](../crates/rustdusa-server/src/store/collections.r
 desc`). When `fields` asks for `products`, it is answered here only when no product at all points
 at the returned collections, so `products` is `[]`; otherwise Medusa serializes the products.
 
-## `GET /store/customers/me`
+## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../crates/rustdusa-server/src/store/customers.rs) and
-[`auth.rs`](../crates/rustdusa-server/src/auth.rs). Takes `fields`.
+[`auth.rs`](../crates/rustdusa-server/src/auth.rs). Each takes `fields`; the address list also
+`limit` (default 50) and `offset`, ordered by `id`. Another customer's address, or a missing one,
+answers `404 Address with id: <id> was not found`.
 
 Answered here for a bearer JWT signed with `JWT_SECRET` (HS256, what Medusa issues), not expired,
 of a registered customer, with no MFA pending and no cookie on the request. Any other credential
@@ -107,7 +109,8 @@ of a registered customer, with no MFA pending and no cookie on the request. Any 
 its own 401s and keeps its other auth paths. `orders` (another module) goes to Medusa.
 
 Checked by `scenarios/customer-account.json`: register, create the customer, log in, add
-addresses, update, with the profile read in between; 14 steps, same answers, rows and events.
+addresses, update, with the profile and the addresses read in between; 20 steps, same answers,
+rows and events, 11 of them answered by rustdusa.
 
 ## `GET /store/products`
 

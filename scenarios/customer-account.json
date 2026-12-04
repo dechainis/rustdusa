@@ -1,63 +1,190 @@
 {
-  "headers": { "x-publishable-api-key": "${PK}" },
-  "opaque_columns": ["provider_identity.provider_metadata.password"],
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
   "steps": [
     {
       "name": "register identity",
       "method": "POST",
       "path": "/auth/customer/emailpass/register",
-      "body": { "email": "ana@example.com", "password": "correct horse battery" },
-      "capture": { "registration": "token" }
+      "body": {
+        "email": "ana@example.com",
+        "password": "correct horse battery"
+      },
+      "capture": {
+        "registration": "token"
+      }
     },
     {
       "name": "create customer",
       "method": "POST",
       "path": "/store/customers",
-      "headers": { "authorization": "Bearer ${registration}" },
-      "body": { "email": "ana@example.com", "first_name": "Ana", "last_name": "Paz", "metadata": { "tier": 2.0 } }
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "email": "ana@example.com",
+        "first_name": "Ana",
+        "last_name": "Paz",
+        "metadata": {
+          "tier": 2.0
+        }
+      }
     },
     {
       "name": "log in",
       "method": "POST",
       "path": "/auth/customer/emailpass",
-      "body": { "email": "ana@example.com", "password": "correct horse battery" },
-      "capture": { "token": "token" }
+      "body": {
+        "email": "ana@example.com",
+        "password": "correct horse battery"
+      },
+      "capture": {
+        "token": "token"
+      }
     },
     {
       "name": "me, no addresses",
       "path": "/store/customers/me",
-      "headers": { "authorization": "Bearer ${token}" }
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
     },
     {
       "name": "add address",
       "method": "POST",
       "path": "/store/customers/me/addresses",
-      "headers": { "authorization": "Bearer ${token}" },
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
       "body": {
-        "first_name": "Ana", "last_name": "Paz", "address_1": "Calle 1", "city": "Berlin",
-        "country_code": "de", "postal_code": "10115", "metadata": { "floor": 2.0 }
+        "first_name": "Ana",
+        "last_name": "Paz",
+        "address_1": "Calle 1",
+        "city": "Berlin",
+        "country_code": "de",
+        "postal_code": "10115",
+        "metadata": {
+          "floor": 2.0
+        }
       }
     },
     {
       "name": "add second address",
       "method": "POST",
       "path": "/store/customers/me/addresses",
-      "headers": { "authorization": "Bearer ${token}" },
-      "body": { "address_name": "Work", "address_1": "Platz 2", "city": "Hamburg", "country_code": "de", "is_default_shipping": true }
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "address_name": "Work",
+        "address_1": "Platz 2",
+        "city": "Hamburg",
+        "country_code": "de",
+        "is_default_shipping": true
+      },
+      "capture": {
+        "address": "customer.addresses.0.id"
+      }
     },
-    { "name": "me", "path": "/store/customers/me", "headers": { "authorization": "Bearer ${token}" } },
-    { "name": "me, lower-case scheme", "path": "/store/customers/me", "headers": { "authorization": "bearer ${token}" } },
-    { "name": "me, registration token", "path": "/store/customers/me", "headers": { "authorization": "Bearer ${registration}" } },
-    { "name": "me, no token", "path": "/store/customers/me" },
-    { "name": "me, bad token", "path": "/store/customers/me", "headers": { "authorization": "Bearer ${token}x" } },
-    { "name": "me, fields", "path": "/store/customers/me?fields=id,email", "headers": { "authorization": "Bearer ${token}" } },
+    {
+      "name": "addresses",
+      "path": "/store/customers/me/addresses",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "addresses, page and fields",
+      "path": "/store/customers/me/addresses?limit=1&offset=1&fields=city,address_name",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "one address",
+      "path": "/store/customers/me/addresses/${address}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "one address, fields",
+      "path": "/store/customers/me/addresses/${address}?fields=id,city,metadata",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "missing address",
+      "path": "/store/customers/me/addresses/cuaddr_missing",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "addresses, no token",
+      "path": "/store/customers/me/addresses"
+    },
+    {
+      "name": "me",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "me, lower-case scheme",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "bearer ${token}"
+      }
+    },
+    {
+      "name": "me, registration token",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      }
+    },
+    {
+      "name": "me, no token",
+      "path": "/store/customers/me"
+    },
+    {
+      "name": "me, bad token",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}x"
+      }
+    },
+    {
+      "name": "me, fields",
+      "path": "/store/customers/me?fields=id,email",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
     {
       "name": "update me",
       "method": "POST",
       "path": "/store/customers/me",
-      "headers": { "authorization": "Bearer ${token}" },
-      "body": { "phone": "+49 30 000000" }
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "phone": "+49 30 000000"
+      }
     },
-    { "name": "me after update", "path": "/store/customers/me", "headers": { "authorization": "Bearer ${token}" } }
+    {
+      "name": "me after update",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    }
   ]
 }

@@ -82,6 +82,14 @@ fn router(state: Shared) -> Router {
             read(store::categories::retrieve),
         )
         .route("/store/customers/me", read(store::customers::me))
+        .route(
+            "/store/customers/me/addresses",
+            read(store::customers::addresses),
+        )
+        .route(
+            "/store/customers/me/addresses/{id}",
+            read(store::customers::address),
+        )
         .route("/store/products", read(store::products::list))
         .route(
             "/store/product-tags",

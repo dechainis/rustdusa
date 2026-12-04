@@ -66,7 +66,7 @@ rarezas de Medusa que se conservan a propósito: [docs/routes.md](docs/routes.md
 **Ya en Rust:** ✅ `/store/product-categories`, ✅ `/store/products` (con cualquier `fields`,
 variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regions`,
 ✅ `/store/currencies`, ✅ `/store/product-tags`, ✅ `/store/product-types`,
-✅ `/store/product-options`, ✅ `/store/customers/me`.
+✅ `/store/product-options`, ✅ `/store/customers/me` y sus direcciones.
 
 **Todavía en Medusa:** carrito, checkout, pagos, pedidos, login, admin, workflows, suscriptores y
 jobs. El plan ([docs/plan.md](docs/plan.md)) es portar todo el backend propio de Medusa, por
