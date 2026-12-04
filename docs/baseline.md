@@ -57,6 +57,31 @@ of Medusa and rustdusa compared byte for byte on four requests (list, by handle,
 identical. rustdusa ran with a 10-connection Postgres pool and did not use a full core, so it was
 likely held back by Postgres, not by its own CPU.
 
+## Ported: `GET /store/products` (2026-12-04)
+
+Same machine, database and method; the two servers measured back to back. The path is the
+storefront's home tab: 16 product cards of one category, newest first, with prices
+(`fields=*variants.calculated_price,+variants.inventory_quantity,+metadata,+tags,*categories`,
+`category_id[0]=...`, `order=-created_at`), a 110,563-byte answer.
+
+| Metric | Medusa | rustdusa |
+| --- | --- | --- |
+| RSS peak | 724 MB | 24 MB |
+| Throughput | 46.0 req/s (1,360 responses) | 187.6 req/s (5,608 responses) |
+| Latency p50 / p99 | 411.5 / 847.8 ms | 105.4 / 151.2 ms |
+| CPU average | 132% | 69% |
+| One request, idle | 52 to 77 ms | 18 to 22 ms |
+
+All responses 200; rustdusa forwarded none. A run just before, on an earlier rustdusa build
+that ran its queries one after another, gave Medusa 54.0 req/s, 366 ms p50, 816 MB peak, and
+rustdusa 179.5 req/s, 110 ms p50, 24 MB peak.
+
+rustdusa ran with 10 Postgres connections, Medusa's default (knex's `max: 10`). It did not use
+a full core and Postgres sat near 130% of the VM's 6 CPUs, so it waited on round trips to
+Postgres in Docker: with 20 connections it served 264.8 req/s (74 ms p50), with 40, 328.2 req/s
+(60 ms p50), in 15 s runs. Medusa's own process was the limit on its side (132% CPU, one
+Node.js event loop).
+
 ## What this does not say
 
 - Postgres CPU and memory are not counted; they stay the same whoever serves the route.

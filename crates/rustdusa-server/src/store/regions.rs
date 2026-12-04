@@ -6,7 +6,7 @@
 //! Only `limit` and `offset` are taken on the list and nothing on the retrieve; filters, `fields`
 //! and `q` go to Medusa.
 
-use super::{Page, answerable, json_col, opt_ts, or_forward, plain_query, take_page, ts};
+use super::{Page, answerable, json_col, opt_ts, or_forward, plain_query, reply, take_page, ts};
 use crate::{Shared, medusa_http};
 use axum::{
     body::Body,
@@ -55,10 +55,10 @@ async fn list_page(db: &sqlx::PgPool, page: Page) -> Result<Option<Response>, sq
         .fetch_one(db)
         .await?;
     let regions = with_countries(db, &rows).await?;
-    Ok(Some(medusa_http::json(
+    Ok(reply(
         StatusCode::OK,
-        &json!({ "regions": regions, "count": count, "offset": page.offset, "limit": page.limit }),
-    )))
+        json!({ "regions": regions, "count": count, "offset": page.offset, "limit": page.limit }),
+    ))
 }
 
 async fn one(db: &sqlx::PgPool, id: String) -> Result<Option<Response>, sqlx::Error> {
@@ -68,11 +68,12 @@ async fn one(db: &sqlx::PgPool, id: String) -> Result<Option<Response>, sqlx::Er
     .bind(&id)
     .fetch_all(db)
     .await?;
-    let res = match with_countries(db, &rows).await?.pop() {
-        Some(region) => medusa_http::json(StatusCode::OK, &json!({ "region": region })),
-        None => medusa_http::not_found(format!("Region with id: {id} was not found")),
-    };
-    Ok(Some(res))
+    Ok(match with_countries(db, &rows).await?.pop() {
+        Some(region) => reply(StatusCode::OK, json!({ "region": region })),
+        None => Some(medusa_http::not_found(format!(
+            "Region with id: {id} was not found"
+        ))),
+    })
 }
 
 const REGION_SELECT: &str =

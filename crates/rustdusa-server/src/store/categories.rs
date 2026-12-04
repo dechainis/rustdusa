@@ -11,8 +11,8 @@
 //!
 //! Requests are answered here only when every part is understood; anything else is forwarded.
 
-use super::{digits, opt_str, opt_ts, plain_query, ts, valid_publishable_key};
-use crate::{Shared, medusa_http};
+use super::{answerable, digits, opt_str, opt_ts, or_forward, plain_query, reply, ts};
+use crate::Shared;
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -47,31 +47,25 @@ struct Filter {
 }
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let filter = parse_list(req.uri().query());
-    match (state.ported, filter) {
-        (true, Some(filter))
-            if !medusa_http::needs_medusa(req.headers())
-                && valid_publishable_key(&state.db, req.headers()).await =>
-        {
-            match fetch(&state.db, &filter).await {
-                Ok(Some((cats, count))) => medusa_http::json(
-                    StatusCode::OK,
-                    &json!({
-                        "product_categories": cats,
-                        "count": count,
-                        "offset": filter.offset,
-                        "limit": filter.limit,
-                    }),
-                ),
-                Ok(None) => state.upstream.forward(req).await,
-                Err(err) => {
-                    eprintln!("rustdusa: categories: {err}");
-                    state.upstream.forward(req).await
-                }
-            }
+    let answer = match parse_list(req.uri().query()) {
+        Some(filter) if answerable(&state, req.headers()).await => {
+            fetch(&state.db, &filter).await.map(|found| {
+                found.and_then(|(cats, count)| {
+                    reply(
+                        StatusCode::OK,
+                        json!({
+                            "product_categories": cats,
+                            "count": count,
+                            "offset": filter.offset,
+                            "limit": filter.limit,
+                        }),
+                    )
+                })
+            })
         }
-        _ => state.upstream.forward(req).await,
-    }
+        _ => Ok(None),
+    };
+    or_forward(&state, req, "categories", answer).await
 }
 
 pub async fn retrieve(
@@ -83,34 +77,27 @@ pub async fn retrieve(
         q.iter()
             .all(|(k, v)| k == "fields" && ACCEPTED_FIELDS.contains(&v.as_str()))
     });
-    if !(state.ported
-        && accepted
-        && !medusa_http::needs_medusa(req.headers())
-        && valid_publishable_key(&state.db, req.headers()).await)
-    {
-        return state.upstream.forward(req).await;
-    }
-    let filter = Filter {
-        id: Some(id),
-        handle: None,
-        parent: Parent::Any,
-        limit: 1,
-        offset: 0,
+    let answer = if accepted && answerable(&state, req.headers()).await {
+        let filter = Filter {
+            id: Some(id),
+            handle: None,
+            parent: Parent::Any,
+            limit: 1,
+            offset: 0,
+        };
+        fetch(&state.db, &filter).await.map(|found| {
+            found.and_then(|(mut cats, _)| {
+                let body = match cats.pop() {
+                    Some(cat) => json!({ "product_category": cat }),
+                    None => json!({}),
+                };
+                reply(StatusCode::OK, body)
+            })
+        })
+    } else {
+        Ok(None)
     };
-    match fetch(&state.db, &filter).await {
-        Ok(Some((mut cats, _))) => {
-            let body = match cats.pop() {
-                Some(cat) => json!({ "product_category": cat }),
-                None => json!({}),
-            };
-            medusa_http::json(StatusCode::OK, &body)
-        }
-        Ok(None) => state.upstream.forward(req).await,
-        Err(err) => {
-            eprintln!("rustdusa: category: {err}");
-            state.upstream.forward(req).await
-        }
-    }
+    or_forward(&state, req, "category", answer).await
 }
 
 fn parse_list(raw: Option<&str>) -> Option<Filter> {

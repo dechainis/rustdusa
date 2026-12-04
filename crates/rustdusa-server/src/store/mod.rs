@@ -3,20 +3,30 @@
 pub mod categories;
 pub mod collections;
 pub mod currencies;
+pub mod products;
 pub mod regions;
 
 use crate::{Shared, medusa_http};
-use axum::{body::Body, extract::Request, http::HeaderMap, response::Response};
+use axum::{
+    body::Body,
+    extract::Request,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
 use serde_json::Value;
 use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
 
-/// The query string as Medusa's `qs` reads it, or `None` when a key repeats (an array in `qs`) or
-/// uses bracket syntax (`a[b]=`): ported routes only take plain single values.
+/// The query string as Medusa's `qs` reads it, or `None` when a key repeats (an array in `qs`),
+/// uses bracket syntax (`a[b]=`) or does not decode to UTF-8: ported routes only take plain
+/// single values.
 pub fn plain_query(raw: Option<&str>) -> Option<HashMap<String, String>> {
     let mut out = HashMap::new();
     for (k, v) in form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
-        if k.contains('[') || out.insert(k.into_owned(), v.into_owned()).is_some() {
+        if k.contains(['[', '\u{FFFD}'])
+            || v.contains('\u{FFFD}')
+            || out.insert(k.into_owned(), v.into_owned()).is_some()
+        {
             return None;
         }
     }
@@ -33,6 +43,7 @@ pub fn digits(s: &str) -> Option<i64> {
 }
 
 /// `limit` and `offset` as a list route takes them.
+#[derive(Debug)]
 pub struct Page {
     pub limit: i64,
     pub offset: i64,
@@ -104,6 +115,63 @@ pub async fn or_forward(
     }
 }
 
+/// A JSON answer, or `None` when it holds a number this port cannot write the way JavaScript
+/// would (`JSON.stringify` after `JSON.parse`): then the request goes to Medusa.
+pub fn reply(status: StatusCode, mut v: Value) -> Option<Response> {
+    js_numbers(&mut v).then(|| medusa_http::json(status, &v))
+}
+
+/// Rewrites numbers as a JavaScript number would print: whole floats lose their `.0` (`1.0` from a
+/// `jsonb` column is `1` once Node parses it). False for what JavaScript would print differently
+/// (integers past 2^53, exponents).
+pub fn js_numbers(v: &mut Value) -> bool {
+    const SAFE: u64 = 1 << 53;
+    match v {
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                return i.unsigned_abs() <= SAFE;
+            }
+            if let Some(u) = n.as_u64() {
+                return u <= SAFE;
+            }
+            let Some(f) = n.as_f64() else { return false };
+            if f.fract() == 0.0 && f.abs() <= SAFE as f64 {
+                *v = Value::from(f as i64);
+                return true;
+            }
+            !n.to_string().contains(['e', 'E'])
+        }
+        Value::Array(a) => a.iter_mut().all(js_numbers),
+        Value::Object(m) => m.values_mut().all(js_numbers),
+        _ => true,
+    }
+}
+
+/// A Postgres number read as text (`numeric`, `real`), as `JSON.stringify(parseFloat(x))` writes
+/// it, for plain decimals: whole numbers without a fraction (`0`, not `0.0`), short fractions as
+/// is (`0.05`). `None` for anything else (exponents, long digits), which goes to Medusa.
+pub fn js_number(text: &str) -> Option<Value> {
+    let t = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        text
+    };
+    if let Ok(n) = t.parse::<i64>() {
+        return (n.unsigned_abs() < 1 << 53).then(|| n.into());
+    }
+    let f: f64 = t.parse().ok()?;
+    let v = serde_json::Number::from_f64(f)?;
+    (v.to_string() == t && t.len() <= 16).then_some(Value::Number(v))
+}
+
+/// A nullable number column selected as `col::text`.
+pub fn num_col(r: &PgRow, col: &str) -> Option<Value> {
+    match r.get::<Option<String>, _>(col) {
+        None => Some(Value::Null),
+        Some(t) => js_number(&t),
+    }
+}
+
 pub fn opt_str(r: &PgRow, col: &str) -> Value {
     r.get::<Option<String>, _>(col).into()
 }
@@ -141,6 +209,33 @@ mod tests {
         assert_eq!(digits("-1"), None);
         assert_eq!(digits("1.5"), None);
         assert_eq!(digits(""), None);
+    }
+
+    #[test]
+    fn numbers_as_node_prints_them() {
+        let mut v: Value = serde_json::from_str(r#"{"a":1.0,"b":[2.5,-0.0],"c":3}"#).unwrap();
+        assert!(js_numbers(&mut v));
+        assert_eq!(v.to_string(), r#"{"a":1,"b":[2.5,0],"c":3}"#);
+        let mut big: Value = serde_json::from_str("9007199254740993").unwrap();
+        assert!(!js_numbers(&mut big));
+        let mut tiny: Value = serde_json::from_str("0.0000001").unwrap();
+        assert!(!js_numbers(&mut tiny));
+    }
+
+    #[test]
+    fn numbers_from_postgres_text() {
+        for (pg, js) in [
+            ("0", "0"),
+            ("0.00", "0"),
+            ("10", "10"),
+            ("0.05", "0.05"),
+            ("0.050", "0.05"),
+            ("1.5", "1.5"),
+            ("-2.50", "-2.5"),
+        ] {
+            assert_eq!(js_number(pg).unwrap().to_string(), js, "{pg}");
+        }
+        assert!(js_number("1e+06").is_none());
     }
 
     #[test]

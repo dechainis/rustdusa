@@ -3,7 +3,7 @@
 //! `rounding` is a JavaScript number in the answer (`0`, `0.05`). Only `limit` and `offset` are
 //! taken on the list and nothing on the retrieve, where the code is matched in lower case.
 
-use super::{Page, answerable, or_forward, plain_query, take_page};
+use super::{Page, answerable, js_number, or_forward, plain_query, take_page};
 use crate::{Shared, medusa_http};
 use axum::{
     body::Body,
@@ -97,33 +97,4 @@ fn currency(r: &PgRow) -> Option<Value> {
         js_number(&r.get::<String, _>("rounding"))?,
     );
     Some(Value::Object(m))
-}
-
-/// A Postgres `numeric` as `JSON.stringify(Number(x))` writes it, for plain decimals: whole
-/// numbers without a fraction (`0`, not `0.0`) and short fractions as is (`0.05`).
-fn js_number(text: &str) -> Option<Value> {
-    let t = text.trim_end_matches('0').trim_end_matches('.');
-    let t = if text.contains('.') { t } else { text };
-    if let Ok(n) = t.parse::<i64>() {
-        return (n.abs() < 1 << 53).then(|| n.into());
-    }
-    let f: f64 = t.parse().ok()?;
-    let v = serde_json::Number::from_f64(f)?;
-    // serde_json and JavaScript agree on short decimals; leave anything else to Medusa.
-    (v.to_string() == t && t.len() <= 16 && !t.contains(['e', 'E'])).then_some(Value::Number(v))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::js_number;
-
-    #[test]
-    fn numbers_as_javascript_writes_them() {
-        assert_eq!(js_number("0").unwrap().to_string(), "0");
-        assert_eq!(js_number("0.00").unwrap().to_string(), "0");
-        assert_eq!(js_number("10").unwrap().to_string(), "10");
-        assert_eq!(js_number("0.05").unwrap().to_string(), "0.05");
-        assert_eq!(js_number("0.050").unwrap().to_string(), "0.05");
-        assert_eq!(js_number("1.5").unwrap().to_string(), "1.5");
-    }
 }

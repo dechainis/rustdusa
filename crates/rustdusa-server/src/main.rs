@@ -8,6 +8,7 @@
 //! - `PORT`: where to listen (default 9200)
 //! - `MEDUSA_URL`: the Medusa backend everything not ported goes to, e.g. `http://127.0.0.1:9000`
 //! - `DATABASE_URL`: Medusa's Postgres, read-only use
+//! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
 mod medusa_http;
@@ -43,7 +44,12 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(9200);
     let db = PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(
+            std::env::var("RUSTDUSA_DB_POOL")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(10),
+        )
         .connect_lazy(&env("DATABASE_URL"))
         .expect("DATABASE_URL");
     let state = Arc::new(AppState {
@@ -66,6 +72,7 @@ fn router(state: Shared) -> Router {
             "/store/product-categories/{id}",
             get(store::categories::retrieve),
         )
+        .route("/store/products", get(store::products::list))
         .route("/store/regions", get(store::regions::list))
         .route("/store/regions/{id}", get(store::regions::retrieve))
         .route("/store/currencies", get(store::currencies::list))
