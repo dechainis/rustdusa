@@ -1,8 +1,14 @@
 //! Ported Store API routes.
 
 pub mod categories;
+pub mod collections;
+pub mod currencies;
+pub mod regions;
 
-use axum::http::HeaderMap;
+use crate::{Shared, medusa_http};
+use axum::{body::Body, extract::Request, http::HeaderMap, response::Response};
+use serde_json::Value;
+use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
 
 /// The query string as Medusa's `qs` reads it, or `None` when a key repeats (an array in `qs`) or
@@ -24,6 +30,28 @@ pub fn digits(s: &str) -> Option<i64> {
         return None;
     }
     s.parse().ok()
+}
+
+/// `limit` and `offset` as a list route takes them.
+pub struct Page {
+    pub limit: i64,
+    pub offset: i64,
+}
+
+pub const MAX_LIMIT: i64 = 1000;
+
+/// Takes `limit` (1 to [`MAX_LIMIT`]) and `offset` out of the query, or `None` when either is not
+/// plain digits in range.
+pub fn take_page(q: &mut HashMap<String, String>, default_limit: i64) -> Option<Page> {
+    let limit = match q.remove("limit") {
+        Some(v) => digits(&v).filter(|n| (1..=MAX_LIMIT).contains(n))?,
+        None => default_limit,
+    };
+    let offset = match q.remove("offset") {
+        Some(v) => digits(&v)?,
+        None => 0,
+    };
+    Some(Page { limit, offset })
 }
 
 /// True when the request carries a publishable key that is live and linked to a sales channel.
@@ -50,6 +78,50 @@ pub async fn valid_publishable_key(db: &sqlx::PgPool, headers: &HeaderMap) -> bo
     matches!(found, Ok(Some((n,))) if n > 0)
 }
 
+/// Whether a ported route may answer this request at all: ported routes on, no header that only
+/// Medusa handles, and a valid publishable key.
+pub async fn answerable(state: &Shared, headers: &HeaderMap) -> bool {
+    state.ported
+        && !medusa_http::needs_medusa(headers)
+        && valid_publishable_key(&state.db, headers).await
+}
+
+/// Sends the route's answer, or forwards the request to Medusa when the route declined it
+/// (`Ok(None)`) or the database failed.
+pub async fn or_forward(
+    state: &Shared,
+    req: Request<Body>,
+    what: &str,
+    answer: Result<Option<Response>, sqlx::Error>,
+) -> Response {
+    match answer {
+        Ok(Some(res)) => res,
+        Ok(None) => state.upstream.forward(req).await,
+        Err(err) => {
+            eprintln!("rustdusa: {what}: {err}");
+            state.upstream.forward(req).await
+        }
+    }
+}
+
+pub fn opt_str(r: &PgRow, col: &str) -> Value {
+    r.get::<Option<String>, _>(col).into()
+}
+
+pub fn ts(r: &PgRow, col: &str) -> Value {
+    medusa_http::iso(r.get(col)).into()
+}
+
+pub fn opt_ts(r: &PgRow, col: &str) -> Value {
+    r.get::<Option<chrono::DateTime<chrono::Utc>>, _>(col)
+        .map(medusa_http::iso)
+        .into()
+}
+
+pub fn json_col(r: &PgRow, col: &str) -> Value {
+    r.get::<Option<Value>, _>(col).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +141,15 @@ mod tests {
         assert_eq!(digits("-1"), None);
         assert_eq!(digits("1.5"), None);
         assert_eq!(digits(""), None);
+    }
+
+    #[test]
+    fn page_bounds() {
+        let mut q = plain_query(Some("limit=0")).unwrap();
+        assert!(take_page(&mut q, 10).is_none());
+        let mut q = plain_query(Some("offset=3")).unwrap();
+        let p = take_page(&mut q, 10).unwrap();
+        assert_eq!((p.limit, p.offset), (10, 3));
+        assert!(q.is_empty());
     }
 }

@@ -66,6 +66,12 @@ fn router(state: Shared) -> Router {
             "/store/product-categories/{id}",
             get(store::categories::retrieve),
         )
+        .route("/store/regions", get(store::regions::list))
+        .route("/store/regions/{id}", get(store::regions::retrieve))
+        .route("/store/currencies", get(store::currencies::list))
+        .route("/store/currencies/{code}", get(store::currencies::retrieve))
+        .route("/store/collections", get(store::collections::list))
+        .route("/store/collections/{id}", get(store::collections::retrieve))
         .fallback(forward)
         .with_state(state)
 }

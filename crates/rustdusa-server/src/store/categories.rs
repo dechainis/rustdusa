@@ -11,7 +11,7 @@
 //!
 //! Requests are answered here only when every part is understood; anything else is forwarded.
 
-use super::{digits, plain_query, valid_publishable_key};
+use super::{digits, opt_str, opt_ts, plain_query, ts, valid_publishable_key};
 use crate::{Shared, medusa_http};
 use axum::{
     body::Body,
@@ -283,20 +283,6 @@ fn category_full(r: &PgRow, p: &str) -> Value {
     m.insert("updated_at".into(), ts(r, &c("updated_at")));
     m.insert("deleted_at".into(), opt_ts(r, &c("deleted_at")));
     Value::Object(m)
-}
-
-fn opt_str(r: &PgRow, col: &str) -> Value {
-    r.get::<Option<String>, _>(col).into()
-}
-
-fn ts(r: &PgRow, col: &str) -> Value {
-    medusa_http::iso(r.get(col)).into()
-}
-
-fn opt_ts(r: &PgRow, col: &str) -> Value {
-    r.get::<Option<chrono::DateTime<chrono::Utc>>, _>(col)
-        .map(medusa_http::iso)
-        .into()
 }
 
 #[cfg(test)]

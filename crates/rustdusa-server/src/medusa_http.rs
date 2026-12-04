@@ -40,6 +40,14 @@ pub fn json(status: StatusCode, value: &serde_json::Value) -> Response {
     res
 }
 
+/// Medusa's error answer for a missing record: `{"type":"not_found","message":...}` with a 404.
+pub fn not_found(message: String) -> Response {
+    json(
+        StatusCode::NOT_FOUND,
+        &serde_json::json!({ "type": "not_found", "message": message }),
+    )
+}
+
 /// Express's default weak ETag: `W/"<length in hex>-<first 27 chars of base64 sha1>"`.
 pub fn etag(body: &[u8]) -> String {
     let hash = base64::engine::general_purpose::STANDARD.encode(Sha1::digest(body));
