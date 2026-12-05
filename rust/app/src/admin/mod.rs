@@ -19,6 +19,9 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod currencies;
+pub mod layouts;
+pub mod locales;
+pub mod payments;
 pub mod region_writes;
 pub mod regions;
 pub mod sales_channels;
@@ -29,7 +32,9 @@ pub mod stores;
 pub mod tax_regions;
 pub mod tax_writes;
 pub mod taxes;
+pub mod translations;
 pub mod users;
+pub mod workflow_executions;
 pub mod writes;
 
 use crate::{

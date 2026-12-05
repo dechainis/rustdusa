@@ -302,6 +302,39 @@ fn router(state: Shared) -> Router {
             "/admin/shipping-option-types/{id}",
             axum::routing::any(admin::settings_writes::shipping_option_type),
         )
+        .route(
+            "/admin/locales",
+            read(admin::list_route(&admin::locales::LOCALES)),
+        )
+        .route("/admin/locales/{code}", read(admin::locales::retrieve))
+        .route(
+            "/admin/translations",
+            read(admin::list_route(&admin::translations::TRANSLATIONS)),
+        )
+        .route(
+            "/admin/payments",
+            read(admin::payments::list),
+        )
+        .route(
+            "/admin/payments/{id}",
+            read(admin::payments::retrieve),
+        )
+        .route(
+            "/admin/workflows-executions",
+            read(admin::workflow_executions::list),
+        )
+        .route(
+            "/admin/workflows-executions/{id}",
+            read(admin::workflow_executions::by_id),
+        )
+        .route(
+            "/admin/workflows-executions/{workflow_id}/{transaction_id}",
+            read(admin::workflow_executions::by_workflow),
+        )
+        .route(
+            "/admin/layouts/configurations",
+            read(admin::layouts::list),
+        )
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
         .route(
             "/auth/customer/emailpass/reset-password",

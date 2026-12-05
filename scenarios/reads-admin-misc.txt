@@ -1,0 +1,91 @@
+# Admin API reads of locales, translations, payments, workflow executions and layout
+# configurations (rust/app/src/admin/{locales,translations,payments,workflow_executions,layouts}.rs),
+# compared with tools/compare_reads.py --bearer <admin token>. rust/inputs/zz-admin-misc.jsonl
+# records the ones that do not depend on rows other inputs write; the rest were compared on a copy
+# with layout configurations, translations, captures and refunds added (rust/research/admin-misc.md).
+# ${WF_EXEC} is the fixture's complete-cart execution, ${WF_TX} its transaction id, ${PAYMENT} the
+# fixture's payment.
+
+# locales
+/admin/locales
+/admin/locales?limit=3
+/admin/locales?limit=2&offset=50
+/admin/locales?offset=60
+/admin/locales?fields=id,code&limit=2
+/admin/locales?fields=name
+/admin/locales?fields=%2Bcreated_at&limit=2
+/admin/locales?fields=-name&limit=2
+/admin/locales?fields=*&limit=2
+/admin/locales?order=-code&limit=3
+/admin/locales?order=name&limit=3
+/admin/locales?order=created_at&limit=3
+/admin/locales?q=span
+/admin/locales?code=en-US
+/admin/locales?limit=0
+/admin/locales/en-US
+/admin/locales/EN-US
+/admin/locales/zz-ZZ
+/admin/locales/en-US?fields=id,code,created_at
+/admin/locales/en-US?fields=*
+/admin/locales/en-US?x=1
+
+# translations
+/admin/translations
+/admin/translations?fields=*
+/admin/translations?fields=id,translations,translated_field_count,created_at
+/admin/translations?limit=1&offset=1
+/admin/translations?order=-locale_code
+/admin/translations?locale_code=es-ES
+/admin/translations?q=cam
+/admin/translations/settings
+/admin/translations/statistics?locales=es-ES&entity_types=product
+
+# payments
+/admin/payments
+/admin/payments?fields=*
+/admin/payments?fields=id,amount,raw_amount,data,provider_id,created_at
+/admin/payments?fields=%2Bcaptures.created_at
+/admin/payments?fields=*captures,*refunds
+/admin/payments?fields=id,refunds.refund_reason.*
+/admin/payments?fields=id,refunds.note,refunds.refund_reason.*
+/admin/payments?fields=id,refunds.note,refunds.id,refunds.refund_reason.*
+/admin/payments?fields=id,payment_collection.id
+/admin/payments?fields=id,payment_session.id
+/admin/payments?order=-amount
+/admin/payments?limit=1&offset=1
+/admin/payments?id=${PAYMENT}
+/admin/payments/${PAYMENT}
+/admin/payments/${PAYMENT}?fields=id,amount,captures.amount
+/admin/payments/nope
+
+# workflow executions
+/admin/workflows-executions
+/admin/workflows-executions?fields=id
+/admin/workflows-executions?fields=id,run_id
+/admin/workflows-executions?fields=workflow_id,state
+/admin/workflows-executions?fields=id,workflow_id,transaction_id,state,execution,context,retention_time,deleted_at
+/admin/workflows-executions?fields=id,created_at
+/admin/workflows-executions?fields=*
+/admin/workflows-executions?limit=1&offset=1&fields=id
+/admin/workflows-executions?workflow_id=complete-cart&fields=id
+/admin/workflows-executions?q=cart&fields=id
+/admin/workflows-executions?order=-state&fields=id
+/admin/workflows-executions/${WF_EXEC}
+/admin/workflows-executions/${WF_EXEC}?fields=id,state
+/admin/workflows-executions/${WF_EXEC}?fields=state
+/admin/workflows-executions/${WF_EXEC}?fields=id,workflow_id,retention_time,context
+/admin/workflows-executions/wf_exec_nope
+/admin/workflows-executions/wf_exec_nope?fields=id
+/admin/workflows-executions/complete-cart/${WF_TX}?fields=id,state
+/admin/workflows-executions/complete-cart/nope?fields=id,transaction_id
+/admin/workflows-executions/nope/nope?fields=id
+/admin/workflows-executions/complete-cart/${WF_TX}
+
+# layout configurations
+/admin/layouts/configurations
+/admin/layouts/configurations?fields=id,zone
+/admin/layouts/configurations?fields=*
+/admin/layouts/configurations?limit=1&offset=1
+/admin/layouts/configurations?zone=order.list
+/admin/layouts/configurations?order=-zone
+/admin/layouts/product.list/configuration
