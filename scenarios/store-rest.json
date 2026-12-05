@@ -38,8 +38,14 @@
     {
       "name": "client data again: nothing changes",
       "method": "POST",
-      "path": "/store/payment-collections/${collection}/payment-sessions/${session}?fields=id,payment_sessions.data,payment_sessions.metadata",
+      "path": "/store/payment-collections/${collection}/payment-sessions/${session}?fields=id,payment_sessions.data",
       "body": { "client_data": { "b": 2 } }
+    },
+    {
+      "name": "a field the route does not allow: left to Medusa",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions/${session}?fields=id,payment_sessions.data,payment_sessions.metadata",
+      "body": { "client_data": { "b": 3 } }
     },
     {
       "name": "client data for a session of another collection",

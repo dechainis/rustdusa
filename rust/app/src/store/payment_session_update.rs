@@ -19,8 +19,8 @@
 //! Answered here: both refusals, and the update of a system provider session whose `metadata`
 //! is `{}` or `NULL`, whose currency is lower case and whose amount a JavaScript number holds
 //! (so the amount and currency the update writes back are the same), for an anonymous request
-//! (no `Authorization`, no cookie) with a body of exactly `{ client_data: <object> }` and a query
-//! of only `fields`. Other providers (their sessions live outside Postgres), other metadata,
+//! (no `Authorization`, no cookie) with a body of exactly `{ client_data: <object> }` and no query
+//! string (see [`fields_allowed`]). Other providers (their sessions live outside Postgres), other metadata,
 //! every body error and the rest go to Medusa.
 
 use super::payment_collections::{
@@ -65,6 +65,15 @@ pub async fn update(
     or_forward(&state, req, "update payment session", answer).await
 }
 
+/// Only the route's default fields are answered here. With `fields=id,payment_sessions.data`
+/// Medusa writes each session's `id` after its `data` (the ORM always loads the key) where the
+/// generic reader writes only `data` (`scenarios/store-rest.json`), and with a field the route
+/// does not allow its answer differs again: requests with `fields` go to Medusa (before any
+/// write).
+fn fields_allowed(query: Option<&str>) -> bool {
+    super::plain_query(query).is_some_and(|q| !q.contains_key("fields"))
+}
+
 /// `StoreUpdatePaymentSession`: `{ client_data: record }`, strict.
 fn valid_body(body: &[u8]) -> bool {
     let Ok(Value::Object(m)) = serde_json::from_slice::<Value>(body) else {
@@ -87,6 +96,9 @@ async fn update_session(
     let Some(node) = plain_request(state, headers, query) else {
         return Ok(None);
     };
+    if !fields_allowed(query) {
+        return Ok(None);
+    }
     if !valid_body(body)
         || !is_id(collection_id)
         || !is_id(session_id)

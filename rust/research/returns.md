@@ -164,4 +164,9 @@ becomes `{ ...old, ...{} }`, the old value (the client data is dropped), and `me
 updates in a row, one event). The answer is `refetchPaymentCollection` with the fields.
 
 Ported: both refusals, and the update of a system provider session with `metadata` `{}` or
-`NULL`, a lower-case currency and an amount a JavaScript number holds, for an anonymous request.
+`NULL`, a lower-case currency and an amount a JavaScript number holds, for an anonymous request
+without `fields`. With `fields=id,payment_sessions.data` Medusa writes each session as
+`{"data":...,"id":...}` (the ORM loads the key and serializes it after the asked fields) while
+the generic reader writes only `{"data":...}`: found by `scenarios/store-rest.json`, so requests
+with `fields` go to Medusa. The same reader serves `POST .../payment-sessions` (create) with
+`fields`; that route may have the same gap (not checked here).
