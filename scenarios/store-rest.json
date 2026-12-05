@@ -1,0 +1,149 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 4,
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password",
+    "provider_identity.provider_metadata.password_updated_at",
+    "auth_password_reset_token.token_hash"
+  ],
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" },
+      "capture": { "collection": "payment_collection.id" }
+    },
+    {
+      "name": "payment session with data",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default", "data": { "keep": "me" } },
+      "capture": { "session": "payment_collection.payment_sessions.0.id" }
+    },
+    {
+      "name": "client data: the session's metadata goes, its data stays",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions/${session}",
+      "body": { "client_data": { "card": "x", "n": 1 } }
+    },
+    {
+      "name": "client data again: nothing changes",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions/${session}?fields=id,payment_sessions.data",
+      "body": { "client_data": { "b": 2 } }
+    },
+    {
+      "name": "a field the route does not allow: left to Medusa",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions/${session}?fields=id,payment_sessions.data,payment_sessions.metadata",
+      "body": { "client_data": { "b": 3 } }
+    },
+    {
+      "name": "client data for a session of another collection",
+      "method": "POST",
+      "path": "/store/payment-collections/pay_col_nope/payment-sessions/${session}",
+      "body": { "client_data": {} }
+    },
+    {
+      "name": "client data for an unknown session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions/payses_nope",
+      "body": { "client_data": {} }
+    },
+    {
+      "name": "search with no index exposed",
+      "method": "POST",
+      "path": "/store/search",
+      "body": { "queries": [{ "entity": "product", "filters": { "q": "shorts" } }] }
+    },
+    {
+      "name": "admin user registers",
+      "method": "POST",
+      "path": "/auth/user/emailpass/register",
+      "body": { "email": "lia@example.com", "password": "seven tall pines" },
+      "capture": { "registration": "token" }
+    },
+    {
+      "name": "refresh the actorless token: left to Medusa",
+      "method": "POST",
+      "path": "/auth/token/refresh",
+      "headers": { "authorization": "Bearer ${registration}" }
+    },
+    {
+      "name": "reset the user's password",
+      "method": "POST",
+      "path": "/auth/user/emailpass/reset-password",
+      "body": { "identifier": "lia@example.com", "metadata": { "from": "admin" } },
+      "capture_event": { "reset": "auth.password_reset:data.token" }
+    },
+    {
+      "name": "the reset token on the customer route",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": { "authorization": "Bearer ${reset}" },
+      "body": { "password": "eight tall pines" }
+    },
+    {
+      "name": "update the user's password",
+      "method": "POST",
+      "path": "/auth/user/emailpass/update",
+      "headers": { "authorization": "Bearer ${reset}" },
+      "body": { "password": "eight tall pines" }
+    },
+    {
+      "name": "the token is spent",
+      "method": "POST",
+      "path": "/auth/user/emailpass/update",
+      "headers": { "authorization": "Bearer ${reset}" },
+      "body": { "password": "nine tall pines" }
+    },
+    {
+      "name": "Medusa logs the user in with the new password",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "direct": true,
+      "body": { "email": "lia@example.com", "password": "eight tall pines" }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "a shipping option",
+      "path": "/admin/shipping-options?fields=id&order=name",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "option": "shipping_options.0.id" }
+    },
+    {
+      "name": "the manual provider cannot calculate",
+      "method": "POST",
+      "path": "/store/shipping-options/${option}/calculate",
+      "body": { "cart_id": "${cart}", "data": { "zone": "a" } }
+    },
+    {
+      "name": "refresh the admin's token",
+      "method": "POST",
+      "path": "/auth/token/refresh",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "refreshed": "token" }
+    },
+    {
+      "name": "Medusa takes the refreshed token",
+      "path": "/admin/users/me?fields=id,email",
+      "direct": true,
+      "headers": { "authorization": "Bearer ${refreshed}" }
+    }
+  ]
+}

@@ -1,4 +1,6 @@
-//! Customer password reset, as Medusa 2.23 answers it (`@medusajs/medusa/dist/api/auth`,
+//! Customer and admin user password reset (the same routes under `/auth/customer/emailpass` and
+//! `/auth/user/emailpass`; the actor only goes into the token and the event), as Medusa 2.23
+//! answers it (`@medusajs/medusa/dist/api/auth`,
 //! `generateResetPasswordTokenWorkflow` of `@medusajs/core-flows`, the auth module's password reset
 //! tokens and the `emailpass` provider's `update`):
 //!
@@ -40,21 +42,43 @@ use sha2::{Digest, Sha256};
 const RESET_TTL: i64 = 15 * 60;
 
 pub async fn reset_password(State(state): State<Shared>, req: Request<Body>) -> Response {
+    reset_as(state, req, ACTOR).await
+}
+
+/// `POST /auth/user/emailpass/reset-password`: the admin user's, the same flow with
+/// `actor_type: "user"` in the token and the event.
+pub async fn reset_password_user(State(state): State<Shared>, req: Request<Body>) -> Response {
+    reset_as(state, req, "user").await
+}
+
+pub async fn update(State(state): State<Shared>, req: Request<Body>) -> Response {
+    update_as(state, req, ACTOR).await
+}
+
+/// `POST /auth/user/emailpass/update`: the admin user's, with a reset token of `actor_type`
+/// `"user"`.
+pub async fn update_user(State(state): State<Shared>, req: Request<Body>) -> Response {
+    update_as(state, req, "user").await
+}
+
+async fn reset_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
     with_body(
         state,
         req,
         "reset password",
-        |state, parts, body| async move { reset(&state, &parts, &body).await },
+        move |state, parts, body| async move { reset(&state, &parts, &body, actor).await },
     )
     .await
 }
 
-pub async fn update(State(state): State<Shared>, req: Request<Body>) -> Response {
+async fn update_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
     with_body(
         state,
         req,
         "update password",
-        |state, parts, body| async move { update_password(&state, &parts, &body).await },
+        move |state, parts, body| async move {
+            update_password(&state, &parts, &body, actor).await
+        },
     )
     .await
 }
@@ -86,6 +110,7 @@ async fn reset(
     state: &Shared,
     parts: &Parts,
     body: &[u8],
+    actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
     if !servable(state, parts)
         || parts.headers.contains_key(header::AUTHORIZATION)
@@ -152,7 +177,7 @@ async fn reset(
     let mut claims = Map::new();
     claims.insert("entity_id".into(), identifier.clone().into());
     claims.insert("provider".into(), PROVIDER.into());
-    claims.insert("actor_type".into(), ACTOR.into());
+    claims.insert("actor_type".into(), actor.into());
     claims.insert("purpose".into(), "reset".into());
     claims.insert("iat".into(), iat.into());
     claims.insert("exp".into(), (iat + RESET_TTL).into());
@@ -164,7 +189,7 @@ async fn reset(
         name: "auth.password_reset",
         data: json!({
             "entity_id": identifier,
-            "actor_type": ACTOR,
+            "actor_type": actor,
             "token": token,
             "metadata": metadata,
         }),
@@ -216,6 +241,7 @@ async fn update_password(
     state: &Shared,
     parts: &Parts,
     body: &[u8],
+    actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
     if !servable(state, parts) || !is_json(&parts.headers) {
         return Ok(None);
@@ -234,7 +260,7 @@ async fn update_password(
         return Ok(None);
     };
     // `getAuthContextFromJwtToken` with the route's actor type, then the purpose and the jti.
-    let actor_ok = claims.get("actor_type").and_then(Value::as_str) == Some(ACTOR);
+    let actor_ok = claims.get("actor_type").and_then(Value::as_str) == Some(actor);
     let purpose_ok = claims.get("purpose").and_then(Value::as_str) == Some("reset");
     let (Some(entity_id), Some(jti), true, true) = (entity_id, jti, actor_ok, purpose_ok) else {
         return Ok(invalid_token());

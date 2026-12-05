@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/auth/user/emailpass/update"
+body = '{"password": "eleven blue owls"}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbnRpdHlfaWQiOiJ6enp6enotdXNlci0xQGV4YW1wbGUuY29tIiwicHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJhY3Rvcl90eXBlIjoiY3VzdG9tZXIiLCJwdXJwb3NlIjoicmVzZXQiLCJpYXQiOjE3OTY0MDAwMDAsImV4cCI6NDEwMjQ0NDgwMCwianRpIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIn0.zLy0DP9PNKBX9xAS79B1nfAx353L1765ZNpwmkHkY_w"
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
