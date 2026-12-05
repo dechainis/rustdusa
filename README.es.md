@@ -12,13 +12,15 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: Rust responde 41 de los 497 endpoints de Medusa (el catálogo de solo lectura, las
-> cuentas de cliente: login, registro, perfil y direcciones; y el checkout de un carrito simple:
-> ítems, email y direcciones, opciones y métodos de envío, el cobro y la sesión de pago); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
+> **Estado: Rust responde 104 de los 497 endpoints de Medusa, cada uno en los casos que entiende
+> entero (lo demás se reenvía): el catálogo de solo lectura; las cuentas de cliente, el reseteo de
+> contraseña y las sesiones; el checkout de un carrito simple, impuestos, promociones y la orden
+> que completa; y las primeras lecturas de la Admin API. Un worker puede consumir el bus de
+> eventos de Medusa (apagado por defecto); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
 > regiones, monedas, `/store/customers/me` y `/store/carts/:id` se sirven desde Rust y coinciden
-> con Medusa: 447/447
+> con Medusa: 895/895
 > casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
-> 101/101 lecturas con `fields` arbitrarios, diez escenarios de escritura, y en una tienda real
+> 101/101 lecturas con `fields` arbitrarios, dieciséis escenarios de escritura, y en una tienda real
 > 67/67 casos grabados y 814 pedidos más.
 > Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.

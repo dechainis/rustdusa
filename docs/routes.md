@@ -474,6 +474,178 @@ metadata on updates, no-op updates (`customer.updated` is published even then), 
 Checked by 23 recorded cases (`zzz-customer-writes`; creating a customer needs a token made during
 the run, so it is covered by the scenario) and `scenarios/customer-writes.json`.
 
+## Cart tax lines with rates
+
+Code: [`taxes.rs`](../rust/app/src/taxes.rs), used by `POST /store/carts/:id`,
+`POST /store/carts/:id/taxes` and `POST /store/carts/:id/shipping-methods`
+([research](../rust/research/taxes.md)).
+
+Ports `getTaxLines` of the tax module with the system provider: the live tax regions of the
+address's country (no province) and of its province (lower case), none without the country region;
+each item's candidates (defaults, and rates with a rule on its product or product type; shipping
+option for a method), scored as `prioritizeRates`; the best, plus the parent region's best when it
+is combinable in a province region. One line per rate (`provider_id` `system`, the rate's name, code
+and rate). The taxes route and a forced refresh replace the cart's lines (new rows; other live lines
+of live items and methods soft-deleted; a replaced method's lines stay live, a Medusa quirk kept); a
+new shipping method gets its lines inserted. The cart module's `*-tax-line.created|deleted` events
+are published. A tax-line level asked with `*` next to a total shows each line's `total`,
+`subtotal` and raw twins.
+
+**Sent to Medusa:** another tax provider, two candidates tied for the best score (Postgres order
+decides), soft-deleted rules, non-ASCII codes, gift card items, payment collections, locales, and
+carts without a country on the taxes route.
+
+The fixture's rates are in Italy (`reference/src/scripts/seed-taxes.ts`): a default 22, a rule for
+Clothing at 10, and a combinable province (`it-mi`) at 2.5. Checked by 13 recorded cases
+(`zzzz-store-taxes-rates`) and `scenarios/cart-taxes.json`.
+
+## Payment collection refresh
+
+Code: [`store/payment_refresh.rs`](../rust/app/src/store/payment_refresh.rs)
+([research](../rust/research/payment-refresh.md)). `refreshPaymentCollectionForCartWorkflow`.
+
+The line item routes (add, update, delete), `POST /store/carts/:id` and
+`POST /store/carts/:id/shipping-methods` no longer decline a cart only because it has a payment
+collection. In the route's transaction, after its writes, the cart's total is compared with the
+collection's `raw_amount`. When it changed, the collection's session (at most one,
+`pp_system_default`, deletable, no payment) is hard-deleted and the collection's
+`amount`/`raw_amount`/`updated_at` updated, with `payment.payment-session.deleted` and
+`payment.payment-collection.updated` in the route's event group. When it is the same, nothing is
+written.
+
+**Sent to Medusa:** several sessions, other providers, collections not `not_paid`, several links, a
+currency change, totals with tax lines, adjustments or credit lines, amounts a JavaScript number
+does not hold exactly. Checked by 10 recorded cases (`zzzz-payment-refresh`) and
+`scenarios/cart-payment-refresh.json` (33 steps, all in Rust).
+
+## `POST /store/carts/:id/complete`, `GET /store/orders/:id`
+
+Code: [`store/cart_complete.rs`](../rust/app/src/store/cart_complete.rs),
+[`store/orders.rs`](../rust/app/src/store/orders.rs) ([research](../rust/research/complete-cart.md)).
+Medusa's `completeCartWorkflow` with the system provider, and `getOrderDetailWorkflow`.
+
+**Answered in Rust when** the request is anonymous, has no body and only `fields`. The cart is
+open, with items and shipping methods without tax lines or adjustments, plain prices and whole
+quantities, shipping profiles covered, no credit line or promotion, and a total above zero. It has
+one `not_paid` collection with one `pending` `pp_system_default` session for its whole amount,
+enabled in the region. Each managed variant has one inventory item with stock at the sales
+channel's one location.
+
+**What it does, as Medusa does:** in one transaction, the order's addresses (copied with the cart
+address's dates), order, summary, shipping methods and `order_shipping`, line items and
+`order_item`, the `order_cart` and `order_payment_collection` links, the cart's `completed_at`,
+reservations and the levels' `reserved_quantity`, the session `authorized`, the `payment`, and the
+collection `authorized`. Events: `order.placed` at priority 10, `reservation-item.created`, and every
+module event. The order is answered in Rust when the fields are its own columns, `summary` or the
+statuses; otherwise the request is forwarded after the write, and Medusa, finding the order linked
+to the cart, only reads it. A cart that already has its order is validated again and its order
+answered. `GET /store/orders/:id` is answered for the same fields, adding `id`, `status`,
+`version`, `payment_collections`, `fulfillments: []` and the two statuses, when the order has no
+fulfillment and at most one collection with nothing captured.
+
+**Sent to Medusa:** every error, a logged-in customer, taxes, adjustments, promotions, credit
+lines, a total of zero or less, other providers or several sessions, several stock locations,
+backorders, and answers with totals, items, addresses or shipping methods. **Quirks kept:** the
+system provider overwrites the session's `data` with `{}`; `version` and `metadata` are not allowed
+fields and are dropped; the order address keeps the cart address's `created_at`. Checked by 21
+recorded cases (`zzzzz-complete`; none completes a cart, since a session's id is born during the
+recording) and `scenarios/checkout.json` (33 steps end to end; both orders written by rustdusa).
+
+## `POST` / `DELETE /store/carts/:id/promotions`
+
+Code: [`store/cart_promotions.rs`](../rust/app/src/store/cart_promotions.rs)
+([research](../rust/research/promotions.md)). `updateCartPromotionsWorkflow`.
+
+Answered for an anonymous JSON body of exactly `{ promo_codes }` on an open cart without shipping
+methods, payment collection or item tax lines, whose adjustments all have a code, in a store
+without automatic promotions, when the codes to apply end up none, or one standard active
+promotion without campaign, rules, limit or tax-inclusive flag, targeting items or the order,
+percentage or fixed, `across` or `each`, in the cart's currency or none. Every coded adjustment is
+soft-deleted and the promotion computed alone (`calculateAdjustmentAmountFromPromotion`, exact
+`MathBN`); the amount is stored as the JavaScript number it becomes between workflow steps. Every
+live `cart_promotion` link is soft-deleted, then one is upserted (a dismissed link is revived with a
+new id and its old dates). Module events: `cart.line-item-adjustment.created/deleted`,
+`LinkCartPromotion.detached/attached`; no `cart.updated`. Several promotions at once, campaigns,
+rules, buy-get, shipping promotions, carts with methods, collections or taxes, and errors go to
+Medusa. The fixture's promotions: `reference/src/scripts/seed-promotions.ts` (codes only, none
+automatic). Checked by 27 recorded cases (`zzzz-store-promotions`) and
+`scenarios/cart-promotions.json`.
+
+## `POST /store/carts/:id/customer`, and a customer's token on the cart routes
+
+Code: [`store/cart_actor.rs`](../rust/app/src/store/cart_actor.rs)
+([research](../rust/research/customer-carts.md)). `transferCartCustomerWorkflow` and the `/store`
+auth middleware.
+
+Only `POST /store/carts` and `POST /store/carts/:id/customer` read the actor: the other cart routes
+answer a valid customer bearer token as they answer no token; a cookie or a token this port cannot
+verify goes to Medusa. `POST /store/carts` with a token creates the cart with the customer's
+`customer_id` and `email`. The transfer is answered when the cart already belongs to that customer
+(Medusa writes nothing, even on a completed cart), or when the forced refresh would write nothing
+more: then one UPDATE of the cart and `cart.cart.updated` and `cart.customer_transferred` with
+`{ "id" }` only (Medusa sends an undefined `customer_id`: quirk kept). Medusa does not check whose
+cart it is (quirk kept). Checked by 17 recorded cases (`zz-customer-carts`) and
+`scenarios/customer-cart.json`.
+
+## `POST /auth/customer/emailpass/reset-password`, `/update`, `POST/DELETE /auth/session`
+
+Code: [`auth_reset.rs`](../rust/app/src/auth_reset.rs), [`auth_session.rs`](../rust/app/src/auth_session.rs)
+([research](../rust/research/auth.md)).
+
+Reset always answers `201 Created` (text), whether the email exists or not; for a known one it
+deletes the identity's earlier reset tokens, stores the new one (`sha256` of a random v4 UUID, 15
+minutes) and publishes `auth.password_reset` with the HS256 reset token. Update consumes that token
+(single use) and writes the new scrypt hash with `password_updated_at`, answering
+`{ success: true }`, or `401 Invalid token`. Sessions are express-session's in Medusa's Redis:
+`POST` stores the bearer token's claims under `sess:<id>` and sets the signed `connect.sid` cookie
+(`Secure; SameSite=Lax` and only over HTTPS in production, as `medusa start` runs), `DELETE` destroys
+it; Medusa accepts sessions rustdusa makes and the reverse. Every other ported route forwards a
+request carrying `connect.sid`: Medusa moves the session's expiry and stores it again on every
+request. `RUSTDUSA_AUTH=off` forwards every `/auth` route ([ADR-016](../rust/DECISIONS.md)).
+Checked by 28 recorded cases (`zz-auth2`) and `scenarios/auth-sessions.json`.
+
+## Admin API: login and reads
+
+Code: [`admin/`](../rust/app/src/admin/), [`admin_catalog/`](../rust/app/src/admin_catalog/),
+[`admin_customers/`](../rust/app/src/admin_customers/) ([research](../rust/research/admin.md),
+[catalog](../rust/research/admin-catalog.md), [customers](../rust/research/admin-customers.md)).
+
+`POST /auth/user/emailpass` is the customer's login with the `user` actor. The reads answer a plain
+valid bearer token of a `user` (Medusa does not look the user up on reads), when the RBAC module is
+not installed, with `limit`, `offset`, any `fields` and, where noted, `order` on one stored column:
+
+- `GET /admin/users/me`, `/admin/users`, `/admin/stores`, `/admin/regions`, `/admin/currencies`,
+  `/admin/sales-channels`, `/admin/stock-locations`, `/admin/api-keys`, `/admin/tax-regions`,
+  `/admin/shipping-profiles` (each with `/:id`);
+- `GET /admin/products` (+ variants), `/admin/product-variants`, `/admin/product-categories`,
+  `/admin/collections`, `/admin/product-tags`, `/admin/product-types`, `/admin/inventory-items`,
+  `/admin/price-lists` (each with `/:id`);
+- `GET /admin/customers` (+ addresses), `/admin/customer-groups`, `/admin/promotions`,
+  `/admin/campaigns`, `/admin/return-reasons`, `/admin/refund-reasons`, `/admin/notifications`,
+  `/admin/fulfillment-providers`, `/admin/payments/payment-providers`, `/admin/shipping-options`.
+
+**Medusa behavior kept on purpose:** `GET /admin/api-keys?fields=id,token` answers a secret key's
+stored hash (`omitToken` blanks it only when `type` was read); several retrieves answer `200 {}`
+for an unknown id (stores, tax regions, shipping profiles, tags, types, collections, refund reasons,
+a customer's address); `/admin/promotions/:id` matches the id or the code; refund reasons default to
+a limit of 15. **Sent to Medusa:** secret API keys, sessions, filters, `q`, `with_deleted`,
+`fields=*` at the root, other `order`s, every write, and tax regions while a province region exists
+(the parent's tax rates, written through the ORM's identity map, are not reproduced yet). Checked
+by 332 recorded cases (`zz-admin-basics`, `zz-admin-catalog`, `zz-admin-customers`) and
+`tools/compare_reads.py` on `scenarios/reads-admin*.txt` with `--bearer`.
+
+## Workers (event bus)
+
+Code: [`worker/`](../rust/app/src/worker/) ([research](../rust/research/workers.md)). No HTTP
+routes. With `RUSTDUSA_WORKER=on` (off by default) rustdusa consumes Medusa's `events-queue` in
+place of the BullMQ worker of a Medusa in `shared`/`worker` mode; run Medusa with
+`MEDUSA_WORKER_MODE=server`. It runs BullMQ 6.7.6's own scripts with Medusa's defaults (concurrency
+1, 30 s locks renewed every 15 s, stalled check every 30 s). Events no plain-Medusa subscriber
+listens to are completed; `order.created` and `payment.webhook_received` are failed with a reason,
+kept for a Medusa worker to retry. The workflow engine's queues and scheduled jobs stay in Medusa
+([ADR-017 to ADR-019](../rust/DECISIONS.md)). Checked by `tools/worker-check.sh`: per scenario, same
+answers, rows and event log as Medusa's worker, every job completed exactly once.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

@@ -15,4 +15,5 @@ pub const REGIONS: Resource = Resource {
     lower_case_key: false,
     orderable: true,
     finish: None,
+    declines_when: None,
 };

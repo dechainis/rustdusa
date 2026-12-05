@@ -111,6 +111,9 @@ pub struct Resource {
     /// What the entity's module does to each root row after reading it (`omitToken` of the API
     /// key module).
     pub finish: Option<fn(&mut Map<String, Value>)>,
+    /// A query that, when it returns true, sends the route to Medusa: data this port does not
+    /// write the same way yet.
+    pub declines_when: Option<&'static str>,
 }
 
 /// A list route on `resource`: `GET /admin/<resource>`.
@@ -230,6 +233,11 @@ async fn read_rows(
     ids: &[String],
     node: &Node,
 ) -> Result<Option<Vec<Value>>, sqlx::Error> {
+    if let Some(sql) = resource.declines_when
+        && sqlx::query_scalar::<_, bool>(sql).fetch_one(db).await?
+    {
+        return Ok(None);
+    }
     let Some(mut rows) = Graph::new(db, resource.module)
         .fetch(resource.entity, ids, node)
         .await?

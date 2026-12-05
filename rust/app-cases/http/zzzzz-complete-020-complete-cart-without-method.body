@@ -1,1 +1,1 @@
-{"type":"invalid_data","message":"Payment collection has not been initiated for cart"}
+{"type":"invalid_data","message":"Payment sessions are required to complete cart"}

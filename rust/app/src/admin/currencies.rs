@@ -16,4 +16,5 @@ pub const CURRENCIES: Resource = Resource {
     lower_case_key: true,
     orderable: true,
     finish: None,
+    declines_when: None,
 };

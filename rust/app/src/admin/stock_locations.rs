@@ -15,4 +15,5 @@ pub const STOCK_LOCATIONS: Resource = Resource {
     lower_case_key: false,
     orderable: false,
     finish: None,
+    declines_when: None,
 };

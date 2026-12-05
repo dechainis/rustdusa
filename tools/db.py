@@ -11,6 +11,9 @@ what a recorded case stores next to each answer: a build that answers the same b
 rows, or publishes other events, fails the replay.
 """
 import os
+import base64
+import json
+import re
 import subprocess
 import sys
 import time
@@ -81,8 +84,26 @@ def dump(db):
     for line in sorted(before - after):
         print("- " + line)
     if os.path.exists(EVENTS):
-        for line in sorted(open(EVENTS).read().splitlines()):
+        for line in sorted(stable_jwts(l) for l in open(EVENTS).read().splitlines()):
             print("event " + line)
+
+
+JWT = re.compile(r'"(eyJ[A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+"')
+
+
+def stable_jwts(line):
+    """A token in an event (a password reset's) carries a random `jti` and the time: it is written
+    as its other claims, so cases compare what the token says and sort the same every run. The
+    scenarios keep the whole token (they log in with it)."""
+    def claims(m):
+        payload = m.group(2) + "=" * (-len(m.group(2)) % 4)
+        try:
+            data = json.loads(base64.urlsafe_b64decode(payload))
+        except ValueError:
+            return m.group(0)
+        kept = {k: v for k, v in sorted(data.items()) if k not in ("jti", "iat", "exp")}
+        return json.dumps("<jwt " + json.dumps(kept, separators=(",", ":")) + ">")
+    return JWT.sub(claims, line)
 
 
 if __name__ == "__main__":

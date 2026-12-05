@@ -22,6 +22,7 @@ pub const USERS: Resource = Resource {
     lower_case_key: false,
     orderable: true,
     finish: None,
+    declines_when: None,
 };
 
 pub async fn me(State(state): State<Shared>, req: Request<Body>) -> Response {

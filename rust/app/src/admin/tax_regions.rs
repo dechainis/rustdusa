@@ -16,4 +16,9 @@ pub const TAX_REGIONS: Resource = Resource {
     lower_case_key: false,
     orderable: false,
     finish: None,
+    // A province region's `parent` is written with the parent's own `tax_rates` when the parent
+    // was loaded at the root (the ORM's identity map); the generic reader writes it without.
+    declines_when: Some(
+        "select exists(select 1 from tax_region where parent_id is not null and deleted_at is null)",
+    ),
 };

@@ -5,20 +5,20 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints answered by rustdusa: 41 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-  `map.py` now counts `read_write(...)` routes and `any(...)` routes with a `// ported:` comment;
-  before, three ported endpoints were missing from the count.
-- Recorded cases: 447, replay 447/447 against the front door, fallback rate 33.1% (148/447)
-  ([app-cases/replay-report.md](app-cases/replay-report.md)). The rate rises with each batch:
-  most new cases are requests rustdusa must leave to Medusa. Each case's events now include their
-  metadata (`source`, `object`, `action`, grouped or not); dates are normalized
-  ([ADR-015](DECISIONS.md)).
-- Ten scenarios (`tools/check.sh`), all with the same answers, rows and events (event metadata
-  included): `auth`, `cart-address`, `cart-basic`, `cart-items`, `cart-merge`, `cart-payment`,
-  `cart-shipping`, `cart-update`, `customer-account`, `customer-writes`.
+- Endpoints with a route in rustdusa: 104 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+  Each answers the cases it fully understands and forwards the rest.
+- Recorded cases: 895, replay 895/895 against the front door, fallback rate 34.2% (306/895).
+  Event lines in the cases write a JWT as its claims without `jti`, `iat` and `exp`
+  (`tools/db.py`), so a password reset's random token no longer reorders them.
+- Sixteen scenarios (`tools/check.sh`), all with the same answers, rows and events, including
+  `checkout.json` end to end (cart, items, email, address, shipping, payment, completion, order),
+  `cart-taxes`, `cart-promotions`, `auth-sessions`, `customer-cart`, `cart-payment-refresh`.
+- The worker (`RUSTDUSA_WORKER=on`, off by default) is checked by `tools/worker-check.sh`.
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
-- Two batches of five units on 2026-12-04, each in its own worktree (`RUSTDUSA_SLOT`), merged and
-  re-recorded together.
+- The fixture now has an admin user, tax rates in Italy and five promotion codes; rows were
+  appended, no earlier id changed.
+- Three batches on 2026-12-04/05 (5, 5 and 10 units), each in worktrees with `RUSTDUSA_SLOT` and a
+  shared limit on heavy steps, merged and re-recorded together.
 
 ## Recording order (read before adding inputs)
 
@@ -33,16 +33,14 @@ is not stable between runs, so cases on those carts leave the item list out.
 
 ## Next unit
 
-`store/carts` is partial (8 of 12). Next, in this order:
-
-1. Tax rates in the fixture (open question 7 in [MAP.md](MAP.md)), then tax lines for items and
-   shipping methods with rates; one tax module port shared by `cart_update.rs`, `cart_taxes.rs`
-   and `cart_shipping.rs` (today `cart_shipping.rs` has its own minimal copy).
-2. The payment collection refresh, so the cart routes stop declining a cart with a collection.
-3. `POST /store/carts/:id/complete` with the system provider (authorize, the order module) and
-   `GET /store/orders/:id`.
-4. Promotions (`POST/DELETE /store/carts/:id/promotions`) and the promotion module.
-5. The lock shared with Medusa, sessions (`/auth/session`), and the auth switch (question 6).
+1. The order's own reads with totals (`decorateOrderTotals`, items formatted) so `GET
+   /store/orders/:id` and the completion answer stop forwarding their default fields.
+2. Admin writes, starting with products and inventory; admin orders (needs 1).
+3. The generic reader: a parent loaded at the root written with its loaded collections (the ORM's
+   identity map), then tax regions with provinces stop forwarding.
+4. Several promotions at once, campaigns and rules; gift cards and credit lines.
+5. The lock shared with Medusa (its locking module) for every cart write.
+6. Workers: the two plain subscribers, then the workflow engine (ADR-019).
 
 ## In progress or broken
 

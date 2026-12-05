@@ -15,4 +15,5 @@ pub const SHIPPING_PROFILES: Resource = Resource {
     lower_case_key: false,
     orderable: true,
     finish: None,
+    declines_when: None,
 };

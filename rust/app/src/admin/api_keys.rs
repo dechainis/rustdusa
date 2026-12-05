@@ -22,6 +22,7 @@ pub const API_KEYS: Resource = Resource {
     lower_case_key: false,
     orderable: true,
     finish: Some(omit_token),
+    declines_when: None,
 };
 
 /// `omitToken`, on a row as the answer writes it: what the request read is what it holds.

@@ -135,3 +135,43 @@ of the database dump. That reads are exact to the byte, dates included, stays ch
 `tools/compare_reads.py`; the dates a write sets, by the scenarios (`tools/check.sh`), which
 blank only dates written during the run.
 Consequences: A recorded case alone does not prove a date's format; the other two checks do.
+
+## ADR-016: An auth switch, and sessions shared with Medusa
+Status: accepted (2026-12-05)
+Context: The auth routes assume Medusa's default settings (`jwtOptions`, `hashConfig`,
+`authMethodsPerActor`, `sessionOptions`, `cookieOptions`, `redisPrefix`, no RBAC or audit module),
+which rustdusa cannot read. Sessions live in express-session's Redis store, shared by both servers.
+Decision: `RUSTDUSA_AUTH=off` forwards every `/auth` route rustdusa ports; without it nothing
+changes. rustdusa writes and deletes sessions in Medusa's own format (`sess:<id>`, `connect.sid`
+signed with `COOKIE_SECRET`, express-session's cookie options for the `NODE_ENV` Medusa runs with,
+an unset one counting as production as with `medusa start`). Every other route forwards a request
+with `connect.sid`, since Medusa resaves the session on each request.
+Consequences: A store with non-default auth settings switches auth off and keeps the rest ported.
+Session interop is checked by `scenarios/auth-sessions.json`.
+
+## ADR-017: The event bus is consumed with BullMQ's own scripts
+Status: accepted (2026-12-05)
+Context: Consuming Medusa's `events-queue` means speaking BullMQ's protocol (locks, stalled jobs,
+priorities, completion) exactly.
+Decision: rustdusa runs the Lua scripts dumped from the BullMQ version Medusa uses
+(`reference/src/scripts/dump-bullmq-worker.js` → `rust/app/bullmq/`) instead of reimplementing the
+queue. A BullMQ upgrade means dumping them again.
+Consequences: The worker is as correct as BullMQ's scripts; `tools/worker-check.sh` compares it with
+Medusa's worker scenario by scenario.
+
+## ADR-018: The Rust worker is the queue's only consumer
+Status: accepted (2026-12-05)
+Context: BullMQ cannot hand a job to another worker: a Rust worker beside a Medusa worker would take
+jobs from each other.
+Decision: `RUSTDUSA_WORKER=on` is used only with Medusa in `MEDUSA_WORKER_MODE=server`. An event
+whose subscriber is not ported is failed with a reason, never completed silently; a Medusa worker
+can retry it.
+Consequences: Turning the worker on is a deployment decision taken with Medusa's worker mode.
+
+## ADR-019: The workflow engine and scheduled jobs come later
+Status: accepted (2026-12-05)
+Context: A plain Medusa has no scheduled jobs and three subscribers, none triggered by the system
+payment provider; the workflow engine's own queues serve workflows with asynchronous steps.
+Decision: Port them when rustdusa runs workflows with asynchronous steps. Until then, switching Node
+off needs a store that does not use them, or a Medusa kept in `worker` mode.
+Consequences: [research/workers.md](research/workers.md) lists what is left.

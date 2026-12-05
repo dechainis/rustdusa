@@ -14,4 +14,5 @@ pub const SALES_CHANNELS: Resource = Resource {
     lower_case_key: false,
     orderable: true,
     finish: None,
+    declines_when: None,
 };

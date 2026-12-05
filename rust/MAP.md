@@ -51,16 +51,16 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-41 of 497 endpoints answered by rustdusa (8.2%).
+104 of 497 endpoints answered by rustdusa (20.9%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | partial | 8/12 | session 2026-12-04 | done on a plain cart: read, create (empty or with items), update (email, metadata, addresses), add/merge/change/remove line items, shipping methods, taxes without a rate. Next: tax rates (needs them in the fixture), promotions, complete |
+| `store/carts` | done | 12/12 | session 2026-12-05 | every route answered for its plain case (taxes with rates, promotions of one code, completion with the system provider); the rest forwarded. Next: several promotions, gift cards and credit lines, other payment providers |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 7/8 |  |  |
 | `store/locales` | open | 0/1 |  |  |
-| `store/orders` | partial | 1/6 |  |  |
+| `store/orders` | partial | 2/6 |  |  |
 | `store/payment-collections` | partial | 2/3 |  |  |
 | `store/payment-providers` | done | 1/1 |  |  |
 | `store/product-categories` | done | 2/2 |  |  |
@@ -74,66 +74,66 @@ Foundations first, then by what a storefront uses, then the admin:
 | `store/returns` | open | 0/1 |  |  |
 | `store/search` | open | 0/1 |  |  |
 | `store/shipping-options` | partial | 1/2 |  |  |
-| `auth` | partial | 1/20 |  |  |
+| `auth` | partial | 3/20 |  |  |
 | `hooks` | open | 0/1 |  |  |
 | `cloud` | open | 0/2 |  |  |
 | `rbac` | open | 0/24 |  |  |
-| `admin/api-keys` | open | 0/7 |  |  |
+| `admin/api-keys` | partial | 2/7 |  |  |
 | `admin/audit-logs` | open | 0/2 |  |  |
-| `admin/campaigns` | open | 0/6 |  |  |
+| `admin/campaigns` | partial | 2/6 |  |  |
 | `admin/claims` | open | 0/21 |  |  |
-| `admin/collections` | open | 0/6 |  |  |
-| `admin/currencies` | open | 0/2 |  |  |
-| `admin/customer-groups` | open | 0/6 |  |  |
-| `admin/customers` | open | 0/12 |  |  |
+| `admin/collections` | partial | 2/6 |  |  |
+| `admin/currencies` | done | 2/2 |  |  |
+| `admin/customer-groups` | partial | 2/6 |  |  |
+| `admin/customers` | partial | 4/12 |  |  |
 | `admin/draft-orders` | open | 0/21 |  |  |
 | `admin/exchanges` | open | 0/18 |  |  |
 | `admin/feature-flags` | open | 0/1 |  |  |
-| `admin/fulfillment-providers` | open | 0/2 |  |  |
+| `admin/fulfillment-providers` | partial | 1/2 |  |  |
 | `admin/fulfillment-sets` | open | 0/5 |  |  |
 | `admin/fulfillments` | open | 0/3 |  |  |
 | `admin/index` | open | 0/2 |  |  |
-| `admin/inventory-items` | open | 0/12 |  |  |
+| `admin/inventory-items` | partial | 2/12 |  |  |
 | `admin/invites` | open | 0/6 |  |  |
 | `admin/layouts` | open | 0/4 |  |  |
 | `admin/locales` | open | 0/2 |  |  |
 | `admin/modules` | open | 0/1 |  |  |
-| `admin/notifications` | open | 0/2 |  |  |
+| `admin/notifications` | done | 2/2 |  |  |
 | `admin/order-changes` | open | 0/1 |  |  |
 | `admin/order-edits` | open | 0/11 |  |  |
 | `admin/orders` | open | 0/20 |  |  |
 | `admin/payment-collections` | open | 0/4 |  |  |
-| `admin/payments` | open | 0/5 |  |  |
+| `admin/payments` | partial | 1/5 |  |  |
 | `admin/plugins` | open | 0/1 |  |  |
-| `admin/price-lists` | open | 0/8 |  |  |
+| `admin/price-lists` | partial | 2/8 |  |  |
 | `admin/price-preferences` | open | 0/5 |  |  |
-| `admin/product-categories` | open | 0/6 |  |  |
+| `admin/product-categories` | partial | 2/6 |  |  |
 | `admin/product-options` | open | 0/9 |  |  |
-| `admin/product-tags` | open | 0/5 |  |  |
-| `admin/product-types` | open | 0/5 |  |  |
-| `admin/product-variants` | open | 0/1 |  |  |
-| `admin/products` | open | 0/25 |  |  |
-| `admin/promotions` | open | 0/11 |  |  |
+| `admin/product-tags` | partial | 2/5 |  |  |
+| `admin/product-types` | partial | 2/5 |  |  |
+| `admin/product-variants` | done | 1/1 |  |  |
+| `admin/products` | partial | 4/25 |  |  |
+| `admin/promotions` | partial | 2/11 |  |  |
 | `admin/property-labels` | open | 0/6 |  |  |
-| `admin/refund-reasons` | open | 0/5 |  |  |
-| `admin/regions` | open | 0/5 |  |  |
+| `admin/refund-reasons` | partial | 2/5 |  |  |
+| `admin/regions` | partial | 2/5 |  |  |
 | `admin/reservations` | open | 0/5 |  |  |
-| `admin/return-reasons` | open | 0/5 |  |  |
+| `admin/return-reasons` | partial | 2/5 |  |  |
 | `admin/returns` | open | 0/22 |  |  |
-| `admin/sales-channels` | open | 0/6 |  |  |
+| `admin/sales-channels` | partial | 2/6 |  |  |
 | `admin/search` | open | 0/1 |  |  |
 | `admin/search-indexes` | open | 0/3 |  |  |
 | `admin/shipping-option-types` | open | 0/5 |  |  |
-| `admin/shipping-options` | open | 0/6 |  |  |
-| `admin/shipping-profiles` | open | 0/5 |  |  |
-| `admin/stock-locations` | open | 0/8 |  |  |
-| `admin/stores` | open | 0/3 |  |  |
+| `admin/shipping-options` | partial | 2/6 |  |  |
+| `admin/shipping-profiles` | partial | 2/5 |  |  |
+| `admin/stock-locations` | partial | 2/8 |  |  |
+| `admin/stores` | partial | 2/3 |  |  |
 | `admin/tax-providers` | open | 0/1 |  |  |
 | `admin/tax-rates` | open | 0/7 |  |  |
-| `admin/tax-regions` | open | 0/5 |  |  |
+| `admin/tax-regions` | partial | 2/5 |  |  |
 | `admin/translations` | open | 0/6 |  |  |
 | `admin/uploads` | open | 0/4 |  |  |
-| `admin/users` | open | 0/12 |  |  |
+| `admin/users` | partial | 3/12 |  |  |
 | `admin/views` | open | 0/9 |  |  |
 | `admin/workflows-executions` | open | 0/8 |  |  |
 <!-- units:end -->
@@ -150,12 +150,10 @@ Foundations first, then by what a storefront uses, then the admin:
 5. The route family cannot be listed by `rust-anything obligations` (Medusa's routes live in a
    package, not in the application's source): the list comes from `dump-routes.js` instead
    (497 endpoints). Attesting that family is the user's decision.
-6. Auth settings live in `medusa-config` (token lifetime, hash parameters, methods per actor),
-   which rustdusa cannot read; it assumes Medusa's defaults. Add a switch that forwards only
-   `auth` (recommended), or keep the global `RUSTDUSA_PORTED=off`?
-7. The fixture has no tax rate, so no tax line written by a rate can be checked. Add rates to
-   `seed-extra.ts` (a default rate, a product-type rule, a combinable province region) and
-   re-record every case (recommended: it unblocks taxes, then complete)?
+6. Decided 2026-12-05: `RUSTDUSA_AUTH=off` forwards only `auth` ([ADR-016](DECISIONS.md)).
+7. Decided 2026-12-05: the fixture has tax rates (Italy, a country no earlier case uses).
+8. Medusa's `GET /admin/api-keys?fields=id,token` answers a secret key's stored hash (kept as
+   Medusa does). Keep it, or forward that request?
 
 ## Out of scope
 
