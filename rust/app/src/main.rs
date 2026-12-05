@@ -23,6 +23,7 @@ mod medusa_http;
 mod model;
 mod proxy;
 mod store;
+mod taxes;
 mod totals;
 
 use axum::{

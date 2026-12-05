@@ -380,6 +380,71 @@ async fn cart_as(
                     }
                 }
             }
+            // A tax line level asked for with `*` shows what `calculateTaxTotal` set on each
+            // line: `total` (the rate applied to the line's subtotal less its discounts) and
+            // `subtotal` (applied to the subtotal), then their raw decimals.
+            if node
+                .children
+                .iter()
+                .find(|(n, _)| n == relation)
+                .and_then(|(_, level)| level.child("tax_lines"))
+                .is_some_and(|level| level.star())
+            {
+                let (table, owner, parent) = match entity {
+                    "LineItem" => ("cart_line_item_tax_line", "item_id", "cart_line_item"),
+                    _ => (
+                        "cart_shipping_method_tax_line",
+                        "shipping_method_id",
+                        "cart_shipping_method",
+                    ),
+                };
+                let rows = sqlx::query(&format!(
+                    "select t.id, t.{owner} as owner, t.rate::text as rate from {table} t \
+                     join {parent} o on o.id = t.{owner} and o.deleted_at is null \
+                     where o.cart_id = $1 and t.deleted_at is null"
+                ))
+                .bind(&cart_id)
+                .fetch_all(db)
+                .await?;
+                let tax_entity = match entity {
+                    "LineItem" => "LineItemTaxLine",
+                    _ => "ShippingMethodTaxLine",
+                };
+                let mut written: [HashMap<String, Value>; 4] = Default::default();
+                for row in &rows {
+                    let owner: String = row.get("owner");
+                    let (Some(rate), Some((_, named))) = (
+                        Dec::parse(&row.get::<String, _>("rate")),
+                        lines.iter().find(|(key, _)| *key == owner),
+                    ) else {
+                        return Ok(None);
+                    };
+                    let get = |name: &str| named.iter().find(|(n, _)| *n == name).map(|(_, v)| v);
+                    let (Some(subtotal), Some(discount), Some(rate)) = (
+                        get("subtotal"),
+                        get("discount_subtotal"),
+                        rate.div(&Dec::from(100)),
+                    ) else {
+                        return Ok(None);
+                    };
+                    let total = subtotal.sub(discount).mul(&rate);
+                    let subtotal = subtotal.mul(&rate);
+                    let id: String = row.get("id");
+                    for (i, value) in [&total, &subtotal].into_iter().enumerate() {
+                        let (Some(number), Some(raw)) = (value.to_json(), value.to_raw()) else {
+                            return Ok(None);
+                        };
+                        written[i].insert(id.clone(), number);
+                        written[i + 2].insert(id.clone(), json!({ "value": raw, "precision": 20 }));
+                    }
+                }
+                for (name, values) in ["total", "subtotal", "raw_total", "raw_subtotal"]
+                    .into_iter()
+                    .zip(written)
+                {
+                    graph = graph.with_on_row(tax_entity, name, values);
+                }
+            }
             let names: Vec<&'static str> = lines
                 .first()
                 .map(|(_, named)| {

@@ -17,7 +17,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PG = os.environ.get("RUSTDUSA_PG_CONTAINER", "rustdusa-pg")
-TEMPLATE = "rustdusa_fixture"
+TEMPLATE = os.environ.get("RUSTDUSA_TEMPLATE", "rustdusa_fixture")
 STATE = os.path.join(ROOT, "target", "cases")
 EVENTS = os.path.join(STATE, "events.jsonl")
 # Reference data no route writes, and Medusa's own bookkeeping.

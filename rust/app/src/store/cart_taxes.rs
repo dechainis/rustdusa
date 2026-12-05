@@ -1,24 +1,22 @@
-//! The tax lines of a cart, as Medusa 2.23 computes them (`updateTaxLinesWorkflow` in
-//! `@medusajs/core-flows`, `getTaxLines` in `@medusajs/tax`), for the case where they come out
-//! empty. See `rust/research/taxes.md` for the whole model (tax regions, rates, rules,
-//! provinces) and what is left to Medusa.
+//! `POST /store/carts/:id/taxes`, as Medusa 2.23 answers it: `updateTaxLinesWorkflow`
+//! (`@medusajs/core-flows`) with `force_tax_calculation` and `force_refresh_payment_collection`.
+//! See `rust/research/taxes.md` for the whole model (tax regions, rates, rules, provinces) and
+//! what is left to Medusa.
 //!
-//! `POST /store/carts/:id/taxes` runs the workflow with `force_tax_calculation` and
-//! `force_refresh_payment_collection`: it asks the tax module for the lines of every item and
-//! shipping method of the cart, for its shipping address, replaces the cart's tax lines with
-//! them (new rows, the old ones soft-deleted, even when they are the same) and refreshes the
-//! payment collection. Answered here: an anonymous request with no body (or `{}`) and a query of
-//! only `fields`, on an open cart whose shipping address has a country where the tax module has
-//! no rate at all (see [`no_tax_lines`]), with no tax line yet, no payment collection and no
-//! locale. Then the workflow writes nothing and publishes nothing, and the answer is the cart as
-//! a read gives it.
+//! The workflow asks the tax module for the lines of every item and shipping method of the
+//! cart, for its shipping address ([`crate::taxes`]), replaces the cart's tax lines with them
+//! (new rows, the old ones soft-deleted, even when they are the same), with the cart module's
+//! events for each, and refreshes the payment collection. Answered here: an anonymous request
+//! with no body (or `{}`) and a query of only `fields`, on an open cart whose shipping address
+//! has a country, with no payment collection and no locale, for the tax setups
+//! [`crate::taxes`] understands. The answer is the cart as a read gives it.
 //!
-//! Everything else goes to Medusa: a cart without a country (its 400), a country with any rate,
-//! a cart with tax lines or a payment collection, an unknown or completed cart (Medusa's 404 and
-//! 400), a body with `fields` (Medusa accepts and ignores it).
+//! Everything else goes to Medusa: a cart without a country (its 400), a cart with a payment
+//! collection (refreshed) or a locale (translated lines), an unknown or completed cart (Medusa's
+//! 404 and 400), a body with `fields` (Medusa accepts and ignores it).
 
 use super::{answerable, carts, is_id, or_forward, plain_query, take_fields};
-use crate::{Shared, medusa_http};
+use crate::{Shared, medusa_http, taxes};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -26,7 +24,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Value, json};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::Row;
 
 pub async fn calculate(
     State(state): State<Shared>,
@@ -43,52 +41,6 @@ pub async fn calculate(
     let answer = calculate_taxes(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes).await;
     let req = Request::from_parts(parts, Body::from(bytes));
     or_forward(&state, req, "cart taxes", answer).await
-}
-
-/// Whether the tax module gives no tax line at all for a cart shipped to `country` (lower case,
-/// as the module normalizes it): `getTaxLines` finds the tax regions of the country (the one
-/// without a province, and the one of the address's province), returns nothing when there is no
-/// region without a province, and otherwise hands each item the rates that apply to it (a
-/// default rate, or one whose rules name the item's product, product type or shipping option)
-/// for the region's provider to turn into lines. With no rate in any region of the country and
-/// the built-in `tp_system` provider (which makes one line per rate), every item gets none.
-/// False for anything else, which goes to Medusa.
-pub async fn no_tax_lines(
-    tx: &mut Transaction<'_, Postgres>,
-    country: &str,
-) -> Result<bool, sqlx::Error> {
-    if country.is_empty() || country != country.to_lowercase() {
-        return Ok(false);
-    }
-    sqlx::query_scalar(
-        "select not exists(select 1 from tax_rate r \
-             join tax_region g on g.id = r.tax_region_id and g.deleted_at is null \
-             where r.deleted_at is null and g.country_code = $1) \
-           and coalesce((select g.provider_id = 'tp_system' from tax_region g \
-             where g.country_code = $1 and g.province_code is null and g.deleted_at is null), true)",
-    )
-    .bind(country)
-    .fetch_one(&mut **tx)
-    .await
-}
-
-/// Whether the cart holds a live tax line, on any of its items or shipping methods (deleted ones
-/// included): `setLineItemTaxLines` and `setShippingMethodTaxLines` would soft-delete it.
-pub async fn has_tax_lines(
-    tx: &mut Transaction<'_, Postgres>,
-    cart_id: &str,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists(select 1 from cart_line_item_tax_line t \
-             join cart_line_item i on i.id = t.item_id \
-             where i.cart_id = $1 and t.deleted_at is null) \
-           or exists(select 1 from cart_shipping_method_tax_line t \
-             join cart_shipping_method m on m.id = t.shipping_method_id \
-             where m.cart_id = $1 and t.deleted_at is null)",
-    )
-    .bind(cart_id)
-    .fetch_one(&mut **tx)
-    .await
 }
 
 async fn calculate_taxes(
@@ -115,7 +67,13 @@ async fn calculate_taxes(
         let node = take_fields(&mut q, carts::CONFIG);
         (q.is_empty() && !carts::asks_for_raw(&node)).then_some(node)
     });
-    let (Some(node), true, true, true) = (node, anonymous, plain_body, is_id(cart_id)) else {
+    let (Some(events), Some(node), true, true, true) = (
+        state.events.as_ref(),
+        node,
+        anonymous,
+        plain_body,
+        is_id(cart_id),
+    ) else {
         return Ok(None);
     };
     if !answerable(state, headers).await {
@@ -125,7 +83,7 @@ async fn calculate_taxes(
     let mut tx = state.db.begin().await?;
     // The cart, locked as Medusa's lock would hold it, with the address the tax module reads.
     let cart = sqlx::query(
-        "select a.country_code, \
+        "select a.country_code, a.province, \
            c.completed_at is not null or c.locale is not null \
            or (c.shipping_address_id is not null and a.id is null) \
            or exists(select 1 from cart_payment_collection l where l.cart_id = c.id \
@@ -140,16 +98,39 @@ async fn calculate_taxes(
     let Some(cart) = cart else {
         return Ok(None);
     };
-    let (Some(country), false) = (
-        cart.get::<Option<String>, _>("country_code"),
-        cart.get::<bool, _>("more"),
+    if cart.get::<bool, _>("more") {
+        return Ok(None);
+    }
+    // `normalizeTaxModuleContext`, forced: without a country, Medusa's 400.
+    let Some(Some(ctx)) = taxes::context(
+        false,
+        true,
+        cart.get::<Option<String>, _>("country_code").as_deref(),
+        cart.get::<Option<String>, _>("province").as_deref(),
     ) else {
         return Ok(None);
     };
-    if has_tax_lines(&mut tx, cart_id).await? || !no_tax_lines(&mut tx, &country).await? {
+    // `getItemTaxLinesStep`: the lines of the items, then of the shipping methods.
+    let Some(items) = taxes::cart_items(&mut tx, cart_id).await? else {
         return Ok(None);
-    }
+    };
+    let methods = taxes::cart_methods(&mut tx, cart_id).await?;
+    let (Some(item_lines), Some(method_lines)) = (
+        taxes::lines(&mut tx, &ctx, &items).await?,
+        taxes::lines(&mut tx, &ctx, &methods).await?,
+    ) else {
+        return Ok(None);
+    };
+    // `setTaxLinesForItemsStep`.
+    let now = super::cart_items::now();
+    let written = taxes::set(&mut tx, cart_id, &item_lines, &method_lines, now).await?;
     tx.commit().await?;
+    let published = written.events(&ulid::Ulid::new().to_string());
+    if !published.is_empty()
+        && let Err(err) = events.emit(published).await
+    {
+        eprintln!("rustdusa: cart {cart_id} taxes set, but their events were not published: {err}");
+    }
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)

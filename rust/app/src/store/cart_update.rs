@@ -5,7 +5,7 @@
 //!
 //! Answered here: an anonymous request whose body holds `metadata`, `email`, `shipping_address`
 //! and `billing_address` (any of them), on an open cart with no locale, no shipping method, no
-//! payment collection, no promotion and no adjustment or tax line on its items, in a store with
+//! payment collection, no promotion and no adjustment on its items, in a store with
 //! no automatic promotion, whose region and sales channel are live (the channel enabled) and
 //! whose currency is its region's. Then Medusa's workflow comes down to:
 //! - `email`: no customer has it yet (`findOrCreateCustomerStep`), so a guest customer is
@@ -22,23 +22,23 @@
 //!
 //! then the refresh of the cart (`refreshCartItemsWorkflow`). It is forced when the shipping
 //! address changes what taxes depend on (its country, province, postal code or city): every item
-//! is priced again and the tax lines are recomputed. Answered only when that writes nothing:
-//! each item gets back exactly the price and the product data it has (see [`items_unchanged`]),
-//! the cart has no tax line yet and the tax module has no rate for the new country
-//! ([`cart_taxes::no_tax_lines`]). Not forced, it writes nothing on such a cart. That is what
-//! this writes, in one transaction that locks the cart row.
+//! is priced again and the tax lines are recomputed. Answered only when the items do not change:
+//! each item gets back exactly the price and the product data it has (see [`items_unchanged`]).
+//! The tax lines are then those of the tax module for the new address ([`crate::taxes`]: none
+//! when the region does not compute taxes by itself or the address has no country), written as
+//! new rows, every live tax line the items had soft-deleted. Not forced, it writes nothing on
+//! such a cart (its tax lines stay). That is what this writes, in one transaction that locks the
+//! cart row.
 //!
 //! Everything else goes to Medusa: a region, a sales channel, promo codes, a locale,
 //! `additional_data`, `null` for a field, an address with an `id` or unknown keys, an empty
 //! address, an empty country, a shipping address without a country in a region of one country
 //! (Medusa then fills it in), a metadata that would not change the row or holds a value
-//! JavaScript could write differently, an email some customer already has, and any rate for the
-//! shipping country.
+//! JavaScript could write differently, an email some customer already has, and the tax setups
+//! [`crate::taxes`] declines.
 
-use super::{
-    answerable, cart_items, cart_taxes, carts, is_id, new_id, or_forward, plain_query, take_fields,
-};
-use crate::{Shared, events::Event, medusa_http};
+use super::{answerable, cart_items, carts, is_id, new_id, or_forward, plain_query, take_fields};
+use crate::{Shared, events::Event, medusa_http, taxes};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -361,6 +361,8 @@ async fn update_cart(
            a.id is not null as has_shipping, a.country_code, a.province, a.postal_code, a.city, \
            (select count(*) from region_country rc where rc.region_id = c.region_id \
               and rc.deleted_at is null) as countries, \
+           coalesce((select r.automatic_taxes from region r where r.id = c.region_id), false) \
+             as automatic_taxes, \
            c.completed_at is not null or c.locale is not null \
            or (c.customer_id is not null and cu.id is null) \
            or (c.shipping_address_id is not null and a.id is null) \
@@ -374,9 +376,6 @@ async fn update_cart(
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
            or exists(select 1 from cart_line_item i join cart_line_item_adjustment a \
                        on a.item_id = i.id and a.deleted_at is null \
-                     where i.cart_id = c.id and i.deleted_at is null) \
-           or exists(select 1 from cart_line_item i join cart_line_item_tax_line t \
-                       on t.item_id = i.id and t.deleted_at is null \
                      where i.cart_id = c.id and i.deleted_at is null) as more \
          from cart c \
          left join customer cu on cu.id = c.customer_id and cu.deleted_at is null \
@@ -393,6 +392,8 @@ async fn update_cart(
         return Ok(None);
     }
     let cart_email = cart.get::<Option<String>, _>("email");
+    // The tax lines a forced refresh sets, when there is one.
+    let mut refreshed_lines = None;
     match (
         cart.get::<Option<String>, _>("customer_id"),
         &change.email,
@@ -438,24 +439,38 @@ async fn update_cart(
             None if cart.get::<i64, _>("countries") == 1 => return Ok(None),
             None => {}
         }
-        // A forced refresh: answered only when it writes nothing (no item changes, no tax line
-        // before or after).
+        // A forced refresh: answered only when no item changes; the tax lines are those of the
+        // new address (the new row holds only the fields given).
         let prev = cart
             .get::<bool, _>("has_shipping")
             .then(|| ["country_code", "province", "postal_code", "city"].map(|c| cart.get(c)));
         if tax_relevant_change(shipping, prev.as_ref()) {
             let currency: String = cart.get("currency_code");
-            let no_taxes = match field(shipping, "country_code").flatten() {
-                Some(country) => cart_taxes::no_tax_lines(&mut tx, &country.to_lowercase()).await?,
-                // No country: the tax module is not asked, and no line is set.
-                None => true,
-            };
-            if !no_taxes
-                || cart_taxes::has_tax_lines(&mut tx, cart_id).await?
-                || !items_unchanged(&mut tx, cart_id, &currency).await?
-            {
+            if !items_unchanged(&mut tx, cart_id, &currency).await? {
                 return Ok(None);
             }
+            let Some(ctx) = taxes::context(
+                cart.get("automatic_taxes"),
+                false,
+                field(shipping, "country_code").flatten(),
+                field(shipping, "province").flatten(),
+            ) else {
+                return Ok(None);
+            };
+            // `getItemTaxLinesStep`: no context, no line; the shipping methods are none here.
+            let lines = match ctx {
+                None => Vec::new(),
+                Some(ctx) => {
+                    let Some(items) = taxes::cart_items(&mut tx, cart_id).await? else {
+                        return Ok(None);
+                    };
+                    match taxes::lines(&mut tx, &ctx, &items).await? {
+                        Some(lines) => lines,
+                        None => return Ok(None),
+                    }
+                }
+            };
+            refreshed_lines = Some(lines);
         }
     }
 
@@ -543,6 +558,11 @@ async fn update_cart(
     .bind(now)
     .execute(&mut *tx)
     .await?;
+    // `setTaxLinesForItemsStep` of the forced refresh.
+    let written = match &refreshed_lines {
+        None => taxes::Written::default(),
+        Some(lines) => taxes::set(&mut tx, cart_id, lines, &[], now).await?,
+    };
     tx.commit().await?;
 
     let group = ulid::Ulid::new().to_string();
@@ -574,6 +594,7 @@ async fn update_cart(
             internal: true,
         });
     }
+    published.extend(written.events(&group));
     published.push(Event {
         name: "cart.cart.updated",
         data: json!({ "id": cart_id }),

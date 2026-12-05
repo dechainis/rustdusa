@@ -1,0 +1,96 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "t-shirt",
+      "path": "/store/products?handle=t-shirt&region_id=${region}",
+      "capture": { "tee": "products.0.variants.0.id" }
+    },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&region_id=${region}",
+      "capture": { "shorts": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add t-shirt",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${tee}", "quantity": 1 }
+    },
+    {
+      "name": "add shorts",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 2 }
+    },
+    {
+      "name": "address in italy",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana", "address_1": "Via Roma 1", "city": "Roma", "country_code": "it",
+          "postal_code": "00184"
+        }
+      }
+    },
+    {
+      "name": "taxes",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes?fields=id,total,tax_total,*items.tax_lines"
+    },
+    {
+      "name": "address in a province",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana", "address_1": "Via Dante 2", "city": "Milano", "country_code": "it",
+          "postal_code": "20121", "province": "IT-MI"
+        }
+      }
+    },
+    {
+      "name": "options",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": { "option1": "shipping_options.0.id", "option2": "shipping_options.1.id" }
+    },
+    {
+      "name": "shipping method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "${option1}" }
+    },
+    {
+      "name": "replace shipping method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,total,shipping_tax_total,*shipping_methods.tax_lines",
+      "body": { "option_id": "${option2}" }
+    },
+    {
+      "name": "taxes with a shipping method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes"
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    {
+      "name": "address with a shipping method",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "country_code": "it", "city": "Torino" } }
+    },
+    {
+      "name": "read totals",
+      "path": "/store/carts/${cart}?fields=id,total,subtotal,tax_total,item_tax_total,shipping_tax_total"
+    }
+  ]
+}
