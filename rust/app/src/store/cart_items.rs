@@ -26,6 +26,7 @@
 //! Each write is one transaction that locks the cart row. Quantity 0 on the update (Medusa then
 //! runs the delete workflow inside the update) and everything else goes to Medusa.
 
+use super::payment_refresh::{self, Refreshed};
 use super::{answerable, carts, is_id, new_id, or_forward, plain_query, take_fields};
 use crate::{Shared, decimal::Dec, events::Event, fields::Node, medusa_http};
 use axum::{
@@ -116,8 +117,9 @@ fn quantity(v: &Value) -> Option<i64> {
 /// The cart's currency and sales channel, with the cart row locked for the transaction; `None`
 /// (the request goes to Medusa) when the cart is missing or anything would make the workflow do
 /// more than touch its line items: completed, a shipping address (tax lines), a locale
-/// (translations), a shipping method, a payment collection, a promotion, an automatic promotion
-/// in the store, no region or sales channel.
+/// (translations), a shipping method, a promotion, an automatic promotion in the store, no
+/// region or sales channel. A payment collection is refreshed by the caller
+/// ([`payment_refresh::refresh`]) before it commits.
 async fn lock_cart(
     tx: &mut Transaction<'_, Postgres>,
     cart_id: &str,
@@ -126,7 +128,6 @@ async fn lock_cart(
         "select c.region_id, c.currency_code, c.sales_channel_id, \
            c.completed_at is not null or c.shipping_address_id is not null or c.locale is not null \
            or exists(select 1 from cart_shipping_method m where m.cart_id = c.id and m.deleted_at is null) \
-           or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) as more \
          from cart c where c.id = $1 and c.deleted_at is null for update of c",
@@ -255,27 +256,30 @@ pub(super) fn line_item_event(item_id: &str, action: &'static str, group: &str) 
     }
 }
 
-/// The cart module's event on a line item (`cart.line-item.<action>`), then the workflow's
-/// `cart.updated`, in one group as Medusa releases them.
-async fn publish(state: &Shared, cart_id: &str, item_id: &str, action: &'static str) {
+/// The cart module's event on a line item (`cart.line-item.<action>`), the payment module's of
+/// the refresh, then the workflow's `cart.updated`, in one group as Medusa releases them.
+async fn publish(
+    state: &Shared,
+    cart_id: &str,
+    item_id: &str,
+    action: &'static str,
+    refreshed: &Refreshed,
+) {
     let Some(events) = state.events.as_ref() else {
         return;
     };
     let group = ulid::Ulid::new().to_string();
-    let published = events
-        .emit(vec![
-            line_item_event(item_id, action, &group),
-            Event {
-                name: "cart.updated",
-                data: json!({ "id": cart_id }),
-                metadata: [("eventGroupId".to_owned(), group.as_str().into())]
-                    .into_iter()
-                    .collect(),
-                internal: false,
-            },
-        ])
-        .await;
-    if let Err(err) = published {
+    let mut published = vec![line_item_event(item_id, action, &group)];
+    published.extend(refreshed.events(&group));
+    published.push(Event {
+        name: "cart.updated",
+        data: json!({ "id": cart_id }),
+        metadata: [("eventGroupId".to_owned(), group.as_str().into())]
+            .into_iter()
+            .collect(),
+        internal: false,
+    });
+    if let Err(err) = events.emit(published).await {
         eprintln!("rustdusa: item {item_id} {action}, but its events were not published: {err}");
     }
 }
@@ -354,9 +358,12 @@ async fn add_item(
         }
         _ => return Ok(None),
     };
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
-    publish(state, cart_id, &item_id, action).await;
+    publish(state, cart_id, &item_id, action, &refreshed).await;
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)
@@ -667,9 +674,12 @@ async fn update_item(
         .bind(now())
         .execute(&mut *tx)
         .await?;
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
-    publish(state, cart_id, item_id, "updated").await;
+    publish(state, cart_id, item_id, "updated", &refreshed).await;
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)
@@ -709,9 +719,12 @@ async fn delete_item(
         .bind(at)
         .execute(&mut *tx)
         .await?;
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
-    publish(state, cart_id, item_id, "deleted").await;
+    publish(state, cart_id, item_id, "deleted", &refreshed).await;
     let id = item_id.to_owned();
     let wrap = move |cart: Value| json!({ "id": id, "object": "line-item", "deleted": true, "parent": cart });
     carts::answer_cart_as(state, cart_id, &node, headers, query, &wrap)

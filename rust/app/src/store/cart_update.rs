@@ -5,7 +5,7 @@
 //!
 //! Answered here: an anonymous request whose body holds `metadata`, `email`, `shipping_address`
 //! and `billing_address` (any of them), on an open cart with no locale, no shipping method, no
-//! payment collection, no promotion and no adjustment on its items, in a store with
+//! promotion and no adjustment on its items, in a store with
 //! no automatic promotion, whose region and sales channel are live (the channel enabled) and
 //! whose currency is its region's. Then Medusa's workflow comes down to:
 //! - `email`: no customer has it yet (`findOrCreateCustomerStep`), so a guest customer is
@@ -37,6 +37,7 @@
 //! JavaScript could write differently, an email some customer already has, and the tax setups
 //! [`crate::taxes`] declines.
 
+use super::payment_refresh;
 use super::{answerable, cart_items, carts, is_id, new_id, or_forward, plain_query, take_fields};
 use crate::{Shared, events::Event, medusa_http, taxes};
 use axum::{
@@ -371,7 +372,6 @@ async fn update_cart(
            or not exists(select 1 from sales_channel s where s.id = c.sales_channel_id \
                          and s.deleted_at is null and not s.is_disabled) \
            or exists(select 1 from cart_shipping_method m where m.cart_id = c.id and m.deleted_at is null) \
-           or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
            or exists(select 1 from cart_line_item i join cart_line_item_adjustment a \
@@ -563,6 +563,10 @@ async fn update_cart(
         None => taxes::Written::default(),
         Some(lines) => taxes::set(&mut tx, cart_id, lines, &[], now).await?,
     };
+    // `refreshPaymentCollectionForCartWorkflow`, the refresh's last step.
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
     let group = ulid::Ulid::new().to_string();
@@ -601,6 +605,7 @@ async fn update_cart(
         metadata: module("cart", "cart", "updated"),
         internal: true,
     });
+    published.extend(refreshed.events(&group));
     published.push(Event {
         name: "cart.updated",
         data: json!({ "id": cart_id }),

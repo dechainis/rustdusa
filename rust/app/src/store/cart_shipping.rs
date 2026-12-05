@@ -33,9 +33,11 @@
 //!
 //! Left to Medusa: an array of options, `data`, `additional_data`, any error (unknown cart or
 //! option, completed cart, an option without price), calculated options, other providers, the
-//! tax setups [`crate::taxes`] declines, promotions, payment collections, methods of other
+//! tax setups [`crate::taxes`] declines, promotions, a payment collection the refresh does not know
+//! exactly ([`payment_refresh::refresh`]), methods of other
 //! shipping profiles kept beside the new one.
 
+use super::payment_refresh::{self, Refreshed};
 use super::{
     answerable, cart_items, carts, is_id, js_number, new_id, or_forward, shipping_options,
 };
@@ -115,7 +117,6 @@ async fn add_method(
     let cart = sqlx::query(
         "select r.automatic_taxes, \
            c.completed_at is not null or c.locale is not null or r.id is null \
-           or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
            or exists(select 1 from cart_line_item i join cart_line_item_adjustment a \
@@ -254,9 +255,13 @@ async fn add_method(
         }
     };
     let written = taxes::add(&mut tx, &[], &lines, now).await?;
+    // `refreshPaymentCollectionForCartWorkflow`, the refresh's last step.
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
-    publish(events, cart_id, &method_id, &removed, &written).await;
+    publish(events, cart_id, &method_id, &removed, &written, &refreshed).await;
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)
@@ -270,6 +275,7 @@ async fn publish(
     created: &str,
     removed: &[String],
     taxes: &taxes::Written,
+    refreshed: &Refreshed,
 ) {
     let group = ulid::Ulid::new().to_string();
     let module = |object: &str, action: &str| -> Map<String, Value> {
@@ -298,6 +304,7 @@ async fn publish(
         });
     }
     published.extend(taxes.events(&group));
+    published.extend(refreshed.events(&group));
     published.push(Event {
         name: "cart.updated",
         data: json!({ "id": cart_id }),

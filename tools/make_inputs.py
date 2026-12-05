@@ -618,3 +618,34 @@ write("zzzz-store-taxes-rates.jsonl", [
     ("read after taxes", "GET", ct, KEY, None),
     ("address on taxed cart with method", "POST", ct + lines, KEY, {"shipping_address": rome}),
 ])
+
+# The payment collection's refresh (rust/app/src/store/payment_refresh.rs), which the line item,
+# cart update and shipping method routes run last. Named zzzz- so it records after every other
+# file (one reset for all): CART_READY then has its collection (zzz-zpayment-collections, no
+# session) and the Standard method; CART_ITEMS an address, the Express method and no collection,
+# which it gets here. Every fixture cart has an address and a method by now, so the line item and
+# cart update routes go to Medusa here; scenarios/cart-payment-refresh.json checks them answered
+# in Rust, with sessions (a collection made during the run, whose id no input can name).
+write("zzzz-payment-refresh.jsonl", [
+    ("collection for cart items", "POST", pc + "?fields=id,amount,currency_code,status", KEY,
+     {"cart_id": "${CART_ITEMS}"}),
+    ("method changes the amount", "POST",
+     sm % "CART_ITEMS" + "?fields=id,total,shipping_total,*payment_collection", KEY,
+     {"option_id": "${SO_STANDARD}"}),
+    ("collection after method", "POST", pc + "?fields=id,amount,raw_amount", KEY,
+     {"cart_id": "${CART_ITEMS}"}),
+    ("same method keeps the amount", "POST", sm % "CART_ITEMS" + "?fields=id,total,*payment_collection", KEY,
+     {"option_id": "${SO_STANDARD}"}),
+    ("method on cart ready with collection", "POST", sm % "CART_READY", KEY, {"option_id": "${SO_EXPRESS}"}),
+    ("collection of cart ready after method", "POST", pc + "?fields=id,amount,*payment_sessions", KEY,
+     {"cart_id": "${CART_READY}"}),
+    ("method with data and collection", "POST", sm % "CART_ITEMS", KEY,
+     {"option_id": "${SO_EXPRESS}", "data": {"door": "back"}}),
+    ("add item with collection and address", "POST", "/store/carts/${CART_ITEMS}/line-items", KEY,
+     {"variant_id": "${VARIANT_WRAP}", "quantity": 1}),
+    ("update cart with collection and method", "POST", "/store/carts/${CART_ITEMS}", KEY,
+     {"metadata": {"step": "payment"}}),
+    ("read cart with collection", "GET",
+     "/store/carts/${CART_ITEMS}?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
+     KEY, None),
+])
