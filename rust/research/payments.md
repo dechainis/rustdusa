@@ -126,12 +126,13 @@ line item, cart update and shipping method workflows end with), `updateTaxLinesW
 `raw_total` (or its currency differs), it deletes **every** session (hard delete,
 `payment.payment-session.deleted` each) and updates the collection's `amount`, `raw_amount` and
 `currency_code` (`payment.payment-collection.updated`); otherwise it does nothing. The cart routes
-already ported decline a cart with a live `cart_payment_collection` link. To stop declining, each
+declined a cart with a live `cart_payment_collection` link. To stop declining, each
 would, in its transaction: read the collection and its sessions, compare the new total with
 `raw_amount`, and when it changed delete the sessions of the system provider (decline for other
 providers or several sessions, as here) and update the collection (`updated_at` too), publishing
-those events in the workflow's group, before `cart.updated`. The scenario's step "add item with
-payment collection" is that path, left to Medusa today.
+those events in the workflow's group, before `cart.updated`. Ported since 2026-12-04: see
+[payment-refresh.md](payment-refresh.md); the scenario's step "add item with payment
+collection" is now answered by rustdusa.
 
 ## What comes next: `POST /store/carts/:id/complete`
 

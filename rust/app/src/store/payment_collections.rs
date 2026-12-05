@@ -39,11 +39,11 @@ use sqlx::{PgPool, Row};
 pub const CONFIG: &str = "store/payment-collections#retrievePaymentCollectionTransformQueryConfig";
 
 /// The one provider ported: Medusa's own, which keeps no state outside Postgres.
-const SYSTEM_PROVIDER: &str = "pp_system_default";
+pub(super) const SYSTEM_PROVIDER: &str = "pp_system_default";
 
 /// Session statuses `validatePaymentSessionsDeletableStep` lets through without looking at a
 /// payment (anything but `pending_authorization`, `authorized` and `captured`).
-const DELETABLE: [&str; 4] = ["pending", "requires_more", "error", "canceled"];
+pub(super) const DELETABLE: [&str; 4] = ["pending", "requires_more", "error", "canceled"];
 
 pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response {
     let (parts, body) = req.into_parts();
@@ -115,7 +115,7 @@ async fn collection(db: &PgPool, id: &str, node: &Node) -> Result<Option<Respons
 
 /// A module's own event, as Medusa's bus stages it: internal, with `source`, `object` and
 /// `action` in its metadata.
-fn module_event(
+pub(super) fn module_event(
     name: &'static str,
     id: &str,
     (source, object, action): (&str, &str, &str),
@@ -155,7 +155,7 @@ fn now() -> chrono::DateTime<chrono::Utc> {
 
 /// An amount as Medusa stores it from a JavaScript number: the decimal text, when the number
 /// prints back the same (`22.75`), so the `numeric` column and the raw value agree.
-fn exact_amount(raw: &str) -> Option<String> {
+pub(super) fn exact_amount(raw: &str) -> Option<String> {
     (prints_as(raw, raw) && !raw.starts_with('-')).then(|| raw.to_owned())
 }
 

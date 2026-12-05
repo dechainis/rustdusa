@@ -1,0 +1,207 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": { "variant_a": "products.0.variants.0.id", "variant_b": "products.1.variants.0.id" }
+    },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&region_id=${region}&fields=id,variants.id",
+      "capture": { "wrap": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 },
+      "capture": { "item_a": "cart.items.0.id" }
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" },
+      "capture": { "collection": "payment_collection.id" }
+    },
+    {
+      "name": "add item with collection",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,total,*payment_collection",
+      "body": { "variant_id": "${variant_b}", "quantity": 2 }
+    },
+    {
+      "name": "collection after add",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,amount,raw_amount,*payment_sessions",
+      "body": { "cart_id": "${cart}" }
+    },
+    {
+      "name": "create session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "change quantity with session",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item_a}?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "quantity": 3 }
+    },
+    {
+      "name": "session after quantity",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "merge item with session",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 }
+    },
+    {
+      "name": "session with data",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default", "data": { "note": "x" } }
+    },
+    {
+      "name": "metadata keeps the session",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,total,metadata,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "metadata": { "step": "payment" } }
+    },
+    {
+      "name": "email keeps the session",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,email,total,*payment_collection.payment_sessions",
+      "body": { "email": "refresh.shopper@example.com" }
+    },
+    {
+      "name": "remove item with session",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/line-items/${item_a}?fields=id,total,*payment_collection,*payment_collection.payment_sessions"
+    },
+    {
+      "name": "session after remove",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "shipping address keeps the session",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,total,*shipping_address,*payment_collection.payment_sessions",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "list options",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": { "option1": "shipping_options.0.id", "option2": "shipping_options.1.id" }
+    },
+    {
+      "name": "choose a method with session",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,total,shipping_total,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "option_id": "${option1}" }
+    },
+    {
+      "name": "session after method",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "replace the method with session",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "option_id": "${option2}" }
+    },
+    {
+      "name": "session after replace",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "same method keeps the session",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
+      "body": { "option_id": "${option2}" }
+    },
+    {
+      "name": "read cart with sessions",
+      "path": "/store/carts/${cart}?fields=id,total,*payment_collection,*payment_collection.payment_sessions"
+    },
+    {
+      "name": "create cart for a fractional amount",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "fraction": "cart.id" }
+    },
+    {
+      "name": "add gift wrap",
+      "method": "POST",
+      "path": "/store/carts/${fraction}/line-items",
+      "body": { "variant_id": "${wrap}", "quantity": 3 },
+      "capture": { "wrap_item": "cart.items.0.id" }
+    },
+    {
+      "name": "collection for a fractional amount",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${fraction}" },
+      "capture": { "fraction_collection": "payment_collection.id" }
+    },
+    {
+      "name": "session for a fractional amount",
+      "method": "POST",
+      "path": "/store/payment-collections/${fraction_collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "fractional quantity change",
+      "method": "POST",
+      "path": "/store/carts/${fraction}/line-items/${wrap_item}",
+      "body": { "quantity": 1 }
+    },
+    {
+      "name": "fractional collection after change",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,amount,raw_amount,*payment_sessions",
+      "body": { "cart_id": "${fraction}" }
+    },
+    {
+      "name": "remove the last item",
+      "method": "DELETE",
+      "path": "/store/carts/${fraction}/line-items/${wrap_item}"
+    },
+    {
+      "name": "collection of an emptied cart",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,amount,raw_amount,*payment_sessions",
+      "body": { "cart_id": "${fraction}" }
+    }
+  ]
+}

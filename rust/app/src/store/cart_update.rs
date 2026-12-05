@@ -5,7 +5,7 @@
 //!
 //! Answered here: an anonymous request whose body holds `metadata`, `email`, `shipping_address`
 //! and `billing_address` (any of them), on an open cart with no locale, no shipping method, no
-//! payment collection, no promotion and no adjustment or tax line on its items, in a store with
+//! promotion and no adjustment or tax line on its items, in a store with
 //! no automatic promotion, whose region and sales channel are live (the channel enabled) and
 //! whose currency is its region's. Then Medusa's workflow comes down to:
 //! - `email`: no customer has it yet (`findOrCreateCustomerStep`), so a guest customer is
@@ -25,8 +25,9 @@
 //! is priced again and the tax lines are recomputed. Answered only when that writes nothing:
 //! each item gets back exactly the price and the product data it has (see [`items_unchanged`]),
 //! the cart has no tax line yet and the tax module has no rate for the new country
-//! ([`cart_taxes::no_tax_lines`]). Not forced, it writes nothing on such a cart. That is what
-//! this writes, in one transaction that locks the cart row.
+//! ([`cart_taxes::no_tax_lines`]). Not forced, it writes nothing on such a cart. Its last step,
+//! the payment collection's refresh, is [`payment_refresh::refresh`]. That is what this writes,
+//! in one transaction that locks the cart row.
 //!
 //! Everything else goes to Medusa: a region, a sales channel, promo codes, a locale,
 //! `additional_data`, `null` for a field, an address with an `id` or unknown keys, an empty
@@ -35,6 +36,7 @@
 //! JavaScript could write differently, an email some customer already has, and any rate for the
 //! shipping country.
 
+use super::payment_refresh;
 use super::{
     answerable, cart_items, cart_taxes, carts, is_id, new_id, or_forward, plain_query, take_fields,
 };
@@ -369,7 +371,6 @@ async fn update_cart(
            or not exists(select 1 from sales_channel s where s.id = c.sales_channel_id \
                          and s.deleted_at is null and not s.is_disabled) \
            or exists(select 1 from cart_shipping_method m where m.cart_id = c.id and m.deleted_at is null) \
-           or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
            or exists(select 1 from cart_line_item i join cart_line_item_adjustment a \
@@ -543,6 +544,9 @@ async fn update_cart(
     .bind(now)
     .execute(&mut *tx)
     .await?;
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
     let group = ulid::Ulid::new().to_string();
@@ -580,6 +584,7 @@ async fn update_cart(
         metadata: module("cart", "cart", "updated"),
         internal: true,
     });
+    published.extend(refreshed.events(&group));
     published.push(Event {
         name: "cart.updated",
         data: json!({ "id": cart_id }),

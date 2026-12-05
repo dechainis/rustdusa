@@ -13,6 +13,7 @@ pub mod customers;
 pub mod orders;
 pub mod payment_collections;
 pub mod payment_providers;
+pub mod payment_refresh;
 pub mod products;
 pub mod regions;
 pub mod return_reasons;

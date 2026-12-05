@@ -21,20 +21,23 @@
 //!   `cart.updated`, and answers the cart as a read would.
 //!
 //! Answered here: an anonymous JSON request whose body is exactly `{ "option_id" }`, on an open
-//! cart without a locale, payment collection, promotion or item adjustment, in a store without
+//! cart without a locale, promotion or item adjustment, in a store without
 //! automatic promotions, whose region is live, for an option of the manual provider that the
 //! listing returns with a flat price; the cart's earlier shipping method (at most one) must be
 //! replaced (live option, same profile or none) and carry no adjustment. Taxes: none when the
 //! region does not compute them automatically or the address has no country; else the country
 //! must have no tax region, or one plain region (system provider, no province) with no rate or
 //! exactly one default rate without rules ([`tax_rate`]), which gives one tax line. Then the
-//! refresh writes nothing more, and this is one transaction that locks the cart row.
+//! refresh writes nothing more but the payment collection's ([`payment_refresh::refresh`]), and
+//! this is one transaction that locks the cart row.
 //!
 //! Left to Medusa: an array of options, `data`, `additional_data`, any error (unknown cart or
 //! option, completed cart, an option without price), calculated options, other providers, any
-//! other tax setup (provinces, several rates, rules), promotions, payment collections, methods of
+//! other tax setup (provinces, several rates, rules), promotions, a payment collection the
+//! refresh does not know exactly, methods of
 //! other shipping profiles kept beside the new one.
 
+use super::payment_refresh::{self, Refreshed};
 use super::{
     answerable, cart_items, carts, is_id, js_number, new_id, or_forward, shipping_options,
 };
@@ -111,12 +114,11 @@ async fn add_method(
 
     let mut tx = state.db.begin().await?;
     // The cart, locked for this transaction. What would make the workflow's refresh write
-    // (promotions, adjustments, a payment collection) or the listing translate (a locale) sends
+    // (promotions, adjustments; a payment collection is [`payment_refresh::refresh`]) or the listing translate (a locale) sends
     // the request to Medusa, as does a completed cart (Medusa's 400).
     let cart = sqlx::query(
         "select r.automatic_taxes, \
            c.completed_at is not null or c.locale is not null or r.id is null \
-           or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
            or exists(select 1 from cart_line_item i join cart_line_item_adjustment a \
@@ -260,9 +262,20 @@ async fn add_method(
             Some(id)
         }
     };
+    let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+        return Ok(None);
+    };
     tx.commit().await?;
 
-    publish(events, cart_id, &method_id, &removed, tax_line.as_deref()).await;
+    publish(
+        events,
+        cart_id,
+        &method_id,
+        &removed,
+        tax_line.as_deref(),
+        &refreshed,
+    )
+    .await;
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)
@@ -276,6 +289,7 @@ async fn publish(
     created: &str,
     removed: &[String],
     tax_line: Option<&str>,
+    refreshed: &Refreshed,
 ) {
     let group = ulid::Ulid::new().to_string();
     let module = |object: &str, action: &str| -> Map<String, Value> {
@@ -311,6 +325,7 @@ async fn publish(
             internal: true,
         });
     }
+    published.extend(refreshed.events(&group));
     published.push(Event {
         name: "cart.updated",
         data: json!({ "id": cart_id }),
