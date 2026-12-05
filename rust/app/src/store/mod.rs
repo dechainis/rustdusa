@@ -6,8 +6,10 @@ pub mod categories;
 pub mod collections;
 pub mod currencies;
 pub mod customers;
+pub mod payment_providers;
 pub mod products;
 pub mod regions;
+pub mod shipping_options;
 pub mod simple;
 
 use crate::{Shared, medusa_http};

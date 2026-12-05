@@ -63,7 +63,14 @@ const JSON_TEXT_COLUMNS: [(&str, &str); 1] = [("product_type", "metadata")];
 const RELATION_ORDER: [(&str, &str, &str); 1] = [("Product", "images", "rank asc")];
 
 /// Entities whose nested levels always carry their primary key, after the fields asked for.
-const ALWAYS_KEYED: [(&str, &str); 1] = [("cart", "ShippingMethod")];
+/// Cause, found in `@medusajs/query`'s `compile.js` (`injectJoinKeys`): a relation named like
+/// one of its module's joiner aliases (`shipping_methods`, `service_zone`, `fulfillment_set`)
+/// is joined as `{ foreignKey: "<alias>_id", primaryKey: "id" }`, which adds `id` to the child.
+const ALWAYS_KEYED: [(&str, &str); 3] = [
+    ("cart", "ShippingMethod"),
+    ("fulfillment", "ServiceZone"),
+    ("fulfillment", "FulfillmentSet"),
+];
 
 /// One entity's rows at a level of the tree, with the relations loaded under them.
 struct Level {

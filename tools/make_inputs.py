@@ -184,3 +184,32 @@ write("writes.jsonl", [
     ("address update", "POST", "/store/customers/me/addresses/${ADDRESS}", AUTH, {"city": "Potsdam"}),
     ("address delete", "DELETE", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
 ])
+
+# Checkout reads: shipping options for a cart and payment providers for a region, answered in
+# Rust, and the variants left to Medusa (fields, pages, bad parameters, no key).
+so = "/store/shipping-options?cart_id="
+pp = "/store/payment-providers?region_id="
+write("zz-shipping-options.jsonl", [
+    ("options cart with address", "GET", so + "${CART_READY}", KEY, None),
+    ("options cart with items", "GET", so + "${CART_ITEMS}", KEY, None),
+    ("options empty cart", "GET", so + "${CART_EMPTY}", KEY, None),
+    ("options completed cart", "GET", so + "${CART_DONE}", KEY, None),
+    ("options for returns", "GET", so + "${CART_READY}&is_return=true", KEY, None),
+    ("options not for returns", "GET", so + "${CART_ITEMS}&is_return=false", KEY, None),
+    ("options missing cart", "GET", so + "cart_missing", KEY, None),
+    ("options with fields", "GET", so + "${CART_READY}&fields=%2Bmetadata", KEY, None),
+    ("options with limit", "GET", so + "${CART_READY}&limit=1", KEY, None),
+    ("options bad is_return", "GET", so + "${CART_READY}&is_return=yes", KEY, None),
+    ("options no cart", "GET", "/store/shipping-options", KEY, None),
+    ("options no key", "GET", so + "${CART_READY}", {}, None),
+    ("providers", "GET", pp + "${REGION}", KEY, None),
+    ("providers fields enabled", "GET", pp + "${REGION}&fields=is_enabled", KEY, None),
+    ("providers fields minus enabled", "GET", pp + "${REGION}&fields=-is_enabled", KEY, None),
+    ("providers page", "GET", pp + "${REGION}&limit=1&offset=0", KEY, None),
+    ("providers past the end", "GET", pp + "${REGION}&offset=1", KEY, None),
+    ("providers unknown region", "GET", pp + "reg_missing", KEY, None),
+    ("providers empty region", "GET", pp, KEY, None),
+    ("providers no region", "GET", "/store/payment-providers", KEY, None),
+    ("providers order", "GET", pp + "${REGION}&order=id", KEY, None),
+    ("providers star", "GET", pp + "${REGION}&fields=*", KEY, None),
+])

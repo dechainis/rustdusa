@@ -105,6 +105,14 @@ fn router(state: Shared) -> Router {
             "/store/customers/me/addresses/{id}",
             read(store::customers::address),
         )
+        .route(
+            "/store/shipping-options",
+            read(store::shipping_options::list),
+        )
+        .route(
+            "/store/payment-providers",
+            read(store::payment_providers::list),
+        )
         .route("/store/products", read(store::products::list))
         .route(
             "/store/product-tags",
