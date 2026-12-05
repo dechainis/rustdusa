@@ -106,31 +106,99 @@ Sources (under `node_modules/@medusajs/`):
   updated and compensated: the row comes back with its old values but a new `updated_at`, and
   no event is published (`zz-cart-update-014-completed-cart`).
 
+## Addresses
+
+What `shipping_address` and `billing_address` do (sources above, plus
+`utils/dist/common/get-selects-and-relations-from-object-array.js`, `common-validators/common.js`
+(`AddressPayload`) and `cart/dist/models/address.js`). Checked by `scenarios/cart-address.json`
+and `zz-taxes-addresses-*`.
+
+- The body's address is `AddressPayload` (`first_name`, `last_name`, `phone`, `company`,
+  `address_1`, `address_2`, `city`, `country_code`, `province`, `postal_code`: strings or null;
+  `metadata`: a record or null) merged with an optional `id`. Quirk: `.merge()` drops
+  `.strict()`, so an unknown key in an address is **stripped, not refused**: `{ "street": "x" }`
+  creates an empty address row (200). `null` for the address itself is a 400.
+- Without an `id`, each address is a **new `cart_address` row** with the fields given (the rest
+  `null`, `metadata` as given, `{}` included), created with the cart's update, and the cart's
+  `shipping_address_id` / `billing_address_id` point to it. The old row stays as it was,
+  unlinked, even when the new address is identical. Event `cart.address.created` (the cart
+  module's, `object: "address"`) per row; seen in Medusa's log billing before shipping.
+- With an `id`, `updateCartsStep` updates that address in place (`updateAddresses`; 404
+  `Address with id "<id>" not found` when it does not exist). Not ported.
+- A shipping `country_code` must be one of the region's countries, **compared as given**
+  (`iso_2` is lower case): `DE` is a 400 `Country with code DE is not within region Europe`. The
+  billing address is not checked at all and is stored as given (`FR` stays `FR`). A shipping
+  address without a country in a region of one country gets that country.
+- `updateCartsStep` walks the update data (`getSelectsAndRelationsFromObjectArray`) to choose
+  what to read before updating: a `null` directly inside an array anywhere in it (in `metadata`
+  of the cart or of an address) throws `Cannot convert undefined or null to object`, a 500,
+  after which the workflow is compensated. The port refuses such arrays in every metadata.
+- `taxRelevantAddressChanged` (the forced refresh): a shipping address whose country (lower
+  case; a `null` country does not count), province, postal code or city is given (`null`
+  included) and differs from the current address's (when the cart has none, any of them given).
+  Forced, every item is priced again (`updateLineItemsStep` writes only what changed: an item
+  whose own fields and price come back the same is not touched, and no event is published for
+  it) and the tax lines are recomputed ([taxes.md](taxes.md)). A billing address, or a shipping
+  address with only names, phone, company or address lines, does not force anything.
+
+Seen (`cart-address` scenario and a lab run): a German address on a cart with one item of a
+plain price, in the fixture (tax regions without rates): one `cart_address` row, the cart row
+(`shipping_address_id`, `updated_at`), no change on the item, no tax line; events
+`cart.address.created`, `cart.cart.updated`, `cart.updated`. With an email as well: the guest
+customer first (`customer.customer.created`). With both addresses: two rows, two
+`cart.address.created`.
+
+## The customer when the body has no email
+
+`findOrCreateCustomerStep` runs with the cart's `customer_id` and the cart's email:
+- no customer and no email: nothing;
+- no customer but an email: the first guest with that email, else **a new guest** (not linked);
+- a customer (404 if it is gone): kept when it is registered (`has_account`) or its email is the
+  cart's email in lower case (`validateEmail`, which also throws on an invalid email); otherwise
+  the first guest with the cart's email, else a new guest. Without an email in the body the cart
+  is not relinked.
+
 ## Ported
 
-A request is answered in Rust when it is anonymous, JSON, its body is `{ email }`,
-`{ metadata }` or both, and:
+A request is answered in Rust when it is anonymous, JSON, its body holds any of `email`,
+`metadata`, `shipping_address`, `billing_address` and nothing else, and:
 - the email is plain (letters and digits joined by `._+-`, a domain of plain labels, a final
-  label of letters) and no live customer has it (any case);
+  label of letters) and no live customer has it (any case); the cart then has no customer;
+- without an email: the cart has no email and no customer, or its customer is live and either
+  registered or a guest with the cart's email (lower case, plain);
 - the metadata is a non-empty object of strings without NUL, booleans, nulls, safe integers,
-  and arrays/objects of those, no `__proto__`; the cart's current metadata is of the same kind;
-  without an email, the merge must change something;
-- the cart is open, has no customer, no shipping or billing address, no locale, its region and
-  sales channel are live (the channel enabled) and its currency is its region's; without an
-  email in the body it has no email either;
+  and arrays/objects of those (no `null` directly in an array), no `__proto__`; the cart's
+  current metadata is of the same kind; with nothing else in the body, the merge must change
+  something;
+- an address is a non-empty object of the keys above, without `id`, strings without NUL or
+  `null`, a metadata as above or `null`, and not an empty country; a shipping country is one of
+  the region's, as given; a shipping address without a country is not in a region of one
+  country;
+- the cart is open, has no locale, its region and sales channel are live (the channel enabled),
+  its currency is its region's, and its shipping address, if any, is live;
 - no shipping method, payment collection, promotion, item adjustment or item tax line on the
-  cart, and no automatic promotion in the store (so the refresh writes nothing).
+  cart, and no automatic promotion in the store (so the promotions and payment refresh write
+  nothing);
+- when the shipping address forces the refresh: every live item has a variant of a published
+  product, no custom or compare-at price, a metadata, the product's id and gift card flag, no
+  `null` field the variant would fill in, and the variant's one plain price for its quantity
+  gives back its `unit_price`, `raw_unit_price` and `is_tax_inclusive`; the cart has no live tax
+  line (deleted items included), and the new country has no rate ([taxes.md](taxes.md)).
 
-Then: the guest customer (for an email), one UPDATE of the cart (`email`, `customer_id`,
-`metadata` as given, `updated_at`), and the events `customer.customer.created` (with an
-email), `cart.cart.updated`, `cart.updated`, in one transaction that locks the cart row.
+Then: the guest customer (for an email), the address rows, one UPDATE of the cart (`email`,
+`customer_id`, `metadata` as merged, `shipping_address_id`, `billing_address_id`,
+`updated_at`), and the events `customer.customer.created` (with an email),
+`cart.address.created` (billing, then shipping), `cart.cart.updated`, `cart.updated`, in one
+transaction that locks the cart row.
 
 ## Left to Medusa
 
-`region_id` (region change, re-pricing, custom-price deletion), addresses (address rows, tax
-lines through the tax module), `sales_channel_id`, `promo_codes` (the promotion module),
-`locale` (translations), `additional_data`, `null` values, `{}` metadata, a metadata that would
-not change the row, an email a customer already has (linking an existing guest or registered
-customer), a cart with a customer, and everything the refresh would write.
+`region_id` (region change, re-pricing, custom-price deletion), addresses with an `id`, tax
+lines that would be written or removed (any rate for the shipping country), items that the
+re-pricing would change, `sales_channel_id`, `promo_codes` (the promotion module), `locale`
+(translations), `additional_data`, `null` values, `{}` metadata, a metadata that would not
+change the row, an email a customer already has (linking an existing guest or registered
+customer), an email on a cart with a customer, a customer Medusa would replace, and everything
+the refresh would write.
 
 Open: the lock (as in [add-to-cart.md](add-to-cart.md)).

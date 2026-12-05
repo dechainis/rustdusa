@@ -1,0 +1,197 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=1&region_id=${region}",
+      "capture": { "variant": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant}", "quantity": 2 }
+    },
+    {
+      "name": "taxes without address",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes"
+    },
+    {
+      "name": "shipping address",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana", "last_name": "Paz", "address_1": "Calle 1", "city": "Berlin",
+          "country_code": "de", "postal_code": "10115", "phone": "+49 30 000000"
+        }
+      }
+    },
+    {
+      "name": "same shipping address again",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,shipping_address_id,*shipping_address,total",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana", "last_name": "Paz", "address_1": "Calle 1", "city": "Berlin",
+          "country_code": "de", "postal_code": "10115", "phone": "+49 30 000000"
+        }
+      }
+    },
+    {
+      "name": "same address, lower case country",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,shipping_address_id,*shipping_address,total",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana", "last_name": "Paz", "address_1": "Calle 2", "city": "Berlin",
+          "country_code": "de", "postal_code": "10115", "province": null, "metadata": {}
+        }
+      }
+    },
+    {
+      "name": "billing only",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,*billing_address,*shipping_address",
+      "body": {
+        "billing_address": {
+          "first_name": "Bo", "company": "", "address_1": "Main 2", "country_code": "FR",
+          "metadata": { "door": "2B", "floor": 3, "tags": ["a", true], "note": null }
+        }
+      }
+    },
+    {
+      "name": "billing with null in a metadata array",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "billing_address": { "first_name": "Bo", "metadata": { "tags": ["a", null] } } }
+    },
+    {
+      "name": "taxes",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes?fields=id,total,tax_total,*items"
+    },
+    {
+      "name": "taxes empty body",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes",
+      "body": {}
+    },
+    {
+      "name": "taxes body with fields",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes",
+      "body": { "fields": "id" }
+    },
+    {
+      "name": "taxes body unknown key",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes",
+      "body": { "foo": 1 }
+    },
+    {
+      "name": "checkout: email and both addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,email,customer_id,*customer,*shipping_address,*billing_address",
+      "body": {
+        "email": "Address.Buyer@Example.com",
+        "shipping_address": {
+          "first_name": "Ana", "address_1": "Rue 1", "city": "Paris", "country_code": "fr",
+          "postal_code": "75001"
+        },
+        "billing_address": {
+          "first_name": "Ana", "address_1": "Rue 1", "city": "Paris", "country_code": "fr",
+          "postal_code": "75001"
+        }
+      }
+    },
+    {
+      "name": "metadata with a guest customer",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "metadata": { "step": "delivery" } }
+    },
+    {
+      "name": "shipping address with a guest customer",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "first_name": "Ana", "city": "Lyon", "country_code": "fr" } }
+    },
+    {
+      "name": "shipping name only",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,*shipping_address",
+      "body": { "shipping_address": { "first_name": "Ana", "last_name": null } }
+    },
+    {
+      "name": "taxes on an address without country",
+      "method": "POST",
+      "path": "/store/carts/${cart}/taxes"
+    },
+    {
+      "name": "upper case country",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "country_code": "DE" } }
+    },
+    {
+      "name": "country outside the region",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "country_code": "us" } }
+    },
+    {
+      "name": "address with an id",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "id": "caaddr_missing", "city": "Uppsala" } }
+    },
+    {
+      "name": "address with an unknown key",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "street": "Main 1" } }
+    },
+    {
+      "name": "second cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart2": "cart.id" }
+    },
+    {
+      "name": "empty cart: shipping address",
+      "method": "POST",
+      "path": "/store/carts/${cart2}?fields=id,*shipping_address,*items",
+      "body": { "shipping_address": { "country_code": "dk", "postal_code": "", "city": null } }
+    },
+    {
+      "name": "empty cart: taxes",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/taxes"
+    },
+    {
+      "name": "empty cart: city only",
+      "method": "POST",
+      "path": "/store/carts/${cart2}",
+      "body": { "shipping_address": { "city": "Aarhus" } }
+    },
+    {
+      "name": "taxes on a missing cart",
+      "method": "POST",
+      "path": "/store/carts/cart_missing/taxes"
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    { "name": "read second cart", "path": "/store/carts/${cart2}" }
+  ]
+}
