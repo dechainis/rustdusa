@@ -10,7 +10,8 @@
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
   zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
   zz-store-shipping-methods.jsonl  choosing a shipping method, after the chain above
-  zzz-customer-writes.jsonl  the logged-in customer's updates and addresses, recorded last
+  zzz-customer-writes.jsonl  the logged-in customer's updates and addresses
+  zzzz-store-promotions.jsonl  cart promotion codes, on a cart of their own, recorded last
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -28,7 +29,7 @@ PG = os.environ.get("RUSTDUSA_PG_CONTAINER", "rustdusa-pg")
 
 
 def sql(q):
-    out = subprocess.run(["docker", "exec", PG, "psql", "-U", "postgres", "-d", "rustdusa_fixture", "-AtX", "-c", q],
+    out = subprocess.run(["docker", "exec", PG, "psql", "-U", "postgres", "-d", os.environ.get("RUSTDUSA_TEMPLATE", "rustdusa_fixture"), "-AtX", "-c", q],
                          capture_output=True, text=True, check=True)
     return out.stdout.strip().split("\n")[0]
 
@@ -531,4 +532,46 @@ write("zzz-customer-writes.jsonl", [
     ("create customer unknown identity", "POST", "/store/customers", actorless("authid_missing"),
      {"email": "zzz-1@example.com"}),
     ("create customer no token", "POST", "/store/customers", KEY, {"email": "zzz-2@example.com"}),
+])
+
+# Cart promotions (rust/app/src/store/cart_promotions.rs), with the fixture's promotions
+# (reference/src/scripts/seed-promotions.ts) on CART_PROMO, the fixture's cart with one item (four
+# Kraft gift wraps) that no other file touches. Named zzzz- to record last, so no other case sees
+# its writes. One item, because two adjustments made in one request (one millisecond) get ULIDs
+# whose order differs between runs, and each case's rows are compared in order: several codes at
+# once, and carts with several items, are checked by scenarios/cart-promotions.json.
+V["CART_PROMO"] = first("cart", "metadata->>'fixture' = 'promotions'")
+promo = "/store/carts/${CART_PROMO}/promotions"
+pf = promo + ("?fields=id,total,subtotal,discount_total,discount_subtotal,item_total,item_discount_total,"
+              "promotions.id,promotions.code,promotions.is_automatic,promotions.application_method.value,"
+              "promotions.application_method.type")
+codes = lambda *c: {"promo_codes": list(c)}
+write("zzzz-store-promotions.jsonl", [
+    ("add unknown code", "POST", promo, KEY, codes("NOPE")),
+    ("add code in lower case", "POST", promo, KEY, codes("pct10")),
+    ("add percentage across", "POST", pf, KEY, codes("PCT10")),
+    ("add the same code again", "POST", pf, KEY, codes("PCT10")),
+    ("remove it", "DELETE", pf, KEY, codes("PCT10")),
+    ("remove when none", "DELETE", pf, KEY, codes("PCT10")),
+    ("add fixed each", "POST", pf, KEY, codes("FIX5EACH")),
+    ("replace with nothing", "POST", pf, KEY, codes()),
+    ("add fixed across order", "POST", pf + ",*items", KEY, codes("ORDER15")),
+    ("remove fixed across order", "DELETE", pf, KEY, codes("ORDER15")),
+    ("add again after removing", "POST", promo, KEY, codes("PCT10")),
+    ("add draft code beside it", "POST", pf, KEY, codes("DRAFT20")),
+    ("add shipping code beside it", "POST", pf, KEY, codes("SHIPFREE")),
+    ("remove unknown code", "DELETE", pf, KEY, codes("NOPE")),
+    ("remove with raw totals", "DELETE", promo + "?fields=id,raw_total", KEY, codes("PCT10")),
+    ("add logged in", "POST", promo, AUTH, codes("PCT10")),
+    ("remove short fields", "DELETE", promo + "?fields=id,promotions.code,total", KEY, codes("PCT10")),
+    ("add short fields", "POST", promo + "?fields=id,promotions.code,total", KEY, codes("FIX5EACH")),
+    ("add empty body", "POST", promo, KEY, {}),
+    ("add codes not a list", "POST", promo, KEY, {"promo_codes": "PCT10"}),
+    ("add unknown key", "POST", promo, KEY, {"promo_codes": ["PCT10"], "foo": 1}),
+    ("add no key", "POST", promo, {}, codes("PCT10")),
+    ("remove no body", "DELETE", promo, KEY, None),
+    ("add on completed cart", "POST", "/store/carts/${CART_DONE}/promotions", KEY, codes("PCT10")),
+    ("add on missing cart", "POST", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
+    ("remove on missing cart", "DELETE", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
+    ("read after promotions", "GET", "/store/carts/${CART_PROMO}", KEY, None),
 ])

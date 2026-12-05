@@ -119,6 +119,11 @@ fn router(state: Shared) -> Router {
         )
         // ported: POST, DELETE
         .route(
+            "/store/carts/{id}/promotions",
+            axum::routing::any(store::cart_promotions::promotions),
+        )
+        // ported: POST, DELETE
+        .route(
             "/store/carts/{id}/line-items/{line_id}",
             axum::routing::any(store::cart_items::line_item),
         )

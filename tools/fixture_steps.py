@@ -70,7 +70,13 @@ call("POST", f"/store/payment-collections/{collection['id']}/payment-sessions", 
 done = call("POST", f"/store/carts/{paid['id']}/complete", {})
 order = done.get("order") or {}
 
+# A cart for the promotion cases: one item, so each request makes at most one adjustment (two
+# made in one millisecond get ULIDs whose order differs between runs).
+kraft = [v["id"] for p in products if p["handle"] == "gift-wrap" for v in p["variants"] if v["sku"] == "WRAP-KRAFT"][0]
+promo = call("POST", "/store/carts", {"region_id": region["id"], "metadata": {"fixture": "promotions"},
+                                      "items": [{"variant_id": kraft, "quantity": 4}]})["cart"]
+
 print(json.dumps({
     "region": region["id"], "customer": customer["id"], "cart_empty": empty["id"], "cart_items": items["id"],
-    "cart_ready": ready["id"], "cart_completed": paid["id"], "order": order.get("id"), "complete_type": done.get("type"),
+    "cart_ready": ready["id"], "cart_completed": paid["id"], "order": order.get("id"), "complete_type": done.get("type"), "cart_promotions": promo["id"],
 }, indent=1))
