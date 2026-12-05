@@ -227,7 +227,7 @@ async fn enough_stock(
 }
 
 /// Now, as Medusa writes it: JavaScript dates hold milliseconds.
-pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn now() -> chrono::DateTime<chrono::Utc> {
     let now = chrono::Utc::now();
     now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
 }
