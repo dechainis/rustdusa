@@ -1,0 +1,107 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=1&region_id=${region}",
+      "capture": { "variant": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant}", "quantity": 2 }
+    },
+    {
+      "name": "list options without address",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": { "option1": "shipping_options.0.id", "option2": "shipping_options.1.id" }
+    },
+    {
+      "name": "choose a method without address",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "${option1}" }
+    },
+    {
+      "name": "set shipping address",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    { "name": "list options with address", "path": "/store/shipping-options?cart_id=${cart}" },
+    {
+      "name": "replace the method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "${option2}" }
+    },
+    {
+      "name": "choose again with fields",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,total,shipping_total,*shipping_methods",
+      "body": { "option_id": "${option1}" }
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    {
+      "name": "read shipping totals",
+      "path": "/store/carts/${cart}?fields=id,total,subtotal,tax_total,shipping_total,shipping_subtotal,shipping_tax_total,original_shipping_total,*shipping_methods"
+    },
+    {
+      "name": "unknown option",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "so_does_not_exist" }
+    },
+    {
+      "name": "options as an array",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": [{ "option_id": "${option2}" }]
+    },
+    {
+      "name": "method data",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "${option2}", "data": { "note": "door" } }
+    },
+    {
+      "name": "empty cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart2": "cart.id" }
+    },
+    {
+      "name": "method on an empty cart",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/shipping-methods?fields=id,total,item_total,shipping_total,*shipping_methods",
+      "body": { "option_id": "${option2}" }
+    },
+    { "name": "read empty cart", "path": "/store/carts/${cart2}" },
+    {
+      "name": "unknown cart",
+      "method": "POST",
+      "path": "/store/carts/cart_01AAAAAAAAAAAAAAAAAAAAAAAA/shipping-methods",
+      "body": { "option_id": "${option1}" }
+    }
+  ]
+}
