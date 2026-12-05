@@ -14,6 +14,7 @@
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
 mod auth;
+mod auth_routes;
 mod decimal;
 mod events;
 mod fields;
@@ -85,6 +86,15 @@ async fn main() {
 
 fn router(state: Shared) -> Router {
     Router::new()
+        .route(
+            "/auth/customer/emailpass",
+            write("POST", auth_routes::login),
+        )
+        .route(
+            "/auth/customer/emailpass/register",
+            write("POST", auth_routes::register),
+        )
+        .route("/auth/token/refresh", write("POST", auth_routes::refresh))
         .route("/store/product-categories", read(store::categories::list))
         .route(
             "/store/product-categories/{id}",

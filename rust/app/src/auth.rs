@@ -48,7 +48,7 @@ pub fn bearer(headers: &HeaderMap, secret: Option<&str>, actor_type: &str) -> Op
     })
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -57,7 +57,7 @@ fn now() -> i64 {
 
 /// The claims of an HS256 JWT with a valid signature that has not expired, as `jsonwebtoken`'s
 /// `verify` accepts it (`exp` and `nbf` in whole seconds, no leeway).
-fn verify(token: &str, secret: &[u8], now: i64) -> Option<Value> {
+pub(crate) fn verify(token: &str, secret: &[u8], now: i64) -> Option<Value> {
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let mut parts = token.split('.');
     let (head, body, sig) = (parts.next()?, parts.next()?, parts.next()?);
