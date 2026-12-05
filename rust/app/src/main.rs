@@ -12,10 +12,14 @@
 //! - `REDIS_URL`: Medusa's Redis, where the events of the writes served here are published
 //! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
+//! - `RUSTDUSA_AUTH=off`: forward every `/auth` route to Medusa (the rest stays ported)
+//! - `COOKIE_SECRET`: Medusa's `http.cookieSecret`, to sign and read session cookies
 
 mod admin;
 mod auth;
+mod auth_reset;
 mod auth_routes;
+mod auth_session;
 mod decimal;
 mod events;
 mod fields;
@@ -179,6 +183,16 @@ fn router(state: Shared) -> Router {
             )),
         )
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
+        .route(
+            "/auth/customer/emailpass/reset-password",
+            write("POST", auth_reset::reset_password),
+        )
+        .route(
+            "/auth/customer/emailpass/update",
+            write("POST", auth_reset::update),
+        )
+        // ported: POST, DELETE
+        .route("/auth/session", axum::routing::any(auth_session::session))
         .route("/store/product-categories", read(store::categories::list))
         .route(
             "/store/product-categories/{id}",

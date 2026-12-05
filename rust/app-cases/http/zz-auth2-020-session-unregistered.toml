@@ -1,0 +1,20 @@
+[request]
+method = "POST"
+path = "/auth/session"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6IiIsImFjdG9yX3R5cGUiOiJjdXN0b21lciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfenphdXRoMiIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnt9LCJ1c2VyX21ldGFkYXRhIjp7fSwiaWF0IjoxNzk2NDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.1cHdsCu3KlZ6aQax7BdaOZmyMzyBC_wPQqd3kfqbE-g"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

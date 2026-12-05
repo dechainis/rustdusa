@@ -7,6 +7,7 @@
   items.jsonl    adding line items: the cases answered in Rust and the ones left to Medusa
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
   zz-auth.jsonl  customer login, registration and token refresh, with emails of its own
+  zz-auth2.jsonl  password reset and update, sessions, with emails of its own
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
   zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
   zz-store-shipping-methods.jsonl  choosing a shipping method, after the chain above
@@ -691,4 +692,67 @@ write("zz-customer-carts.jsonl", [
     ("transfer missing cart", "POST", "/store/carts/cart_missing/customer", AUTH, {}),
     ("transfer missing customer", "POST", "/store/carts/${CART_READY}/customer", MISSING, {}),
     ("transfer raw totals", "POST", "/store/carts/${CART_READY}/customer?fields=id,raw_total", READY, {}),
+])
+
+# The rest of customer auth (rust/app/src/auth_reset.rs, auth_session.rs): password reset and
+# update, and sessions. Its own emails. A reset token travels only in its event, so the update
+# with a live token is left to scenarios/auth-sessions.json; here the tokens are forged with the
+# reference's JWT secret and match no stored reset token. Named zz-auth2 to record right after
+# zz-auth (one reset for all); nothing in it depends on what the files before leave.
+reset, update = "/auth/customer/emailpass/reset-password", "/auth/customer/emailpass/update"
+
+
+def bearer(claims):
+    return {**KEY, "authorization": "Bearer " + jwt(claims)}
+
+
+def reset_token(**claims):
+    return bearer({"entity_id": "zz-auth2-1@example.com", "provider": "emailpass", "actor_type": "customer",
+                   "purpose": "reset", "iat": 1796400000, "exp": 4102444800,
+                   "jti": "00000000-0000-4000-8000-000000000000", **claims})
+
+
+unregistered = bearer({
+    "actor_id": "", "actor_type": "customer", "auth_identity_id": "authid_zzauth2", "auth_provider": "emailpass",
+    "mfa_enabled": False, "mfa_challenge_completed_at": None, "app_metadata": {}, "user_metadata": {},
+    "iat": 1796400000, "exp": 4102444800,
+})
+expired = bearer({"actor_id": V["CUSTOMER"], "actor_type": "customer", "auth_identity_id": identity,
+                  "iat": 1700000000, "exp": 1700000001})
+mfa = bearer({"actor_id": V["CUSTOMER"], "actor_type": "customer", "auth_identity_id": identity,
+              "auth_provider": "emailpass", "mfa_enabled": True, "mfa_challenge_completed_at": None,
+              "iat": 1796400000, "exp": 4102444800})
+new_password = {"password": "thirteen grey owls"}
+write("zz-auth2.jsonl", [
+    ("register", "POST", "/auth/customer/emailpass/register", KEY, creds("zz-auth2-1@example.com", "twelve grey owls")),
+    ("reset", "POST", reset, KEY, {"identifier": "zz-auth2-1@example.com"}),
+    ("reset again with metadata", "POST", reset, KEY,
+     {"identifier": "zz-auth2-1@example.com", "metadata": {"url": "https://shop.example.com", "n": 1.0}}),
+    ("reset unknown email", "POST", reset, KEY, {"identifier": "zz-auth2-0@example.com"}),
+    ("reset empty identifier", "POST", reset, KEY, {"identifier": ""}),
+    ("reset no identifier", "POST", reset, KEY, {"email": "zz-auth2-1@example.com"}),
+    ("reset unknown key", "POST", reset, KEY, {"identifier": "zz-auth2-1@example.com", "x": 1}),
+    ("reset metadata null", "POST", reset, KEY, {"identifier": "zz-auth2-1@example.com", "metadata": None}),
+    ("reset with query", "POST", reset + "?x=1", KEY, {"identifier": "zz-auth2-1@example.com"}),
+    ("reset user actor", "POST", "/auth/user/emailpass/reset-password", KEY, {"identifier": "zz-auth2-1@example.com"}),
+    ("update no token", "POST", update, KEY, new_password),
+    ("update login token", "POST", update, AUTH, new_password),
+    ("update unknown reset token", "POST", update, reset_token(), new_password),
+    ("update reset token of another actor", "POST", update, reset_token(actor_type="user"), new_password),
+    ("update token without purpose", "POST", update, reset_token(purpose="login"), new_password),
+    ("update token without jti", "POST", update, reset_token(jti=""), new_password),
+    ("update empty password", "POST", update, reset_token(), {"password": ""}),
+    ("update expired token", "POST", update, expired, new_password),
+    ("session", "POST", "/auth/session", AUTH, None),
+    ("session unregistered", "POST", "/auth/session", unregistered, None),
+    ("session mfa enabled", "POST", "/auth/session", mfa, None),
+    ("session expired token", "POST", "/auth/session", expired, None),
+    ("session no token", "POST", "/auth/session", KEY, None),
+    ("session with cookie", "POST", "/auth/session", {**AUTH, "cookie": "connect.sid=s%3Anone.x"}, None),
+    ("session json body", "POST", "/auth/session", AUTH, {}),
+    ("session delete bad cookie", "DELETE", "/auth/session", {**KEY, "cookie": "connect.sid=s%3Anone.x"}, None),
+    ("session delete unknown session", "DELETE", "/auth/session",
+     # "none" signed with the reference's cookie secret: a valid cookie for a session never stored.
+     {**KEY, "cookie": "connect.sid=s%3Anone.iiojQbm9pSVKqVewN4EGsJalZUtnT1pkAwhAQf7f7R4"}, None),
+    ("session get", "GET", "/auth/session", KEY, None),
 ])

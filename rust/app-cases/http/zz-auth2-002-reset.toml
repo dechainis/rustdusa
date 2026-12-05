@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/auth/customer/emailpass/reset-password"
+body = '{"identifier": "zz-auth2-1@example.com"}'
+
+[request.headers]
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 201
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "text/plain; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

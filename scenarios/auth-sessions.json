@@ -1,0 +1,307 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}",
+    "x-forwarded-proto": "https"
+  },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password",
+    "provider_identity.provider_metadata.password_updated_at",
+    "auth_password_reset_token.token_hash"
+  ],
+  "compare_headers": [
+    "set-cookie"
+  ],
+  "steps": [
+    {
+      "name": "register",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": {
+        "email": "sol@example.com",
+        "password": "four quiet rivers"
+      },
+      "capture": {
+        "registration": "token"
+      }
+    },
+    {
+      "name": "a session for the registration token, before the customer exists",
+      "method": "POST",
+      "path": "/auth/session",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "capture": {
+        "unregistered": "header:set-cookie"
+      }
+    },
+    {
+      "name": "Medusa creates the customer with that session",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "cookie": "${unregistered}"
+      },
+      "body": {
+        "email": "sol@example.com",
+        "first_name": "Sol",
+        "last_name": "Quispe"
+      }
+    },
+    {
+      "name": "log in",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "sol@example.com",
+        "password": "four quiet rivers"
+      },
+      "capture": {
+        "login": "token"
+      }
+    },
+    {
+      "name": "a session over plain HTTP: stored, but no cookie goes out",
+      "method": "POST",
+      "path": "/auth/session",
+      "headers": {
+        "authorization": "Bearer ${login}",
+        "x-forwarded-proto": null
+      }
+    },
+    {
+      "name": "a session for the login token",
+      "method": "POST",
+      "path": "/auth/session",
+      "headers": {
+        "authorization": "Bearer ${login}"
+      },
+      "capture": {
+        "session": "header:set-cookie"
+      }
+    },
+    {
+      "name": "Medusa reads the session rustdusa made",
+      "direct": true,
+      "method": "GET",
+      "path": "/store/customers/me?fields=id,email",
+      "headers": {
+        "cookie": "${session}"
+      }
+    },
+    {
+      "name": "the session's customer through the front door",
+      "method": "GET",
+      "path": "/store/customers/me?fields=id,email",
+      "headers": {
+        "cookie": "${session}"
+      }
+    },
+    {
+      "name": "log out",
+      "method": "DELETE",
+      "path": "/auth/session",
+      "headers": {
+        "cookie": "${session}"
+      }
+    },
+    {
+      "name": "the cookie no longer works",
+      "method": "GET",
+      "path": "/store/customers/me?fields=id",
+      "headers": {
+        "cookie": "${session}"
+      }
+    },
+    {
+      "name": "log out again",
+      "method": "DELETE",
+      "path": "/auth/session",
+      "headers": {
+        "cookie": "${session}"
+      }
+    },
+    {
+      "name": "Medusa makes a session",
+      "direct": true,
+      "method": "POST",
+      "path": "/auth/session",
+      "headers": {
+        "authorization": "Bearer ${login}"
+      },
+      "capture": {
+        "medusa_session": "header:set-cookie"
+      }
+    },
+    {
+      "name": "log out of the session Medusa made",
+      "method": "DELETE",
+      "path": "/auth/session",
+      "headers": {
+        "cookie": "${medusa_session}"
+      }
+    },
+    {
+      "name": "Medusa no longer knows that session",
+      "direct": true,
+      "method": "GET",
+      "path": "/store/customers/me?fields=id",
+      "headers": {
+        "cookie": "${medusa_session}"
+      }
+    },
+    {
+      "name": "a session with a cookie already sent",
+      "method": "POST",
+      "path": "/auth/session",
+      "headers": {
+        "authorization": "Bearer ${login}",
+        "cookie": "${unregistered}"
+      }
+    },
+    {
+      "name": "log out without a cookie",
+      "method": "DELETE",
+      "path": "/auth/session"
+    },
+    {
+      "name": "ask for a reset of an unknown email",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/reset-password",
+      "body": {
+        "identifier": "nobody@example.com"
+      }
+    },
+    {
+      "name": "ask for a reset",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/reset-password",
+      "body": {
+        "identifier": "sol@example.com"
+      },
+      "capture_event": {
+        "first_reset": "auth.password_reset:data.token"
+      }
+    },
+    {
+      "name": "ask again, with metadata",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/reset-password",
+      "body": {
+        "identifier": "sol@example.com",
+        "metadata": {
+          "callback": "https://shop.example.com/reset",
+          "attempt": 2.0
+        }
+      },
+      "capture_event": {
+        "reset": "auth.password_reset:data.token"
+      }
+    },
+    {
+      "name": "the first token was replaced",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": {
+        "authorization": "Bearer ${first_reset}"
+      },
+      "body": {
+        "password": "five loud rivers"
+      }
+    },
+    {
+      "name": "a login token is not a reset token",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": {
+        "authorization": "Bearer ${login}"
+      },
+      "body": {
+        "password": "five loud rivers"
+      }
+    },
+    {
+      "name": "update the password",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": {
+        "authorization": "Bearer ${reset}"
+      },
+      "body": {
+        "password": "five loud rivers"
+      }
+    },
+    {
+      "name": "the reset token is single use",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": {
+        "authorization": "Bearer ${reset}"
+      },
+      "body": {
+        "password": "six loud rivers"
+      }
+    },
+    {
+      "name": "the old password no longer logs in",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "sol@example.com",
+        "password": "four quiet rivers"
+      }
+    },
+    {
+      "name": "Medusa logs in with the hash rustdusa wrote",
+      "direct": true,
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "sol@example.com",
+        "password": "five loud rivers"
+      }
+    },
+    {
+      "name": "log in with the new password",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "sol@example.com",
+        "password": "five loud rivers"
+      }
+    },
+    {
+      "name": "a reset with Medusa's token, updated through the front door",
+      "direct": true,
+      "method": "POST",
+      "path": "/auth/customer/emailpass/reset-password",
+      "body": {
+        "identifier": "sol@example.com"
+      },
+      "capture_event": {
+        "medusa_reset": "auth.password_reset:data.token"
+      }
+    },
+    {
+      "name": "update with the token Medusa made",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/update",
+      "headers": {
+        "authorization": "Bearer ${medusa_reset}"
+      },
+      "body": {
+        "password": "seven loud rivers"
+      }
+    },
+    {
+      "name": "Medusa logs in with that password",
+      "direct": true,
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "sol@example.com",
+        "password": "seven loud rivers"
+      }
+    }
+  ]
+}

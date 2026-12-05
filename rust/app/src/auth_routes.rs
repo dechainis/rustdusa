@@ -21,11 +21,11 @@
 //! non-empty strings, an identity with an MFA factor enabled (Medusa starts a challenge), soft
 //! deleted identities, a stored hash this port does not read, and refreshing a token of another
 //! provider, with MFA, without an actor, or issued for an identity whose password was changed
-//! (`password_updated_at`). Sessions (`/auth/session`) are not served here: they live in
-//! express-session's Redis store. This assumes Medusa's default `http` settings for auth (no
-//! `requireActorAssociation`, `authVerificationsPerActor`, `authMethodsPerActor` for customers or
-//! a `user` list without `emailpass`, `jwtOptions` or provider `hashConfig`), and no
-//! `JWT_PUBLIC_KEY`.
+//! (`password_updated_at`). Password reset is in `auth_reset.rs`, sessions in `auth_session.rs`;
+//! `RUSTDUSA_AUTH=off` forwards all of them ([`auth_on`]). This assumes Medusa's default `http`
+//! settings for auth (no `requireActorAssociation`, `authVerificationsPerActor`,
+//! `authMethodsPerActor` for customers or a `user` list without `emailpass`, `jwtOptions` or
+//! provider `hashConfig`), and no `JWT_PUBLIC_KEY`.
 
 use crate::{Shared, auth, medusa_http, store::or_forward};
 use axum::{
@@ -41,8 +41,8 @@ use sha2::{Digest, Sha256};
 
 /// `jwtExpiresIn` by default: `"1d"`.
 const EXPIRES_IN: i64 = 24 * 60 * 60;
-const PROVIDER: &str = "emailpass";
-const ACTOR: &str = "customer";
+pub(crate) const PROVIDER: &str = "emailpass";
+pub(crate) const ACTOR: &str = "customer";
 
 pub async fn login(State(state): State<Shared>, req: Request<Body>) -> Response {
     login_as(state, req, ACTOR).await
@@ -111,13 +111,27 @@ where
 /// Whether this request may be answered here at all: ported routes on, a secret to sign with, no
 /// header only Medusa handles, no cookie (express-session would load and resave a session), no
 /// query string.
-fn servable(state: &Shared, parts: &Parts) -> bool {
+pub(crate) fn servable(state: &Shared, parts: &Parts) -> bool {
+    servable_with_cookie(state, parts) && !parts.headers.contains_key(header::COOKIE)
+}
+
+/// [`servable`] for the one route that reads the session cookie itself (`DELETE /auth/session`).
+pub(crate) fn servable_with_cookie(state: &Shared, parts: &Parts) -> bool {
     state.ported
+        && auth_on()
         && state.jwt_secret.is_some()
         && !public_key_configured()
         && !medusa_http::needs_medusa(&parts.headers)
-        && !parts.headers.contains_key(header::COOKIE)
         && parts.uri.query().is_none()
+}
+
+/// The auth switch: with `RUSTDUSA_AUTH=off`, every `/auth` route is forwarded to Medusa (login,
+/// registration, refresh, password reset and update, sessions), for a store whose auth settings
+/// differ from Medusa's defaults this port assumes. The rest of the ported routes stay on; the
+/// customer routes still verify bearer tokens themselves.
+pub(crate) fn auth_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("RUSTDUSA_AUTH").as_deref() != Ok("off"))
 }
 
 /// With `JWT_PUBLIC_KEY` set, Medusa signs and verifies with the algorithm of its `jwtOptions`.
@@ -227,7 +241,7 @@ async fn password_matches(identity: &Identity, password: String) -> Option<bool>
         .ok()?
 }
 
-fn unauthorized(message: &str) -> Option<Response> {
+pub(crate) fn unauthorized(message: &str) -> Option<Response> {
     Some(medusa_http::json(
         StatusCode::UNAUTHORIZED,
         &json!({ "type": "unauthorized", "message": message }),
@@ -516,7 +530,7 @@ fn claims(
 
 /// False when an object holds a key JavaScript would move (array indices come first in an
 /// object's key order) or treat specially (`__proto__`).
-fn js_key_order(v: &Value) -> bool {
+pub(crate) fn js_key_order(v: &Value) -> bool {
     match v {
         Value::Object(m) => m.iter().all(|(k, v)| {
             let index = (k == "0" || !k.starts_with('0'))
@@ -532,7 +546,7 @@ fn js_key_order(v: &Value) -> bool {
 
 /// `jsonwebtoken.sign` with HS256: `{"alg":"HS256","typ":"JWT"}`, the payload as
 /// `JSON.stringify` writes it, base64url without padding.
-fn sign(claims: &Map<String, Value>, secret: &[u8]) -> Option<String> {
+pub(crate) fn sign(claims: &Map<String, Value>, secret: &[u8]) -> Option<String> {
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let head = b64.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
     let body = b64.encode(serde_json::to_vec(claims).ok()?);
@@ -580,7 +594,7 @@ fn verify_password(stored: &str, password: &str) -> Option<bool> {
 }
 
 /// `Scrypt.kdf(password, { logN: 15, r: 8, p: 1 })` as base64, the emailpass provider's default.
-fn hash_password(password: &str) -> Option<String> {
+pub(crate) fn hash_password(password: &str) -> Option<String> {
     let mut salt = [0u8; 32];
     getrandom::getrandom(&mut salt).ok()?;
     hash_with(password, &salt, 15, 8, 1)

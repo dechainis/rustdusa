@@ -1,0 +1,396 @@
+//! Customer password reset, as Medusa 2.23 answers it (`@medusajs/medusa/dist/api/auth`,
+//! `generateResetPasswordTokenWorkflow` of `@medusajs/core-flows`, the auth module's password reset
+//! tokens and the `emailpass` provider's `update`):
+//!
+//! - `POST /auth/customer/emailpass/reset-password`: always `201 Created`, whether the email has an
+//!   identity or not (the workflow runs with `throwOnError: false`, so nothing tells them apart).
+//!   For a known email, the provider identity's earlier reset tokens are deleted, a new one is
+//!   stored as the SHA-256 of a random `jti` (a v4 UUID) expiring in 15 minutes, and
+//!   `auth.password_reset` is published with `{ entity_id, actor_type, token, metadata }`: the
+//!   token is an HS256 JWT `{ entity_id, provider, actor_type, purpose: "reset", iat, exp, jti }`
+//!   valid for 900 seconds. It only travels in the event (a subscriber mails it).
+//! - `POST /auth/customer/emailpass/update`: with that token as a bearer, consumes the stored
+//!   token (single use) and writes the new password's scrypt hash with `password_updated_at`,
+//!   answering `{ success: true }`; a token that is not a live reset token answers
+//!   `401 Invalid token`.
+//!
+//! What stays Medusa's: a body other than the shapes below, a query string, a cookie, CORS, a token
+//! this port does not verify (expired, another algorithm), soft-deleted identities, a stored
+//! `provider_metadata` that is not an object, and an update body without a password (Medusa then
+//! consumes the token and answers 401). Assumed, as for login: Medusa's default `http` settings
+//! (no `jwtOptions`, no `JWT_PUBLIC_KEY`), no provider `hashConfig`, and no RBAC module (only
+//! installed on a licensed Medusa Cloud; it adds role checks to the workflow).
+
+use crate::{
+    Shared,
+    auth_routes::{self, ACTOR, PROVIDER, is_json, servable, unauthorized, with_body},
+    events::Event,
+    medusa_http,
+};
+use axum::{
+    body::Body,
+    extract::{Request, State},
+    http::{StatusCode, header, request::Parts},
+    response::Response,
+};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+/// `RESET_PASSWORD_TOKEN_TTL_SECONDS` of the workflow.
+const RESET_TTL: i64 = 15 * 60;
+
+pub async fn reset_password(State(state): State<Shared>, req: Request<Body>) -> Response {
+    with_body(
+        state,
+        req,
+        "reset password",
+        |state, parts, body| async move { reset(&state, &parts, &body).await },
+    )
+    .await
+}
+
+pub async fn update(State(state): State<Shared>, req: Request<Body>) -> Response {
+    with_body(
+        state,
+        req,
+        "update password",
+        |state, parts, body| async move { update_password(&state, &parts, &body).await },
+    )
+    .await
+}
+
+/// The body of a reset request: `{ identifier, metadata? }` as `ResetPasswordRequest` validates
+/// it, with a non-empty identifier and metadata whose key order and numbers JavaScript keeps.
+fn reset_body(body: &[u8]) -> Option<(String, Value)> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let body = value.as_object()?;
+    if body.keys().any(|k| k != "identifier" && k != "metadata") {
+        return None;
+    }
+    let identifier = body.get("identifier")?.as_str()?;
+    let mut metadata = match body.get("metadata") {
+        None => Value::Object(Map::new()),
+        Some(Value::Object(m)) => Value::Object(m.clone()),
+        Some(_) => return None,
+    };
+    if identifier.is_empty()
+        || !auth_routes::js_key_order(&metadata)
+        || !crate::store::js_numbers(&mut metadata)
+    {
+        return None;
+    }
+    Some((identifier.to_owned(), metadata))
+}
+
+async fn reset(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+) -> Result<Option<Response>, sqlx::Error> {
+    if !servable(state, parts)
+        || parts.headers.contains_key(header::AUTHORIZATION)
+        || !is_json(&parts.headers)
+    {
+        return Ok(None);
+    }
+    let (Some((identifier, metadata)), Some(events), Some(secret)) =
+        (reset_body(body), &state.events, state.jwt_secret.as_deref())
+    else {
+        return Ok(None);
+    };
+
+    // `createPasswordResetToken_`: the live provider identity with this email.
+    let row: Option<(String, String, bool, bool)> = sqlx::query_as(
+        "select p.id, p.auth_identity_id, p.deleted_at is not null, a.deleted_at is not null \
+         from provider_identity p join auth_identity a on a.id = p.auth_identity_id \
+         where p.entity_id = $1 and p.provider = $2",
+    )
+    .bind(&identifier)
+    .bind(PROVIDER)
+    .fetch_optional(&state.db)
+    .await?;
+    let (provider_identity, auth_identity) = match row {
+        // No identity (or only a soft-deleted one, which Medusa does not see): the step throws, the
+        // workflow swallows it, and the answer is the same.
+        None | Some((_, _, true, _)) => return Ok(created()),
+        Some((_, _, false, true)) => return Ok(None),
+        Some((id, auth, false, false)) => (id, auth),
+    };
+
+    let Some(jti) = uuid_v4() else {
+        return Ok(None);
+    };
+    let now = ms_now();
+    let expires_at = now + chrono::Duration::seconds(RESET_TTL);
+    let mut tx = state.db.begin().await?;
+    // `invalidatePasswordResetTokens_`: a new token replaces the earlier ones (a hard delete).
+    sqlx::query(
+        "delete from auth_password_reset_token \
+         where provider_identity_id = $1 and deleted_at is null",
+    )
+    .bind(&provider_identity)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "insert into auth_password_reset_token \
+           (id, auth_identity_id, provider_identity_id, entity_id, token_hash, expires_at, \
+            created_at, updated_at) \
+         values ($1, $2, $3, $4, $5, $6, $7, $7)",
+    )
+    .bind(crate::store::new_id("authprt"))
+    .bind(&auth_identity)
+    .bind(&provider_identity)
+    .bind(&identifier)
+    .bind(token_hash(&jti))
+    .bind(expires_at)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let iat = crate::auth::now();
+    let mut claims = Map::new();
+    claims.insert("entity_id".into(), identifier.clone().into());
+    claims.insert("provider".into(), PROVIDER.into());
+    claims.insert("actor_type".into(), ACTOR.into());
+    claims.insert("purpose".into(), "reset".into());
+    claims.insert("iat".into(), iat.into());
+    claims.insert("exp".into(), (iat + RESET_TTL).into());
+    claims.insert("jti".into(), jti.into());
+    let Some(token) = auth_routes::sign(&claims, secret.as_bytes()) else {
+        return Ok(None);
+    };
+    let event = Event {
+        name: "auth.password_reset",
+        data: json!({
+            "entity_id": identifier,
+            "actor_type": ACTOR,
+            "token": token,
+            "metadata": metadata,
+        }),
+        metadata: [(
+            "eventGroupId".to_owned(),
+            ulid::Ulid::new().to_string().into(),
+        )]
+        .into_iter()
+        .collect(),
+        internal: false,
+    };
+    if let Err(err) = events.emit(vec![event]).await {
+        eprintln!("rustdusa: reset password, but auth.password_reset was not published: {err}");
+    }
+    Ok(created())
+}
+
+/// `res.sendStatus(201)`.
+fn created() -> Option<Response> {
+    Some(medusa_http::text(StatusCode::CREATED, "Created"))
+}
+
+/// The update body this port serves: exactly `{ password }`, a non-empty string. (`emailpass`
+/// reads only `password`; without one Medusa consumes the token and answers 401.)
+fn update_body(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let body = value.as_object()?;
+    let password = body.get("password")?.as_str()?;
+    (body.len() == 1 && !password.is_empty()).then(|| password.to_owned())
+}
+
+/// A claim as `validateToken` tests it: `Some(None)` when JavaScript reads it as falsy, `None` for
+/// a value this port does not judge (a number, an object).
+fn truthy_str(claims: &Map<String, Value>, key: &str) -> Option<Option<String>> {
+    match claims.get(key) {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Some(None),
+        Some(Value::String(s)) if s.is_empty() => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(_) => None,
+    }
+}
+
+fn invalid_token() -> Option<Response> {
+    unauthorized("Invalid token")
+}
+
+/// `validateToken` then the update route with the `emailpass` provider.
+async fn update_password(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+) -> Result<Option<Response>, sqlx::Error> {
+    if !servable(state, parts) || !is_json(&parts.headers) {
+        return Ok(None);
+    }
+    let Some(password) = update_body(body) else {
+        return Ok(None);
+    };
+    // A token this port does not verify (missing, expired, another algorithm) is Medusa's.
+    let Some(claims) = auth_routes::bearer_claims(&parts.headers, state.jwt_secret.as_deref())
+    else {
+        return Ok(None);
+    };
+    let (Some(entity_id), Some(jti)) =
+        (truthy_str(&claims, "entity_id"), truthy_str(&claims, "jti"))
+    else {
+        return Ok(None);
+    };
+    // `getAuthContextFromJwtToken` with the route's actor type, then the purpose and the jti.
+    let actor_ok = claims.get("actor_type").and_then(Value::as_str) == Some(ACTOR);
+    let purpose_ok = claims.get("purpose").and_then(Value::as_str) == Some("reset");
+    let (Some(entity_id), Some(jti), true, true) = (entity_id, jti, actor_ok, purpose_ok) else {
+        return Ok(invalid_token());
+    };
+
+    // `consumePasswordResetToken_`.
+    let row: Option<(String, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "select id, provider_identity_id, expires_at from auth_password_reset_token \
+         where token_hash = $1 and deleted_at is null",
+    )
+    .bind(token_hash(&jti))
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((token_id, provider_identity, expires_at)) = row else {
+        return Ok(invalid_token());
+    };
+    if expires_at <= chrono::Utc::now() {
+        sqlx::query("delete from auth_password_reset_token where id = $1")
+            .bind(&token_id)
+            .execute(&state.db)
+            .await?;
+        return Ok(invalid_token());
+    }
+    let identity: Option<(String, String, bool)> = sqlx::query_as(
+        "select provider, entity_id, deleted_at is not null from provider_identity where id = $1",
+    )
+    .bind(&provider_identity)
+    .fetch_optional(&state.db)
+    .await?;
+    match identity {
+        Some((provider, entity, false)) => {
+            if provider != PROVIDER || entity != entity_id {
+                return Ok(invalid_token());
+            }
+        }
+        // A soft-deleted or missing identity: Medusa's `retrieve` throws; left to it.
+        _ => return Ok(None),
+    }
+    // The provider's `update`: the identity it reads back must be the one this port knows.
+    let found: Option<(Option<Value>, bool, i64)> = sqlx::query_as(
+        "select p.provider_metadata, (a.deleted_at is not null or p.deleted_at is not null), \
+                (select count(*) from provider_identity o \
+                  where o.auth_identity_id = a.id and o.provider = $2) \
+         from provider_identity p join auth_identity a on a.id = p.auth_identity_id \
+         where p.id = $1",
+    )
+    .bind(&provider_identity)
+    .bind(PROVIDER)
+    .fetch_optional(&state.db)
+    .await?;
+    let mut provider_metadata = match found {
+        Some((None, false, 1)) | Some((Some(Value::Null), false, 1)) => Map::new(),
+        Some((Some(Value::Object(m)), false, 1)) => m,
+        _ => return Ok(None),
+    };
+    let Ok(Some(hash)) =
+        tokio::task::spawn_blocking(move || auth_routes::hash_password(&password)).await
+    else {
+        return Ok(None);
+    };
+    let now = ms_now();
+    // `{ ...providerMetadata, password, password_updated_at }`.
+    provider_metadata.insert("password".into(), hash.into());
+    provider_metadata.insert("password_updated_at".into(), medusa_http::iso(now).into());
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query("delete from auth_password_reset_token where id = $1")
+        .bind(&token_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "update provider_identity set provider_metadata = $1, updated_at = $2 where id = $3",
+    )
+    .bind(Value::Object(provider_metadata))
+    .bind(now)
+    .bind(&provider_identity)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(medusa_http::json(
+        StatusCode::OK,
+        &json!({ "success": true }),
+    )))
+}
+
+/// `hashVerificationToken_`: SHA-256 of the jti, lower-case hex.
+fn token_hash(jti: &str) -> String {
+    Sha256::digest(jti.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `crypto.randomUUID()`: a random version 4 UUID in lower case.
+fn uuid_v4() -> Option<String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).ok()?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    Some(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+/// Now as a JavaScript date: whole milliseconds.
+fn ms_now() -> chrono::DateTime<chrono::Utc> {
+    let now = chrono::Utc::now();
+    now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_is_node_sha256_hex() {
+        // node -e 'console.log(require("crypto").createHash("sha256").update("abc").digest("hex"))'
+        assert_eq!(
+            token_hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn uuid_is_version_4() {
+        let u = uuid_v4().unwrap();
+        assert_eq!(u.len(), 36);
+        assert_eq!(&u[14..15], "4");
+        assert!(matches!(&u[19..20], "8" | "9" | "a" | "b"));
+        assert_eq!(u, u.to_lowercase());
+    }
+
+    #[test]
+    fn bodies() {
+        assert_eq!(
+            reset_body(br#"{"identifier":"a@b.c"}"#).unwrap(),
+            ("a@b.c".to_owned(), json!({}))
+        );
+        assert_eq!(
+            reset_body(br#"{"identifier":"a@b.c","metadata":{"n":1.0}}"#)
+                .unwrap()
+                .1,
+            json!({ "n": 1 })
+        );
+        assert!(reset_body(br#"{"identifier":""}"#).is_none());
+        assert!(reset_body(br#"{"identifier":"a","x":1}"#).is_none());
+        assert!(reset_body(br#"{"identifier":"a","metadata":null}"#).is_none());
+        assert!(reset_body(br#"{"identifier":"a","metadata":{"1":2}}"#).is_none());
+        assert_eq!(update_body(br#"{"password":"p"}"#).unwrap(), "p");
+        assert!(update_body(br#"{"password":""}"#).is_none());
+        assert!(update_body(br#"{"password":"p","email":"x"}"#).is_none());
+    }
+}
