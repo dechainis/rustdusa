@@ -1,0 +1,193 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 4,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": { "variant_a": "products.0.variants.0.id", "variant_b": "products.1.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_b}", "quantity": 2 }
+    },
+    {
+      "name": "complete without email",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete"
+    },
+    {
+      "name": "email and addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "email": "checkout@example.com",
+        "shipping_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de",
+          "phone": "+49 30 000000"
+        },
+        "billing_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "shipping options",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": { "option": "shipping_options.0.id" }
+    },
+    {
+      "name": "complete without shipping",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete"
+    },
+    {
+      "name": "choose a method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "${option}" }
+    },
+    {
+      "name": "complete without payment",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete"
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" },
+      "capture": { "collection": "payment_collection.id" }
+    },
+    {
+      "name": "create payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "complete",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete",
+      "capture": { "order": "order.id" }
+    },
+    {
+      "name": "complete again",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete"
+    },
+    { "name": "read order", "path": "/store/orders/${order}" },
+    {
+      "name": "read order totals",
+      "path": "/store/orders/${order}?fields=id,display_id,status,total,subtotal,tax_total,shipping_total,item_total,payment_status,fulfillment_status,*items,*shipping_methods"
+    },
+    {
+      "name": "read order fields",
+      "path": "/store/orders/${order}?fields=email,display_id,summary,customer_id,payment_status,fulfillment_status,updated_at"
+    },
+    { "name": "read missing order", "path": "/store/orders/order_missing?fields=id" },
+    { "name": "read completed cart", "path": "/store/carts/${cart}" },
+    {
+      "name": "read collection after completion",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,status,amount,authorized_amount,*payment_sessions",
+      "body": { "cart_id": "${cart}" }
+    },
+    {
+      "name": "add item to a completed cart",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 }
+    },
+    {
+      "name": "create cart for a fields answer",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "email": "second@example.com" },
+      "capture": { "cart2": "cart.id" }
+    },
+    {
+      "name": "add item to second cart",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/line-items",
+      "body": { "variant_id": "${variant_b}", "quantity": 1 }
+    },
+    {
+      "name": "second cart address",
+      "method": "POST",
+      "path": "/store/carts/${cart2}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Luis",
+          "last_name": "Rey",
+          "address_1": "Hauptstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "second cart method",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/shipping-methods",
+      "body": { "option_id": "${option}" }
+    },
+    {
+      "name": "second cart collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart2}" },
+      "capture": { "collection2": "payment_collection.id" }
+    },
+    {
+      "name": "second cart session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection2}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "complete with fields",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/complete?fields=id,display_id,email,status,summary,metadata,currency_code,created_at,payment_status",
+      "capture": { "order2": "order.id" }
+    },
+    {
+      "name": "read second order",
+      "path": "/store/orders/${order2}?fields=id,email,*shipping_address,*billing_address,summary"
+    },
+    { "name": "read second order summary", "path": "/store/orders/${order2}?fields=summary" },
+    {
+      "name": "complete the second cart again",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/complete?fields=id,email"
+    },
+    { "name": "complete a missing cart", "method": "POST", "path": "/store/carts/cart_missing/complete" }
+  ]
+}

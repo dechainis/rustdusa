@@ -17,6 +17,8 @@ const SCRIPT: &str = include_str!("../bullmq/add-prioritized-job.lua");
 /// `EventPriority.DEFAULT` and `EventPriority.LOWEST` (what a module's own events get).
 const PRIORITY_DEFAULT: u32 = 100;
 const PRIORITY_INTERNAL: u32 = 2_097_151;
+/// `EventPriority.CRITICAL`, which a workflow can ask for (`order.placed`).
+pub const PRIORITY_CRITICAL: u32 = 10;
 
 pub struct Event {
     pub name: &'static str,
@@ -57,6 +59,16 @@ impl Events {
     /// Adds one job per event, in order, as Medusa's bus does when a workflow releases its
     /// events.
     pub async fn emit(&self, events: Vec<Event>) -> Result<(), redis::RedisError> {
+        self.emit_prioritized(events.into_iter().map(|e| (e, None)).collect())
+            .await
+    }
+
+    /// As [`Events::emit`], with a priority of its own for the events that carry one (a
+    /// workflow's `emitEventStep` with `options.priority`); the others get the bus's default.
+    pub async fn emit_prioritized(
+        &self,
+        events: Vec<(Event, Option<u32>)>,
+    ) -> Result<(), redis::RedisError> {
         let mut connection = match self.connection().await {
             Ok(c) => c,
             Err(e) => {
@@ -64,7 +76,7 @@ impl Events {
                 return Err(e);
             }
         };
-        for event in events {
+        for (event, own_priority) in events {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
@@ -76,10 +88,10 @@ impl Events {
                 .or_insert_with(|| stamp.clone().into());
             metadata.insert("published_at".into(), stamp.into());
             let data = json!({ "data": event.data, "metadata": metadata }).to_string();
-            let priority = if event.internal {
-                PRIORITY_INTERNAL
-            } else {
-                PRIORITY_DEFAULT
+            let priority = match (own_priority, event.internal) {
+                (Some(p), _) => p,
+                (None, true) => PRIORITY_INTERNAL,
+                (None, false) => PRIORITY_DEFAULT,
             };
 
             let mut invocation = self.script.prepare_invoke();
