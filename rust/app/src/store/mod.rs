@@ -1,6 +1,7 @@
 //! Ported Store API routes.
 
 pub mod cart_items;
+pub mod cart_update;
 pub mod carts;
 pub mod categories;
 pub mod collections;

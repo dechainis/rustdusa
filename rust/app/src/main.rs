@@ -91,7 +91,10 @@ fn router(state: Shared) -> Router {
             read(store::categories::retrieve),
         )
         .route("/store/carts", write("POST", store::carts::create))
-        .route("/store/carts/{id}", read(store::carts::retrieve))
+        .route(
+            "/store/carts/{id}",
+            read_write(store::carts::retrieve, "POST", store::cart_update::update),
+        )
         .route(
             "/store/carts/{id}/line-items",
             write("POST", store::cart_items::add),
@@ -196,6 +199,33 @@ where
         async move {
             if req.method().as_str() == method {
                 handler.call(req, state).await
+            } else {
+                state.upstream.forward(req).await
+            }
+        }
+    })
+}
+
+/// A ported GET route that also ports one other method (`"POST"`) on the same path. Every other
+/// method is forwarded as it came, as with [`read`] and [`write`].
+fn read_write<R, TR, W, TW>(
+    get: R,
+    method: &'static str,
+    other: W,
+) -> axum::routing::MethodRouter<Shared>
+where
+    R: axum::handler::Handler<TR, Shared>,
+    TR: 'static,
+    W: axum::handler::Handler<TW, Shared>,
+    TW: 'static,
+{
+    axum::routing::any(move |State(state): State<Shared>, req: Request<Body>| {
+        let (get, other) = (get.clone(), other.clone());
+        async move {
+            if req.method() == axum::http::Method::GET {
+                get.call(req, state).await
+            } else if req.method().as_str() == method {
+                other.call(req, state).await
             } else {
                 state.upstream.forward(req).await
             }

@@ -6,6 +6,7 @@
   carts.jsonl    a cart read with many `fields`
   items.jsonl    adding line items: the cases answered in Rust and the ones left to Medusa
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
+  zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -183,4 +184,28 @@ write("writes.jsonl", [
     ("address create", "POST", "/store/customers/me/addresses", AUTH, address),
     ("address update", "POST", "/store/customers/me/addresses/${ADDRESS}", AUTH, {"city": "Potsdam"}),
     ("address delete", "DELETE", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
+])
+
+# Updating a cart (POST /store/carts/:id). Runs after writes.jsonl, so the fixture carts are as
+# that chain left them: CART_EMPTY holds items but no email or customer.
+write("zz-cart-update.jsonl", [
+    ("metadata set", "POST", "/store/carts/${CART_EMPTY}", KEY,
+     {"metadata": {"source": "ads", "visits": 2, "tags": ["a", "b"]}}),
+    ("metadata merge", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {"visits": 3, "source": ""}}),
+    ("metadata unchanged", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {"visits": 3}}),
+    ("metadata with fields", "POST", "/store/carts/${CART_EMPTY}?fields=id,metadata,updated_at", KEY,
+     {"metadata": {"note": "gift"}}),
+    ("metadata empty", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {}}),
+    ("metadata fraction", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {"ratio": 1.5}}),
+    ("metadata remove fraction", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {"ratio": ""}}),
+    ("email new", "POST", "/store/carts/${CART_EMPTY}?fields=id,email,customer_id,*customer", KEY,
+     {"email": "Second.Shopper@Example.com", "metadata": {"step": "email"}}),
+    ("email again", "POST", "/store/carts/${CART_EMPTY}", KEY, {"email": "second.shopper@example.com"}),
+    ("metadata with customer", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": {"after": True}}),
+    ("email invalid", "POST", "/store/carts/${CART_EMPTY}", KEY, {"email": "not-an-email"}),
+    ("unknown field", "POST", "/store/carts/${CART_EMPTY}", KEY, {"foo": 1}),
+    ("same region", "POST", "/store/carts/${CART_ITEMS}", KEY, {"region_id": "${REGION}"}),
+    ("promo codes empty", "POST", "/store/carts/${CART_ITEMS}", KEY, {"promo_codes": []}),
+    ("completed cart", "POST", "/store/carts/${CART_DONE}", KEY, {"metadata": {"late": "yes"}}),
+    ("missing cart", "POST", "/store/carts/cart_missing", KEY, {"metadata": {"a": "b"}}),
 ])

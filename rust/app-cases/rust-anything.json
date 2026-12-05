@@ -212,6 +212,22 @@
     "writes-018-customer-update",
     "writes-019-address-create",
     "writes-020-address-update",
-    "writes-021-address-delete"
+    "writes-021-address-delete",
+    "zz-cart-update-001-metadata-set",
+    "zz-cart-update-002-metadata-merge",
+    "zz-cart-update-003-metadata-unchanged",
+    "zz-cart-update-004-metadata-with-fields",
+    "zz-cart-update-005-metadata-empty",
+    "zz-cart-update-006-metadata-fraction",
+    "zz-cart-update-007-metadata-remove-fraction",
+    "zz-cart-update-008-email-new",
+    "zz-cart-update-009-email-again",
+    "zz-cart-update-010-metadata-with-customer",
+    "zz-cart-update-011-email-invalid",
+    "zz-cart-update-012-unknown-field",
+    "zz-cart-update-013-same-region",
+    "zz-cart-update-014-promo-codes-empty",
+    "zz-cart-update-015-completed-cart",
+    "zz-cart-update-016-missing-cart"
   ]
 }
