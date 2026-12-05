@@ -23,6 +23,7 @@ mod admin;
 mod admin_catalog;
 mod admin_customers;
 mod admin_inventory;
+mod admin_pricing;
 mod auth;
 mod auth_reset;
 mod auth_routes;
@@ -550,10 +551,18 @@ fn router(state: Shared) -> Router {
             "/admin/product-variants",
             read(admin_catalog::products::all_variants),
         )
-        .route("/admin/price-lists", read(admin_catalog::price_lists::list))
+        .route(
+            "/admin/price-lists",
+            read_write(
+                admin_catalog::price_lists::list,
+                "POST",
+                admin_pricing::price_lists::create,
+            ),
+        )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/price-lists/{id}",
-            read(admin_catalog::price_lists::retrieve),
+            axum::routing::any(admin_pricing::price_lists::price_list),
         )
         .route(
             "/admin/customers",
@@ -581,16 +590,33 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/promotions",
-            read(admin_customers::list(&admin_customers::PROMOTIONS)),
+            read_write(
+                admin_customers::list(&admin_customers::PROMOTIONS),
+                "POST",
+                admin_pricing::promotions::create,
+            ),
         )
-        .route("/admin/promotions/{id}", read(admin_customers::promotion))
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/promotions/{id}",
+            axum::routing::any(admin_pricing::promotions::promotion),
+        )
+        .route(
+            "/admin/promotions/rule-attribute-options/{rule_type}",
+            read(admin_pricing::rule_options::attributes),
+        )
         .route(
             "/admin/campaigns",
-            read(admin_customers::list(&admin_customers::CAMPAIGNS)),
+            read_write(
+                admin_customers::list(&admin_customers::CAMPAIGNS),
+                "POST",
+                admin_pricing::campaigns::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/campaigns/{id}",
-            read(admin_customers::retrieve(&admin_customers::CAMPAIGNS)),
+            axum::routing::any(admin_pricing::campaigns::campaign),
         )
         .route(
             "/admin/return-reasons",

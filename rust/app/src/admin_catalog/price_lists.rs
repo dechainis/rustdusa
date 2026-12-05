@@ -27,7 +27,7 @@ use sqlx::PgPool;
 
 const DEFAULT_LIMIT: i64 = 50;
 const LIST_CONFIG: &str = "admin/price-lists#listPriceListQueryConfig";
-const RETRIEVE_CONFIG: &str = "admin/price-lists#retrivePriceListQueryConfig";
+pub(crate) const RETRIEVE_CONFIG: &str = "admin/price-lists#retrivePriceListQueryConfig";
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     let parsed = plain_query(req.uri().query()).and_then(|mut q| {
@@ -100,7 +100,7 @@ pub async fn retrieve(
 
 /// The trees answered here: the list's own fields, and its rules with both their attribute and
 /// their value.
-fn checked(node: &Node) -> bool {
+pub(crate) fn checked(node: &Node) -> bool {
     let plain_relation = ["prices", "price_list_rules"];
     !node
         .fields
@@ -116,7 +116,7 @@ fn checked(node: &Node) -> bool {
         })
 }
 
-async fn price_lists(
+pub(crate) async fn price_lists(
     db: &PgPool,
     ids: &[String],
     node: &Node,

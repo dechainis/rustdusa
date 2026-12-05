@@ -1,0 +1,1 @@
+{"price_list":{"id":"plist_[..]","type":"override","description":"One group","title":"Groups","status":"draft","starts_at":"[..]","ends_at":null,"created_at":"[..]","updated_at":"[..]","deleted_at":null,"metadata":{"a":1},"rules":{"customer.groups.id":["cusgroup_one"]}}}

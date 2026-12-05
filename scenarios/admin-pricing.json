@@ -1,0 +1,255 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "create campaign with a budget",
+      "method": "POST",
+      "path": "/admin/campaigns",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "name": "Winter",
+        "campaign_identifier": "WINTER-26",
+        "description": "Cold days",
+        "starts_at": "2026-12-01T00:00:00.000Z",
+        "budget": { "type": "usage", "limit": 50 }
+      },
+      "capture": { "campaign": "campaign.id" }
+    },
+    {
+      "name": "update campaign and budget limit",
+      "method": "POST",
+      "path": "/admin/campaigns/${campaign}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "name": "Winter sale", "ends_at": "2027-01-31T00:00:00.000Z", "budget": { "limit": 80 } }
+    },
+    {
+      "name": "update campaign with the same values",
+      "method": "POST",
+      "path": "/admin/campaigns/${campaign}?fields=id,name,updated_at,budget.limit,budget.updated_at",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "name": "Winter sale", "budget": { "limit": 80 } }
+    },
+    {
+      "name": "create campaign without budget",
+      "method": "POST",
+      "path": "/admin/campaigns",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "name": "Short", "campaign_identifier": "SHORT-26", "description": null },
+      "capture": { "campaign2": "campaign.id" }
+    },
+    {
+      "name": "create promotion",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "SCEN15",
+        "type": "standard",
+        "status": "draft",
+        "application_method": { "type": "percentage", "target_type": "items", "allocation": "across", "value": 15 }
+      },
+      "capture": { "promo": "promotion.id" }
+    },
+    {
+      "name": "activate promotion and set metadata",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "status": "active", "metadata": { "channel": "scenario" } }
+    },
+    {
+      "name": "update promotion value",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "application_method": { "value": 20 } }
+    },
+    {
+      "name": "update promotion with nothing new",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}?fields=id,code,status,updated_at,application_method.value",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "status": "active", "code": "SCEN15" }
+    },
+    {
+      "name": "read promotion by code",
+      "path": "/admin/promotions/SCEN15",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&region_id=${region}",
+      "capture": { "wrap": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart with an item",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${wrap}", "quantity": 4 }] },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "apply the new promotion",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions?fields=id,total,discount_total,items.adjustments.amount,items.adjustments.code,promotions.code",
+      "body": { "promo_codes": ["SCEN15"] }
+    },
+    {
+      "name": "create fixed promotion in the cart currency",
+      "method": "POST",
+      "path": "/admin/promotions?fields=id,code,status,application_method.*",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "SCEN-EUR",
+        "type": "standard",
+        "status": "active",
+        "application_method": {
+          "type": "fixed",
+          "target_type": "items",
+          "allocation": "each",
+          "value": 1,
+          "max_quantity": 2,
+          "currency_code": "eur"
+        }
+      },
+      "capture": { "promo2": "promotion.id" }
+    },
+    {
+      "name": "replace with the fixed promotion",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": [] }
+    },
+    {
+      "name": "apply the fixed promotion",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions?fields=id,total,discount_total,items.adjustments.amount,promotions.code",
+      "body": { "promo_codes": ["SCEN-EUR"] }
+    },
+    {
+      "name": "delete the first promotion",
+      "method": "DELETE",
+      "path": "/admin/promotions/${promo}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/promotions/${promo}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "promotion with a campaign is left to Medusa",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "SCEN-CAMP",
+        "type": "standard",
+        "campaign_id": "${campaign2}",
+        "application_method": { "type": "fixed", "target_type": "order", "value": 3, "currency_code": "eur" }
+      },
+      "capture": { "promo3": "promotion.id" }
+    },
+    {
+      "name": "add a promotion to a campaign",
+      "method": "POST",
+      "path": "/admin/campaigns/${campaign}/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "add": ["${promo2}"] }
+    },
+    {
+      "name": "rules batch",
+      "method": "POST",
+      "path": "/admin/promotions/${promo2}/rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "create": [{ "attribute": "currency_code", "operator": "eq", "values": ["eur"] }] }
+    },
+    {
+      "name": "delete campaign",
+      "method": "DELETE",
+      "path": "/admin/campaigns/${campaign}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "promotion after its campaign is deleted",
+      "path": "/admin/promotions/${promo2}?fields=id,campaign_id,campaign.id",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "create price list with a rule",
+      "method": "POST",
+      "path": "/admin/price-lists",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "title": "Members",
+        "description": "Members only",
+        "rules": { "customer.groups.id": ["cusgroup_a", "cusgroup_b"] },
+        "starts_at": "2026-12-01T00:00:00.000Z",
+        "metadata": { "tier": "gold" }
+      },
+      "capture": { "plist": "price_list.id" }
+    },
+    {
+      "name": "update price list",
+      "method": "POST",
+      "path": "/admin/price-lists/${plist}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "title": "Members sale", "status": "active", "ends_at": "2027-01-01T00:00:00.000Z" }
+    },
+    {
+      "name": "update price list with the same title",
+      "method": "POST",
+      "path": "/admin/price-lists/${plist}?fields=id,title,updated_at,*price_list_rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "title": "Members sale" }
+    },
+    {
+      "name": "create price list without rules",
+      "method": "POST",
+      "path": "/admin/price-lists",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "title": "Plain", "description": "No rules", "type": "override" },
+      "capture": { "plist2": "price_list.id" }
+    },
+    {
+      "name": "delete price list with a rule",
+      "method": "DELETE",
+      "path": "/admin/price-lists/${plist}",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "price lists after",
+      "path": "/admin/price-lists",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "create automatic promotion",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "SCEN-AUTO",
+        "type": "standard",
+        "status": "active",
+        "is_automatic": true,
+        "application_method": { "type": "percentage", "target_type": "order", "value": 5 }
+      }
+    },
+    {
+      "name": "a new cart gets the automatic promotion",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${wrap}", "quantity": 1 }] }
+    }
+  ]
+}

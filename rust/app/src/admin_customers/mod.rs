@@ -359,6 +359,23 @@ async fn one_route(
     or_forward(&state, req, res.one_key, answer).await
 }
 
+/// The fields of a retrieve on `res` (for the writes that answer with the row read again, as
+/// the routes' `refetch*` helpers do), or `None` when the query holds anything else.
+pub(crate) fn retrieve_node(raw: Option<&str>, res: &Resource) -> Option<Node> {
+    one_query(raw, res)
+}
+
+/// The answer of a retrieve of `id` on `res` (`{ <one_key>: ... }`), `None` when the reader
+/// declines it.
+pub(crate) async fn retrieve_by_id(
+    db: &sqlx::PgPool,
+    res: &Resource,
+    id: &str,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
+    one(db, res, id, by_id(id), node).await
+}
+
 fn by_id(id: &str) -> Scope {
     Scope {
         sql: "id = $1",

@@ -15,6 +15,7 @@
   zzz-customer-writes.jsonl  the logged-in customer's updates and addresses, recorded last
   zzz-customer-writes.jsonl  the logged-in customer's updates and addresses
   zzzz-store-promotions.jsonl  cart promotion codes, on a cart of their own, recorded last
+  zzzzzz-admin-pricing.jsonl  admin writes of promotions, campaigns and price lists, last
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -1283,4 +1284,116 @@ write("zzzzzz-admin-inventory.jsonl", [
      "?fields=id,*fulfillment_set", INV_ADMIN, None),
     ("service zone no token", "GET", "/admin/fulfillment-sets/${FULFILLMENT_SET}/service-zones/${SERVICE_ZONE}",
      {}, None),
+])
+
+# Admin writes of promotions, campaigns and price lists (rust/app/src/admin_pricing/). Named
+# zzzzzz- to record after every other file (one reset for all), so no other case sees its rows.
+# The fixture's promotions (seed-promotions.ts) are updated and deleted here, after the cart
+# promotion cases that use them. A row created here has an id no later input can name: updates
+# and deletions of created campaigns and price lists, rule batches, and an automatic promotion
+# (it makes most cart routes decline in Rust) are chained in scenarios/admin-pricing.json. Each
+# request creates at most one row per table: rows created in one millisecond get ULIDs in no
+# stable order.
+V.update({
+    "PROMO_PCT10": first("promotion", "code = 'PCT10'"),
+    "PROMO_ORDER15": first("promotion", "code = 'ORDER15'"),
+    "PROMO_FIX5EACH": first("promotion", "code = 'FIX5EACH'"),
+    "PROMO_DRAFT20": first("promotion", "code = 'DRAFT20'"),
+    "PROMO_SHIPFREE": first("promotion", "code = 'SHIPFREE'"),
+})
+pct = {"type": "percentage", "target_type": "items", "allocation": "across", "value": 12}
+write("zzzzzz-admin-pricing.jsonl", [
+    # Campaigns
+    ("campaign create", "POST", "/admin/campaigns", ADMIN,
+     {"name": "Spring", "campaign_identifier": "SPRING-26", "description": "Spring sale",
+      "starts_at": "2026-03-01T00:00:00.000Z", "ends_at": "2026-04-01T00:00:00.000Z"}),
+    ("campaign create usage budget", "POST", "/admin/campaigns", ADMIN,
+     {"name": "Usage", "campaign_identifier": "USAGE-26", "budget": {"type": "usage", "limit": 100}}),
+    ("campaign create spend budget fields", "POST", "/admin/campaigns?fields=id,name,budget.type,budget.limit",
+     ADMIN, {"name": "Spend", "campaign_identifier": "SPEND-26",
+             "budget": {"type": "spend", "currency_code": "eur", "limit": 500}}),
+    ("campaign create same identifier", "POST", "/admin/campaigns", ADMIN,
+     {"name": "Again", "campaign_identifier": "SPRING-26"}),
+    ("campaign create no name", "POST", "/admin/campaigns", ADMIN, {"campaign_identifier": "X-26"}),
+    ("campaign create unknown key", "POST", "/admin/campaigns", ADMIN,
+     {"name": "X", "campaign_identifier": "X-26", "foo": 1}),
+    ("campaign create no token", "POST", "/admin/campaigns", {},
+     {"name": "X", "campaign_identifier": "X-26"}),
+    ("campaign update missing", "POST", "/admin/campaigns/procamp_missing", ADMIN, {"name": "Y"}),
+    ("campaign delete missing", "DELETE", "/admin/campaigns/procamp_missing", ADMIN, None),
+    ("campaign promotions missing", "POST", "/admin/campaigns/procamp_missing/promotions", ADMIN,
+     {"add": ["${PROMO_PCT10}"]}),
+    # Promotions
+    ("promotion create percentage", "POST", "/admin/promotions", ADMIN,
+     {"code": "NEW12", "type": "standard", "application_method": pct}),
+    ("promotion create fixed order active", "POST", "/admin/promotions", ADMIN,
+     {"code": "ORDER7", "type": "standard", "status": "active", "is_tax_inclusive": False, "limit": 10,
+      "metadata": {"source": "admin", "n": 1},
+      "application_method": {"type": "fixed", "target_type": "order", "value": 7, "currency_code": "eur",
+                             "description": "Seven off"}}),
+    ("promotion create fixed each fields", "POST", "/admin/promotions?fields=id,code,application_method.*", ADMIN,
+     {"code": "EACH3", "type": "standard", "status": "active",
+      "application_method": {"type": "fixed", "target_type": "items", "allocation": "each", "value": 3,
+                             "max_quantity": 2, "currency_code": "eur"}}),
+    ("promotion create same code", "POST", "/admin/promotions", ADMIN,
+     {"code": "PCT10", "type": "standard", "application_method": pct}),
+    ("promotion create percentage over 100", "POST", "/admin/promotions", ADMIN,
+     {"code": "BIG", "type": "standard", "application_method": {**pct, "value": 150}}),
+    ("promotion create with rules", "POST", "/admin/promotions", ADMIN,
+     {"code": "RULED", "type": "standard", "application_method": pct,
+      "rules": [{"attribute": "currency_code", "operator": "eq", "values": ["eur"]}]}),
+    ("promotion create with campaign", "POST", "/admin/promotions", ADMIN,
+     {"code": "CAMPED", "type": "standard", "application_method": pct,
+      "campaign": {"name": "Inline", "campaign_identifier": "INLINE-26"}}),
+    ("promotion create buyget", "POST", "/admin/promotions", ADMIN,
+     {"code": "BUYGET", "type": "buyget", "application_method": pct}),
+    ("promotion update limit", "POST", "/admin/promotions/${PROMO_ORDER15}", ADMIN, {"limit": 5}),
+    ("promotion update code and metadata", "POST", "/admin/promotions/${PROMO_FIX5EACH}?fields=id,code,metadata",
+     ADMIN, {"code": "FIVE-EACH", "metadata": {"note": "renamed"}}),
+    ("promotion update value", "POST", "/admin/promotions/${PROMO_PCT10}", ADMIN,
+     {"application_method": {"value": 15}}),
+    ("promotion update status", "POST", "/admin/promotions/${PROMO_DRAFT20}", ADMIN, {"status": "active"}),
+    ("promotion update missing", "POST", "/admin/promotions/promo_missing", ADMIN, {"limit": 5}),
+    ("promotion delete", "DELETE", "/admin/promotions/${PROMO_SHIPFREE}", ADMIN, None),
+    ("promotion delete missing", "DELETE", "/admin/promotions/promo_missing", ADMIN, None),
+    ("promotion delete no token", "DELETE", "/admin/promotions/${PROMO_PCT10}", {}, None),
+    ("rules batch", "POST", "/admin/promotions/${PROMO_PCT10}/rules/batch", ADMIN,
+     {"create": [{"attribute": "currency_code", "operator": "eq", "values": ["eur"]}]}),
+    ("target rules batch missing", "POST", "/admin/promotions/promo_missing/target-rules/batch", ADMIN,
+     {"delete": ["prorul_missing"]}),
+    ("buy rules batch missing", "POST", "/admin/promotions/promo_missing/buy-rules/batch", ADMIN,
+     {"delete": ["prorul_missing"]}),
+    ("rule attributes rules", "GET", "/admin/promotions/rule-attribute-options/rules", ADMIN, None),
+    ("rule attributes rules fixed", "GET",
+     "/admin/promotions/rule-attribute-options/rules?application_method_type=fixed", ADMIN, None),
+    ("rule attributes target rules", "GET", "/admin/promotions/rule-attribute-options/target-rules", ADMIN, None),
+    ("rule attributes target rules shipping", "GET",
+     "/admin/promotions/rule-attribute-options/target-rules?application_method_target_type=shipping_methods",
+     ADMIN, None),
+    ("rule attributes buy rules buyget", "GET",
+     "/admin/promotions/rule-attribute-options/buy-rules?promotion_type=buyget", ADMIN, None),
+    ("rule attributes underscored", "GET", "/admin/promotions/rule-attribute-options/target_rules", ADMIN, None),
+    ("rule attributes invalid", "GET", "/admin/promotions/rule-attribute-options/nope", ADMIN, None),
+    ("rule attributes no token", "GET", "/admin/promotions/rule-attribute-options/rules", {}, None),
+    ("rule values region", "GET", "/admin/promotions/rule-value-options/rules/region", ADMIN, None),
+    # Price lists
+    ("price list create", "POST", "/admin/price-lists", ADMIN,
+     {"title": "VIP", "description": "For VIPs", "status": "active", "type": "sale"}),
+    ("price list create rule draft", "POST", "/admin/price-lists", ADMIN,
+     {"title": "Groups", "description": "One group", "type": "override",
+      "starts_at": "2026-01-01T00:00:00.000Z", "rules": {"customer.groups.id": ["cusgroup_one"]},
+      "metadata": {"a": 1}}),
+    ("price list create with prices", "POST", "/admin/price-lists", ADMIN,
+     {"title": "Priced", "description": "x", "prices": [
+         {"currency_code": "eur", "amount": 9, "variant_id": "${VARIANT}"}]}),
+    ("price list create no description", "POST", "/admin/price-lists", ADMIN, {"title": "x"}),
+    ("price list update missing", "POST", "/admin/price-lists/plist_missing", ADMIN, {"title": "y"}),
+    ("price list delete missing", "DELETE", "/admin/price-lists/plist_missing", ADMIN, None),
+    ("price list prices batch missing", "POST", "/admin/price-lists/plist_missing/prices/batch", ADMIN,
+     {"delete": ["price_missing"]}),
+    ("price list products missing", "POST", "/admin/price-lists/plist_missing/products", ADMIN,
+     {"remove": ["prod_missing"]}),
+    ("price lists after", "GET", "/admin/price-lists?fields=id,title,status,type,rules_count", ADMIN, None),
+    ("promotions after", "GET", "/admin/promotions?fields=id,code,status,limit,application_method.value", ADMIN, None),
+    ("campaigns after", "GET", "/admin/campaigns?fields=id,name,campaign_identifier,budget.type", ADMIN, None),
 ])
