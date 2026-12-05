@@ -32,7 +32,7 @@ cargo build --release -q
 SLOT_ARGS=()
 if [ -n "${RUSTDUSA_SLOT:-}" ]; then
   S=$RUSTDUSA_SLOT
-  SLOT_ARGS=(--prefix "sdiff$S" --ports "93${S}1,93${S}2,93${S}3")
+  SLOT_ARGS=(--prefix "sdiff$S" --ports "95${S}1,95${S}2,95${S}3")
 fi
 if [ $# -eq 0 ]; then set -- scenarios/*.json; fi
 failed=0
