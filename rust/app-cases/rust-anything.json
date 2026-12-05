@@ -233,6 +233,22 @@
     "zz-cart-items-018-remove-item-of-other-cart",
     "zz-cart-items-019-remove-item-with-fields",
     "zz-cart-items-020-remove-item-again",
-    "zz-cart-items-021-read-after-remove"
+    "zz-cart-items-021-read-after-remove",
+    "zz-auth-001-register",
+    "zz-auth-002-register-again-same-password",
+    "zz-auth-003-register-again-other-password",
+    "zz-auth-004-register-existing-customer",
+    "zz-auth-005-register-no-password",
+    "zz-auth-006-login-without-customer",
+    "zz-auth-007-login-wrong-password",
+    "zz-auth-008-login-unknown-email",
+    "zz-auth-009-login-empty-password",
+    "zz-auth-010-login-with-query",
+    "zz-auth-011-login-with-cookie",
+    "zz-auth-012-login-user-actor",
+    "zz-auth-013-refresh",
+    "zz-auth-014-refresh-no-token",
+    "zz-auth-015-session",
+    "zz-auth-016-session-delete"
   ]
 }

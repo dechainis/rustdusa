@@ -6,6 +6,7 @@
   carts.jsonl    a cart read with many `fields`
   items.jsonl    adding line items: the cases answered in Rust and the ones left to Medusa
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
+  zz-auth.jsonl  customer login, registration and token refresh, with emails of its own
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -215,4 +216,28 @@ write("zz-cart-items.jsonl", [
     ("remove item with fields", "DELETE", item_path + "?fields=id,total,*items", KEY, None),
     ("remove item again", "DELETE", item_path, KEY, None),
     ("read after remove", "GET", "/store/carts/${CART_ITEMS}?fields=id,total,*items", KEY, None),
+# Customer auth (rust/app/src/auth_routes.rs). Its own emails, so these cases do not depend on what
+# the files before it leave; the long-lived fixture token is refreshed as it is.
+creds = lambda email, password: {"email": email, "password": password}
+write("zz-auth.jsonl", [
+    ("register", "POST", "/auth/customer/emailpass/register", KEY, creds("zz-auth-1@example.com", "nine green owls")),
+    ("register again same password", "POST", "/auth/customer/emailpass/register", KEY,
+     creds("zz-auth-1@example.com", "nine green owls")),
+    ("register again other password", "POST", "/auth/customer/emailpass/register", KEY,
+     creds("zz-auth-1@example.com", "ten green owls")),
+    ("register existing customer", "POST", "/auth/customer/emailpass/register", KEY,
+     creds("ana@example.com", "correct horse battery")),
+    ("register no password", "POST", "/auth/customer/emailpass/register", KEY, {"email": "zz-auth-2@example.com"}),
+    ("login without customer", "POST", "/auth/customer/emailpass", KEY, creds("zz-auth-1@example.com", "nine green owls")),
+    ("login wrong password", "POST", "/auth/customer/emailpass", KEY, creds("zz-auth-1@example.com", "nine green owl")),
+    ("login unknown email", "POST", "/auth/customer/emailpass", KEY, creds("zz-auth-0@example.com", "nine green owls")),
+    ("login empty password", "POST", "/auth/customer/emailpass", KEY, creds("zz-auth-1@example.com", "")),
+    ("login with query", "POST", "/auth/customer/emailpass?x=1", KEY, creds("zz-auth-1@example.com", "nine green owls")),
+    ("login with cookie", "POST", "/auth/customer/emailpass", {**KEY, "cookie": "connect.sid=s%3Anone.x"},
+     creds("zz-auth-1@example.com", "nine green owls")),
+    ("login user actor", "POST", "/auth/user/emailpass", KEY, creds("zz-auth-1@example.com", "nine green owls")),
+    ("refresh", "POST", "/auth/token/refresh", AUTH, None),
+    ("refresh no token", "POST", "/auth/token/refresh", KEY, None),
+    ("session", "POST", "/auth/session", AUTH, None),
+    ("session delete", "DELETE", "/auth/session", KEY, None),
 ])
