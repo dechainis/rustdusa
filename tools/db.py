@@ -79,13 +79,24 @@ def dump(db):
     if os.environ.get("RUSTDUSA_DB_DEBUG"):
         with open(os.path.join(STATE, "dump-debug.log"), "a") as f:
             f.write(f"{time.time():.3f} +{len(after - before)} -{len(before - after)}\n")
-    for line in sorted(after - before):
+    for line in sorted(after - before, key=stable_order):
         print("+ " + line)
-    for line in sorted(before - after):
+    for line in sorted(before - after, key=stable_order):
         print("- " + line)
     if os.path.exists(EVENTS):
         for line in sorted(stable_jwts(l) for l in open(EVENTS).read().splitlines()):
             print("event " + line)
+
+
+ULID_ID = re.compile(r"\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b")
+
+
+def stable_order(line):
+    """Rows are listed by their content first, their ids last: two rows made in one millisecond get
+    ULIDs whose order differs between runs, and the recorder masks those ids, so ordering by them
+    would put the same rows in another order on every run (and every later case's effects with
+    them)."""
+    return (ULID_ID.sub("~", line), line)
 
 
 JWT = re.compile(r'"(eyJ[A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+"')
