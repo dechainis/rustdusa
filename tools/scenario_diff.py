@@ -266,6 +266,12 @@ class Normalizer:
     def text(self, s):
         return ISO.sub(self._ts, ID.sub(self._id, JWT.sub(self._jwt, s)))
 
+    def sort_key(self, s):
+        """`blank`, with the ids already numbered written as their numbers: rows that differ only
+        by ids made in one millisecond (two link rows of one request, whose ULIDs sort at random)
+        then sort by what they point at, the same on both runs."""
+        return blank(ID.sub(lambda m: self.ids.get(m.group(0), m.group(0)), s))
+
     def value(self, v):
         if isinstance(v, str):
             return self.text(v)
@@ -352,7 +358,7 @@ def db_changes(changes, norm, opaque):
     for t in sorted(changes):
         added, removed = changes[t]
         added = [opaque_columns(t, r, opaque) for r in added]
-        for r in sorted(added, key=blank):
+        for r in sorted(added, key=norm.sort_key):
             norm.text(r)
         out[t] = sorted(["+ " + json.dumps(norm.value(json.loads(r)), sort_keys=True, ensure_ascii=False) for r in added]
                         + ["- " + norm.text(r) for r in removed])
@@ -363,7 +369,7 @@ def read_events(path, norm):
     if not os.path.exists(path):
         return []
     lines = [l for l in open(path).read().splitlines() if l]
-    for l in sorted(lines, key=blank):
+    for l in sorted(lines, key=norm.sort_key):
         norm.text(l)
     return sorted(json.dumps(norm.value(json.loads(l)), sort_keys=True, ensure_ascii=False) for l in lines)
 

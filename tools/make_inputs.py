@@ -927,3 +927,82 @@ write("zzzz-store-promotions.jsonl", [
     ("remove on missing cart", "DELETE", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
     ("read after promotions", "GET", "/store/carts/${CART_PROMO}", KEY, None),
 ])
+
+# Admin writes of the catalog (rust/app/src/admin_catalog/catalog_writes.rs, product_writes.rs),
+# with the fixture admin's token. Named zzzzzz- to record after every other file (one reset for
+# all), so no other case sees these writes. Only new rows: tags, types, collections and products of
+# their own; the fixture's are not touched. A created row's id is one no input can name, so the
+# updates and deletes answered in Rust are chained in scenarios/admin-products.json; here they go
+# to ids that do not exist (Medusa's 404s, and its 200 for a delete). Each product has one option
+# with one value and one variant with one price: rows of one table made in one request (one
+# millisecond) get ULIDs in no stable order, and each case's rows are compared in order.
+ADMIN_W = {"authorization": "Bearer " + jwt(admin_claims)}
+CATALOG_SC, CATALOG_SP = V["SALES_CHANNEL"], V["SHIPPING_PROFILE"]
+
+
+def simple_product(title, **extra):
+    return {"title": title, "options": [{"title": "Size", "values": ["One"]}],
+            "variants": [{"title": "One", "options": {"Size": "One"},
+                          "prices": [{"currency_code": "eur", "amount": 15}]}], **extra}
+
+
+write("zzzzzz-admin-products.jsonl", [
+    ("tag create", "POST", "/admin/product-tags", ADMIN_W, {"value": "case-tag"}),
+    ("tag create fields", "POST", "/admin/product-tags?fields=id,value,external_id", ADMIN_W,
+     {"value": "case-tag-2", "external_id": "ext-2"}),
+    ("tag create value taken", "POST", "/admin/product-tags", ADMIN_W, {"value": "case-tag"}),
+    ("tag create metadata", "POST", "/admin/product-tags", ADMIN_W, {"value": "case-tag-3", "metadata": {"a": 1}}),
+    ("tag create no value", "POST", "/admin/product-tags", ADMIN_W, {}),
+    ("tag create relation fields", "POST", "/admin/product-tags?fields=*products", ADMIN_W, {"value": "case-tag-4"}),
+    ("tag create no token", "POST", "/admin/product-tags", {}, {"value": "case-tag-5"}),
+    ("tag create customer token", "POST", "/admin/product-tags", {"authorization": AUTH["authorization"]},
+     {"value": "case-tag-6"}),
+    ("tag create cookie", "POST", "/admin/product-tags", {**ADMIN_W, "cookie": "connect.sid=s%3Anone.x"},
+     {"value": "case-tag-7"}),
+    ("tag update missing", "POST", "/admin/product-tags/ptag_missing", ADMIN_W, {"value": "x"}),
+    ("tag delete missing", "DELETE", "/admin/product-tags/ptag_missing", ADMIN_W, None),
+    ("type create", "POST", "/admin/product-types", ADMIN_W, {"value": "case-type"}),
+    ("type create external null", "POST", "/admin/product-types?fields=id,value,external_id", ADMIN_W,
+     {"value": "case-type-2", "external_id": None}),
+    ("type update missing", "POST", "/admin/product-types/ptyp_missing", ADMIN_W, {"value": "x"}),
+    ("type delete missing", "DELETE", "/admin/product-types/ptyp_missing", ADMIN_W, None),
+    ("collection create", "POST", "/admin/collections", ADMIN_W, {"title": "Case Collection"}),
+    ("collection create handle", "POST", "/admin/collections?fields=id,title,handle", ADMIN_W,
+     {"title": "Case Two", "handle": "case-two-handle"}),
+    ("collection create handle taken", "POST", "/admin/collections", ADMIN_W,
+     {"title": "Case Three", "handle": "case-collection"}),
+    ("collection create unicode title", "POST", "/admin/collections?fields=id,handle", ADMIN_W,
+     {"title": "Colección Única"}),
+    ("collection update missing", "POST", "/admin/collections/pcol_missing", ADMIN_W, {"title": "x"}),
+    ("collection delete missing", "DELETE", "/admin/collections/pcol_missing", ADMIN_W, None),
+    ("product create", "POST", "/admin/products", ADMIN_W,
+     simple_product("Case Mug", subtitle="A mug", sales_channels=[{"id": CATALOG_SC}],
+                    shipping_profile_id=CATALOG_SP)),
+    ("product create unmanaged fields", "POST", "/admin/products?fields=id,title,handle,status,*variants,*options",
+     ADMIN_W, {"title": "Case Cup", "status": "published", "description": None,
+               "options": [{"title": "Kind", "values": ["Plain"]}],
+               "variants": [{"title": "Plain", "sku": "CASE-CUP", "manage_inventory": False, "allow_backorder": True,
+                             "options": {"Kind": "Plain"}, "prices": [{"currency_code": "usd", "amount": 7.25}]}]}),
+    ("product create handle taken", "POST", "/admin/products?fields=id", ADMIN_W, simple_product("Case Mug")),
+    ("product create bad handle", "POST", "/admin/products?fields=id", ADMIN_W,
+     simple_product("Case Bad", handle="Case Bad")),
+    ("product create no options", "POST", "/admin/products?fields=id", ADMIN_W, {"title": "Case None"}),
+    ("product create unknown value", "POST", "/admin/products?fields=id", ADMIN_W,
+     {"title": "Case Unknown", "options": [{"title": "Size", "values": ["One"]}],
+      "variants": [{"title": "X", "options": {"Size": "X"}, "prices": [{"currency_code": "eur", "amount": 1}]}]}),
+    ("product create sku taken", "POST", "/admin/products?fields=id", ADMIN_W,
+     {"title": "Case Sku", "options": [{"title": "Size", "values": ["One"]}],
+      "variants": [{"title": "One", "sku": "CASE-CUP", "options": {"Size": "One"},
+                    "prices": [{"currency_code": "eur", "amount": 1}]}]}),
+    ("product create with tag", "POST", "/admin/products?fields=id,handle", ADMIN_W,
+     simple_product("Case Tagged", tags=[{"id": V["TAG"]}])),
+    ("product create calculated price fields", "POST", "/admin/products?fields=id,*variants.calculated_price",
+     ADMIN_W, simple_product("Case Calculated")),
+    ("product create no token", "POST", "/admin/products?fields=id", {}, simple_product("Case Anonymous")),
+    ("product update missing", "POST", "/admin/products/prod_missing?fields=id", ADMIN_W, {"title": "x"}),
+    ("product update options removed", "POST", "/admin/products/prod_missing?fields=id", ADMIN_W,
+     {"options": []}),
+    ("variant update missing", "POST", "/admin/products/prod_missing/variants/variant_missing?fields=id", ADMIN_W,
+     {"title": "x"}),
+    ("product delete missing", "DELETE", "/admin/products/prod_missing", ADMIN_W, None),
+])

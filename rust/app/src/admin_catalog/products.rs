@@ -47,7 +47,7 @@ use std::collections::{HashMap, HashSet};
 
 const DEFAULT_LIMIT: i64 = 50;
 const PRODUCTS: &str = "admin/products#listProductQueryConfig";
-const PRODUCT: &str = "admin/products#retrieveProductQueryConfig";
+pub(super) const PRODUCT: &str = "admin/products#retrieveProductQueryConfig";
 const PRODUCT_VARIANTS: &str = "admin/products#listVariantConfig";
 const PRODUCT_VARIANT: &str = "admin/products#retrieveVariantConfig";
 const VARIANTS: &str = "admin/product-variants#listProductVariantQueryConfig";
@@ -240,7 +240,7 @@ fn parse_page(
     Some((Page { limit, offset }, tree(requested.as_deref(), config)?))
 }
 
-fn parse_one(
+pub(super) fn parse_one(
     raw: Option<&str>,
     config: &str,
     tree: fn(Option<&str>, &str) -> Option<Node>,
@@ -270,7 +270,7 @@ fn remapped(list: Vec<String>) -> Vec<String> {
 }
 
 /// The product tree, or `None` when it asks for something left to Medusa.
-fn product_tree(requested: Option<&str>, config: &str) -> Option<Node> {
+pub(super) fn product_tree(requested: Option<&str>, config: &str) -> Option<Node> {
     let list = fields::select(requested, model::route(config));
     // A product has no prices of its own: Medusa would ask the product module for them.
     if list.iter().any(|f| f.starts_with("prices")) {
@@ -365,7 +365,7 @@ fn variant_children_ok(node: &Node, under_product: bool) -> bool {
 // Reading
 
 /// The products with these ids, in this order, or `None` when one holds a case left to Medusa.
-async fn products(
+pub(super) async fn products(
     db: &PgPool,
     ids: &[String],
     node: &Node,
