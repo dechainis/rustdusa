@@ -184,3 +184,29 @@ write("writes.jsonl", [
     ("address update", "POST", "/store/customers/me/addresses/${ADDRESS}", AUTH, {"city": "Potsdam"}),
     ("address delete", "DELETE", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
 ])
+
+# zz-store-reads.jsonl: every path of scenarios/reads-store-2.txt (return reasons, one product,
+# product variants), then the logged-in customer's orders. Named zz- so it records after the
+# files above (one reset for all); none of these reads depends on what those write. The fixture
+# has no return reason: the list is empty and the id is one that does not exist.
+V.update({
+    "RETURN_REASON": first("return_reason", "parent_return_reason_id is null") or "rr_01NOTINFIXTURE",
+    "PRODUCT": sql("select id from product where handle = 'shorts'"),
+    "PRODUCT_WRAP": sql("select id from product where handle = 'gift-wrap'"),
+    "PRODUCT_SHIRT": sql("select id from product where handle = 't-shirt'"),
+    "DRAFT": sql("select id from product where handle = 'draft-cap'"),
+})
+store_reads = []
+for line in open(os.path.join(ROOT, "scenarios/reads-store-2.txt")):
+    line = line.strip()
+    if line and not line.startswith("#"):
+        store_reads.append((line.split("?")[0].replace("/store/", "") + " " + line.split("?")[-1][:30], "GET", line, KEY, None))
+write("zz-store-reads.jsonl", store_reads + [
+    ("orders none", "GET", "/store/orders", AUTH, None),
+    ("orders page", "GET", "/store/orders?limit=5&offset=2&fields=id,total,*items", AUTH, None),
+    ("orders filtered", "GET", "/store/orders?status=pending", AUTH, None),
+    ("orders no token", "GET", "/store/orders", KEY, None),
+    ("order by id", "GET", "/store/orders/${ORDER}", KEY, None),
+    ("product logged in", "GET", "/store/products/${PRODUCT}?fields=id,title", AUTH, None),
+    ("variant logged in", "GET", "/store/product-variants/${VARIANT}?fields=id,title", AUTH, None),
+])

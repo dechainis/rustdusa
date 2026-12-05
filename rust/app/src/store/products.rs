@@ -30,7 +30,7 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{Request, State},
+    extract::{Path, Request, State},
     http::{StatusCode, header},
     response::Response,
 };
@@ -117,10 +117,34 @@ fn parse(raw: Option<&str>) -> Option<Query> {
         }
     }
 
-    let mut list = fields::select(
+    let (node, with_price, with_inventory, _) = field_tree(
         requested.as_deref(),
-        model::route("store/products#listProductQueryConfig"),
-    );
+        "store/products#listProductQueryConfig",
+        region.is_some(),
+        false,
+    )?;
+    Some(Query {
+        page,
+        region,
+        handle,
+        category,
+        order,
+        node,
+        with_price,
+        with_inventory,
+    })
+}
+
+/// The field tree of a products route after the route's own changes to the field list, with
+/// whether it asks for prices and for inventory quantities, and (on the retrieve) whether the
+/// request named categories. `None` when prices are asked for without a region.
+fn field_tree(
+    requested: Option<&str>,
+    config: &str,
+    with_region: bool,
+    retrieve: bool,
+) -> Option<(Node, bool, bool, bool)> {
+    let mut list = fields::select(requested, model::route(config));
     // normalizeDataForContext: a bare price field means all of it, and a region means prices.
     for f in list.iter_mut() {
         if f == PRICE {
@@ -128,12 +152,12 @@ fn parse(raw: Option<&str>) -> Option<Query> {
         }
     }
     let mut with_price = list.iter().any(|f| f.starts_with(&format!("{PRICE}.")));
-    if !with_price && region.is_some() {
+    if !with_price && with_region {
         list.push(format!("{PRICE}.*"));
         with_price = true;
     }
     // Prices without a region use the store's default region: left to Medusa.
-    if with_price && region.is_none() {
+    if with_price && !with_region {
         return None;
     }
     // prepareInventoryQuantityFields: the quantity is not a field of the query; the two it
@@ -147,6 +171,15 @@ fn parse(raw: Option<&str>) -> Option<Query> {
             }
         }
     }
+    // The retrieve route asks for `categories.is_internal` whatever the fields say, to drop
+    // internal categories afterwards, which it does only when the request named categories.
+    let mut with_categories = false;
+    if retrieve {
+        with_categories = list.iter().any(|f| f.starts_with("categories"));
+        if !list.iter().any(|f| f == "categories.is_internal") {
+            list.push("categories.is_internal".to_owned());
+        }
+    }
     let mut node = fields::tree(&list);
     // Variants picked field by field still come with their id, after the fields asked for
     // (seen on Medusa; other relations do not).
@@ -156,28 +189,12 @@ fn parse(raw: Option<&str>) -> Option<Query> {
             variants.fields.push("id".to_owned());
         }
     }
-    Some(Query {
-        page,
-        region,
-        handle,
-        category,
-        order,
-        node,
-        with_price,
-        with_inventory,
-    })
+    Some((node, with_price, with_inventory, with_categories))
 }
 
 async fn build(db: &PgPool, token: &str, q: &Query) -> Result<Option<Response>, sqlx::Error> {
     // Independent lookups run together: each is a round trip to Postgres.
-    let channels = sqlx::query_scalar::<_, String>(
-        "select l.sales_channel_id from api_key a \
-         join publishable_api_key_sales_channel l \
-           on l.publishable_key_id = a.id and l.deleted_at is null \
-         where a.token = $1 and a.type = 'publishable' and a.deleted_at is null",
-    )
-    .bind(token)
-    .fetch_all(db);
+    let channels = key_channels(db, token);
     let total_channels =
         sqlx::query_scalar::<_, i64>("select count(*) from sales_channel where deleted_at is null")
             .fetch_one(db);
@@ -290,6 +307,138 @@ async fn build(db: &PgPool, token: &str, q: &Query) -> Result<Option<Response>, 
             "limit": q.page.limit,
         }),
     ))
+}
+
+/// The sales channels of a publishable key.
+pub(super) async fn key_channels(db: &PgPool, token: &str) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, String>(
+        "select l.sales_channel_id from api_key a \
+         join publishable_api_key_sales_channel l \
+           on l.publishable_key_id = a.id and l.deleted_at is null \
+         where a.token = $1 and a.type = 'publishable' and a.deleted_at is null",
+    )
+    .bind(token)
+    .fetch_all(db)
+    .await
+}
+
+/// `GET /store/products/:id`. Takes `fields` and `region_id`; anything else (`country_code`,
+/// `cart_id`, `sales_channel_id`...) goes to Medusa, as do customer sessions.
+///
+/// What differs from the list, read from Medusa's route and middlewares:
+/// - the product must be published and linked to one of the key's sales channels, whatever the
+///   number of sales channels in the store (`applyCrossModuleFilter`, with no count check here);
+///   otherwise `404 Product with id: <id> was not found`;
+/// - the route pushes `categories.is_internal` to the fields, so every answer has `categories`
+///   with at least that key; internal categories are dropped only when the request's fields
+///   named categories (`filterOutInternalProductCategories`).
+pub async fn retrieve(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    let anonymous = !req.headers().contains_key(header::AUTHORIZATION)
+        && !req.headers().contains_key(header::COOKIE);
+    let parsed = super::plain_query(req.uri().query()).and_then(|mut q| {
+        let region = match q.remove("region_id") {
+            Some(r) if is_id(&r) => Some(r),
+            Some(_) => return None,
+            None => None,
+        };
+        let requested = q.remove("fields");
+        if !q.is_empty() {
+            return None;
+        }
+        let (node, with_price, with_inventory, with_categories) = field_tree(
+            requested.as_deref(),
+            "store/products#retrieveProductQueryConfig",
+            region.is_some(),
+            true,
+        )?;
+        Some((
+            Query {
+                page: Page {
+                    limit: 1,
+                    offset: 0,
+                },
+                region,
+                handle: None,
+                category: None,
+                order: Order::Id,
+                node,
+                with_price,
+                with_inventory,
+            },
+            with_categories,
+        ))
+    });
+    let answer = match parsed {
+        Some((q, with_categories)) if anonymous && answerable(&state, req.headers()).await => {
+            let token = req
+                .headers()
+                .get("x-publishable-api-key")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            one(&state.db, token, &id, &q, with_categories).await
+        }
+        _ => Ok(None),
+    };
+    or_forward(&state, req, "product", answer).await
+}
+
+async fn one(
+    db: &PgPool,
+    token: &str,
+    id: &str,
+    q: &Query,
+    with_categories: bool,
+) -> Result<Option<Response>, sqlx::Error> {
+    let channels = key_channels(db, token);
+    let currency = async {
+        match &q.region {
+            None => Ok(None),
+            Some(region) => {
+                sqlx::query_scalar::<_, String>(
+                    "select currency_code from region where id = $1 and deleted_at is null",
+                )
+                .bind(region)
+                .fetch_optional(db)
+                .await
+            }
+        }
+    };
+    let (channels, currency) = tokio::try_join!(channels, currency)?;
+    if channels.is_empty() {
+        return Ok(None);
+    }
+    let currency = currency.map(|c| c.to_lowercase());
+    if q.with_price && currency.is_none() {
+        return Ok(None);
+    }
+    let found: Option<String> = sqlx::query_scalar(
+        "select p.id from product p where p.id = $1 and p.deleted_at is null \
+         and p.status = 'published' and exists (select 1 from product_sales_channel l \
+           where l.product_id = p.id and l.deleted_at is null and l.sales_channel_id = any($2))",
+    )
+    .bind(id)
+    .bind(&channels)
+    .fetch_optional(db)
+    .await?;
+    let Some(found) = found else {
+        return Ok(Some(crate::medusa_http::not_found(format!(
+            "Product with id: {id} was not found"
+        ))));
+    };
+    let Some(mut found) = products(db, &[found], q, currency.as_deref(), &channels).await? else {
+        return Ok(None);
+    };
+    let Some(mut product) = found.pop() else {
+        return Ok(None);
+    };
+    if with_categories && let Some(Value::Array(categories)) = product.get_mut("categories") {
+        categories.retain(|c| c.get("is_internal") != Some(&Value::Bool(true)));
+    }
+    Ok(reply(StatusCode::OK, json!({ "product": product })))
 }
 
 /// The products with these ids, in this order, or `None` when one holds a case left to Medusa.
@@ -438,7 +587,7 @@ async fn exists_if(
 /// divided by the quantity needed, rounded down; the smallest of them, or `null` with no item.
 /// `None` when the key has more than one sales channel (Medusa then refuses) or a number is
 /// not plain.
-async fn inventory(
+pub(super) async fn inventory(
     db: &PgPool,
     variant_ids: &[String],
     channels: &[String],
@@ -486,7 +635,7 @@ async fn inventory(
 
 /// `calculated_price` per variant id, or `None` when a variant is priced in a way left to Medusa
 /// (no price, several candidates, a price list, a price rule or a quantity tier).
-async fn prices(
+pub(super) async fn prices(
     db: &PgPool,
     variant_ids: &[String],
     currency: &str,
