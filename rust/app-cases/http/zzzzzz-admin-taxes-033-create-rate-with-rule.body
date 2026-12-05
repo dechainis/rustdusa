@@ -1,0 +1,1 @@
+{"tax_rate":{"id":"txr_[..]","code":"DE-RED","rate":7.5,"rules":[{"id":"txrule_[..]","metadata":null,"created_by":"user_01M91E8Z20GNMDARKSGSYNG40N","tax_rate_id":"txr_[..]","reference":"product_type","reference_id":"ptyp_01M91CWE7D4R573Z3HG7GSPY2J","created_at":"[..]","updated_at":"[..]","deleted_at":null}]}}

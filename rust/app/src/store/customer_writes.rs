@@ -163,7 +163,7 @@ async fn prelude<'a>(state: &'a Shared, parts: &Parts) -> Option<(&'a Events, No
 }
 
 /// A JSON object body, when the request says it is JSON.
-fn object_body(headers: &HeaderMap, body: &[u8]) -> Option<Map<String, Value>> {
+pub(crate) fn object_body(headers: &HeaderMap, body: &[u8]) -> Option<Map<String, Value>> {
     if !auth_routes::is_json(headers) {
         return None;
     }
@@ -186,7 +186,7 @@ fn text(v: &Value) -> Option<Option<String>> {
 /// written as JavaScript writes them. `None` for anything that would come out differently: a
 /// `__proto__` key (zod's copy turns it into the prototype), NUL (Postgres refuses it in `jsonb`),
 /// a number JavaScript prints in another form.
-fn metadata(v: &Value) -> Option<Map<String, Value>> {
+pub(crate) fn metadata(v: &Value) -> Option<Map<String, Value>> {
     fn clean(v: &Value) -> bool {
         match v {
             Value::String(s) => !s.contains('\0'),
@@ -209,7 +209,7 @@ fn metadata(v: &Value) -> Option<Map<String, Value>> {
 }
 
 /// Medusa's timestamps: JavaScript dates, whole milliseconds.
-fn now() -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn now() -> chrono::DateTime<chrono::Utc> {
     let now = chrono::Utc::now();
     now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
 }

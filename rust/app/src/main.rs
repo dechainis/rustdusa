@@ -183,11 +183,51 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/tax-regions",
-            read(admin::list_route(&admin::tax_regions::TAX_REGIONS)),
+            read_write(
+                admin::list_route(&admin::tax_regions::TAX_REGIONS),
+                "POST",
+                admin::tax_writes::create_region,
+            ),
         )
         .route(
             "/admin/tax-regions/{id}",
-            read(admin::retrieve_route(&admin::tax_regions::TAX_REGIONS)),
+            axum::routing::any(admin::tax_writes::region),
+        )
+        .route(
+            "/admin/tax-rates",
+            read_write(
+                admin_customers::list(&admin::taxes::TAX_RATES),
+                "POST",
+                admin::tax_writes::create_rate,
+            ),
+        )
+        .route(
+            "/admin/tax-rates/{id}",
+            axum::routing::any(admin::tax_writes::rate),
+        )
+        .route(
+            "/admin/tax-rates/{id}/rules",
+            write("POST", admin::tax_writes::add_rule),
+        )
+        .route(
+            "/admin/tax-rates/{id}/rules/{rule_id}",
+            write("DELETE", admin::tax_writes::delete_rule),
+        )
+        .route(
+            "/admin/tax-providers",
+            read(admin_customers::list(&admin::taxes::TAX_PROVIDERS)),
+        )
+        .route(
+            "/admin/price-preferences",
+            read_write(
+                admin_customers::list(&admin::taxes::PRICE_PREFERENCES),
+                "POST",
+                admin::tax_writes::create_preference,
+            ),
+        )
+        .route(
+            "/admin/price-preferences/{id}",
+            axum::routing::any(admin::tax_writes::preference),
         )
         .route(
             "/admin/shipping-profiles",

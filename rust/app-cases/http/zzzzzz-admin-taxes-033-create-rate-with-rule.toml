@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/admin/tax-rates?fields=id,code,rate,*rules"
+body = '{"tax_region_id": "txreg_01M91AJXMHZQ3Q7CRA710N0RP1", "code": "DE-RED", "name": "Reduced", "rate": 7.5, "is_combinable": true, "metadata": {"k": "v"}, "rules": [{"reference": "product_type", "reference_id": "ptyp_01M91CWE7D4R573Z3HG7GSPY2J"}]}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4iLCJhY3Rvcl90eXBlIjoidXNlciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFBRE1JTkZJWFRVUkUwMDAwMDAwMCIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnsidXNlcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4ifSwidXNlcl9tZXRhZGF0YSI6e30sImlhdCI6MTc5NjQwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.mqsvR4bA3NgvAH3ZhlbJFV0paUMAGbakdi6EOxAfUsM"
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

@@ -33,7 +33,7 @@ use crate::medusa_http;
 use crate::model::{self, Entity, Link, Prop};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -86,6 +86,22 @@ struct Level {
     /// For a `*` level: the one-to-one relations whose key is on the other side, as
     /// relation name → this row's key → the other row's key.
     inverse: HashMap<&'static str, HashMap<String, String>>,
+    /// Read by a join from the row that owns it (an own to-one relation), not by a query of its
+    /// own: Medusa's ORM loads to-one relations joined and to-many ones with a query each
+    /// (`LoadStrategy.BALANCED`, `mikro-orm-repository.js`), and only a query's own rows get
+    /// their inverse one-to-ones (MikroORM's `autoJoinOneToOneOwner`).
+    joined: bool,
+}
+
+/// A collection loaded on a row, as the ORM keeps it on the entity: the relation, its target
+/// and the keys of its rows in the order they were read.
+struct Loaded {
+    name: &'static str,
+    target: &'static str,
+    keys: Vec<String>,
+    /// Loaded by a `*` level, so its rows are whole. False for a collection loaded field by
+    /// field, or loaded twice with different rows: not written from the identity map.
+    whole: bool,
 }
 
 /// Where a relation lives, which decides its place in the answer and what a missing one is.
@@ -123,6 +139,8 @@ struct Plan<'n> {
     sql: String,
     /// The column of the result that names the owner: `owner_key`, or a column of the row.
     key_column: String,
+    /// Read with the statement a route gave (`with_relation_sql`).
+    custom: bool,
 }
 
 pub struct Graph<'a> {
@@ -135,6 +153,12 @@ pub struct Graph<'a> {
     calls: usize,
     /// `{ "id": ... }` references written for rows not loaded, to confirm they exist.
     references: Vec<(&'static str, &'static str, String)>,
+    /// The collections loaded on each row, by module call, entity and primary key: the ORM's
+    /// entities carry them wherever the row is written (see [`Self::write_loaded`]).
+    collections: HashMap<(usize, &'static str, String), Vec<Loaded>>,
+    /// The rows read by a query of their own (the root, a to-many relation, a link), by module
+    /// call, entity and primary key: the ones whose inverse one-to-ones the ORM knows.
+    query_rows: HashSet<(usize, &'static str, String)>,
     computed: Vec<Computed>,
     relation_sql: Vec<(&'static str, &'static str, String, &'static str)>,
     root_pivot_joins: String,
@@ -168,6 +192,8 @@ impl<'a> Graph<'a> {
             loaded: HashMap::new(),
             calls: 0,
             references: Vec::new(),
+            collections: HashMap::new(),
+            query_rows: HashSet::new(),
             computed: Vec::new(),
             relation_sql: Vec::new(),
             root_pivot_joins: String::new(),
@@ -318,7 +344,10 @@ impl<'a> Graph<'a> {
             );
             read(self.db, &sql, entity).await?
         };
-        let Some(level) = self.load(0, module, entity_name, rows, node, true).await? else {
+        let Some(level) = self
+            .load(0, module, entity_name, rows, node, true, false)
+            .await?
+        else {
             return Ok(None);
         };
 
@@ -331,7 +360,7 @@ impl<'a> Graph<'a> {
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             if let Some(&i) = by_id.get(id) {
-                let Some(v) = self.serialize(&level, i, node, None) else {
+                let Some(v) = self.serialize(&level, i, node, &[]) else {
                     return Ok(None);
                 };
                 out.push(v);
@@ -414,6 +443,7 @@ impl<'a> Graph<'a> {
     }
 
     /// Loads the relations `node` asks for under `rows`, recursively.
+    #[allow(clippy::too_many_arguments)]
     fn load<'s>(
         &'s mut self,
         call: usize,
@@ -422,13 +452,17 @@ impl<'a> Graph<'a> {
         rows: Vec<Raw>,
         node: &'s Node,
         root: bool,
+        joined: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Option<Level>, sqlx::Error>> + Send + 's>> {
         Box::pin(async move {
             let entity = model::entity(module, entity_name);
             let registry = self.loaded.entry((call, entity_name)).or_default();
             for r in &rows {
                 if let Some(k) = r.get(entity.pk()).and_then(key_text) {
-                    registry.insert(k, r.clone());
+                    registry.insert(k.clone(), r.clone());
+                    if !joined {
+                        self.query_rows.insert((call, entity_name, k));
+                    }
                 }
             }
             let owners: Vec<String> = rows
@@ -482,6 +516,7 @@ impl<'a> Graph<'a> {
                                     owner_key: entity.pk().to_owned(),
                                     sql,
                                     key_column: fk.clone(),
+                                    custom: false,
                                 });
                                 continue;
                             }
@@ -559,6 +594,10 @@ impl<'a> Graph<'a> {
                         } else {
                             decline!("loading under {entity_name} (point 8)");
                         };
+                        let custom = self
+                            .relation_sql
+                            .iter()
+                            .any(|(e, r, _, _)| *e == entity_name && r == name);
                         Plan {
                             name,
                             node: child_node,
@@ -570,6 +609,7 @@ impl<'a> Graph<'a> {
                             owner_key,
                             sql,
                             key_column,
+                            custom,
                         }
                     }
                     // Not this entity's own: a link to another module, or nothing known.
@@ -603,6 +643,7 @@ impl<'a> Graph<'a> {
                                 owner_key: column.to_owned(),
                                 sql,
                                 key_column: target_key.to_owned(),
+                                custom: false,
                             }
                         }
                         Some(Link::Table {
@@ -635,6 +676,7 @@ impl<'a> Graph<'a> {
                                 owner_key: entity.pk().to_owned(),
                                 sql,
                                 key_column: "owner_key".to_owned(),
+                                custom: false,
                             }
                         }
                         None => {
@@ -691,6 +733,7 @@ impl<'a> Graph<'a> {
                     self.calls += 1;
                     self.calls
                 };
+                let joined = plan.kind == Kind::Own && !plan.many;
                 let Some(level) = self
                     .load(
                         child_call,
@@ -699,11 +742,15 @@ impl<'a> Graph<'a> {
                         child_rows,
                         plan.node,
                         false,
+                        joined,
                     )
                     .await?
                 else {
                     decline!("loading under {entity_name} (point 12)");
                 };
+                if plan.kind == Kind::Own && plan.many && !plan.custom {
+                    self.register_collection(call, entity, entity_name, &rows, &plan, &index, &level);
+                }
                 children.push(Child {
                     name: plan.name.clone(),
                     many: plan.many,
@@ -752,8 +799,161 @@ impl<'a> Graph<'a> {
                 rows,
                 children,
                 inverse,
+                joined,
             }))
         })
+    }
+
+    /// Notes the collection `plan` loaded on each of `rows` (see [`Loaded`]).
+    #[allow(clippy::too_many_arguments)]
+    fn register_collection(
+        &mut self,
+        call: usize,
+        entity: &'static Entity,
+        entity_name: &'static str,
+        rows: &[Raw],
+        plan: &Plan,
+        index: &HashMap<String, Vec<usize>>,
+        level: &Level,
+    ) {
+        let Some(name) = entity.prop(plan.name).map(|p| p.name.as_str()) else {
+            return;
+        };
+        let target_pk = level.entity.pk();
+        let whole = plan.node.star();
+        for r in rows {
+            let (Some(owner), Some(key)) = (
+                r.get(&plan.owner_key).and_then(key_text),
+                r.get(entity.pk()).and_then(key_text),
+            ) else {
+                continue;
+            };
+            let keys: Vec<String> = index
+                .get(&owner)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|&j| level.rows[j].get(target_pk).and_then(key_text))
+                .collect();
+            let list = self.collections.entry((call, entity_name, key)).or_default();
+            match list.iter_mut().find(|l| l.name == name) {
+                Some(seen) => seen.whole = seen.whole && whole && seen.keys == keys,
+                None => list.push(Loaded {
+                    name,
+                    target: level.entity_name,
+                    keys,
+                    whole,
+                }),
+            }
+        }
+    }
+
+    /// A row of the identity map written as the ORM's serializer writes an entity reached from
+    /// another (`mikro-orm-serializer.js` with `populate: true`): its columns and foreign keys in
+    /// definition order with its to-one relations in their place (the row when loaded, else
+    /// `{ "id" }`, `null` without a key), then every collection loaded on it in this module call,
+    /// then the big numbers. A relation to the kind of any entity it hangs from (`ancestors`) is
+    /// left out (`preventCircularRef`). An inverse one-to-one is left out when no query of its own
+    /// read the row (see [`Level::joined`]); otherwise, and for a collection loaded field by
+    /// field, the reader declines.
+    fn write_loaded(
+        &mut self,
+        call: usize,
+        module: &'static str,
+        entity_name: &'static str,
+        key: &str,
+        ancestors: &[&'static str],
+    ) -> Option<Value> {
+        let entity = model::entity(module, entity_name);
+        let raw = self.loaded.get(&(call, entity_name))?.get(key)?.clone();
+        let mut inner: Vec<&'static str> = ancestors.to_vec();
+        inner.push(entity_name);
+        let mut out = Map::new();
+        for prop in &entity.properties {
+            if prop.hidden || prop.getter {
+                continue;
+            }
+            if prop.is_scalar() {
+                if prop.persist {
+                    out.insert(prop.name.clone(), scalar(&raw, prop)?);
+                }
+            } else if prop.is_foreign_key() {
+                out.insert(
+                    prop.name.clone(),
+                    raw.get(&prop.columns[0]).cloned().unwrap_or(Value::Null),
+                );
+            } else if prop.is_to_one() {
+                let (target_name, _) = model::model().modules[module]
+                    .entities
+                    .get_key_value(prop.target.as_deref()?)?;
+                let target_name = target_name.as_str();
+                if ancestors.contains(&target_name) {
+                    continue;
+                }
+                if prop.mapped_by.is_some() {
+                    if self
+                        .query_rows
+                        .contains(&(call, entity_name, key.to_owned()))
+                    {
+                        declined(|| format!("inverse {entity_name}.{} from the map", prop.name));
+                        return None;
+                    }
+                    continue;
+                }
+                let fk = prop
+                    .join_columns
+                    .first()
+                    .and_then(|c| raw.get(c))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let value = match fk {
+                    None => Value::Null,
+                    Some(id) => {
+                        let found = self
+                            .loaded
+                            .get(&(call, target_name))
+                            .is_some_and(|m| m.contains_key(&id));
+                        if found {
+                            self.write_loaded(call, module, target_name, &id, &inner)?
+                        } else {
+                            self.references.push((module, target_name, id.clone()));
+                            json!({ "id": id })
+                        }
+                    }
+                };
+                out.insert(prop.name.clone(), value);
+            }
+        }
+        let loaded: Vec<(&'static str, &'static str, Vec<String>, bool)> = self
+            .collections
+            .get(&(call, entity_name, key.to_owned()))
+            .map(|list| {
+                list.iter()
+                    .map(|l| (l.name, l.target, l.keys.clone(), l.whole))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for prop in &entity.properties {
+            let Some((name, target, keys, whole)) = loaded.iter().find(|l| l.0 == prop.name) else {
+                continue;
+            };
+            if ancestors.contains(target) {
+                continue;
+            }
+            if !whole {
+                declined(|| format!("{entity_name}.{name} loaded field by field"));
+                return None;
+            }
+            let mut items = Vec::with_capacity(keys.len());
+            for k in keys {
+                items.push(self.write_loaded(call, module, target, k, &inner)?);
+            }
+            out.insert((*name).to_owned(), Value::Array(items));
+        }
+        for prop in entity.properties.iter().filter(|p| p.getter && !p.hidden) {
+            out.insert(prop.name.clone(), scalar(&raw, prop)?);
+        }
+        Some(Value::Object(out))
     }
 
     /// Whether `node`, at `level`, asks for something another module provides, at any depth.
@@ -776,9 +976,9 @@ impl<'a> Graph<'a> {
         level: &Level,
         i: usize,
         node: &Node,
-        parent: Option<&str>,
+        ancestors: &[&'static str],
     ) -> Option<Value> {
-        let out = self.serialize_row(level, i, node, parent);
+        let out = self.serialize_row(level, i, node, ancestors);
         if out.is_none() {
             declined(|| format!("writing a {} (fields {:?})", level.entity_name, node.fields));
         }
@@ -790,11 +990,16 @@ impl<'a> Graph<'a> {
         level: &Level,
         i: usize,
         node: &Node,
-        parent: Option<&str>,
+        ancestors: &[&'static str],
     ) -> Option<Value> {
         let raw = &level.rows[i];
         let entity = level.entity;
         let key = raw.get(entity.pk()).and_then(key_text);
+        // The entity this row hangs from, and the kinds of every entity above it: the ORM's
+        // serializer leaves out a relation to any of them (`preventCircularRef`).
+        let parent = ancestors.last().copied();
+        let mut inner: Vec<&'static str> = ancestors.to_vec();
+        inner.push(level.entity_name);
 
         // The relations asked for, each already shaped, in the order of the field tree. A link
         // to another module that leads nowhere is left out; an own to-one is `null`.
@@ -815,17 +1020,26 @@ impl<'a> Graph<'a> {
                 .find(|(e, r, _, _)| *e == level.entity_name && r == name)
                 .map(|(_, _, _, written_under)| *written_under)
                 .unwrap_or(level.entity_name);
+            // A link into another module is written by that module's own call, from its root.
+            let below: Vec<&'static str> = match child.kind {
+                Kind::Own => {
+                    let mut b = ancestors.to_vec();
+                    b.push(under);
+                    b
+                }
+                _ => vec![under],
+            };
             let owner = raw.get(&child.owner_key).and_then(key_text);
             let found = owner.as_ref().and_then(|k| child.index.get(k));
             let value = if child.many {
                 let mut items = Vec::new();
                 for &j in found.map(Vec::as_slice).unwrap_or_default() {
-                    items.push(self.serialize(&child.level, j, child_node, Some(under))?);
+                    items.push(self.serialize(&child.level, j, child_node, &below)?);
                 }
                 Value::Array(items)
             } else {
                 match (found.and_then(|f| f.first()), child.kind) {
-                    (Some(&j), _) => self.serialize(&child.level, j, child_node, Some(under))?,
+                    (Some(&j), _) => self.serialize(&child.level, j, child_node, &below)?,
                     (None, Kind::Own) if omitted_when_null(entity, name, node, child_node) => {
                         continue;
                     }
@@ -869,14 +1083,26 @@ impl<'a> Graph<'a> {
                     );
                 } else if prop.is_to_one() {
                     let target = prop.target.as_deref()?;
-                    // A reference to the kind of entity this row hangs from is left out, even
+                    // A reference to the kind of an entity this row hangs from is left out, even
                     // when asked for (a category's parent's parent).
-                    if Some(target) == parent {
+                    if ancestors.contains(&target) {
                         continue;
                     }
                     // Asked for: written here, where the property is defined.
                     if let Some((_, _, v)) = relations.iter().find(|(n, _, _)| *n == prop.name) {
                         out.insert(prop.name.clone(), v.clone());
+                        continue;
+                    }
+                    // An inverse one-to-one of a row read by a join (`fields=*campaign` on a
+                    // promotion: the campaign's `budget`) is not on the entity unless a query of
+                    // its own read the row too: left out.
+                    if prop.mapped_by.is_some()
+                        && level.joined
+                        && !key.as_ref().is_some_and(|k| {
+                            self.query_rows
+                                .contains(&(level.call, level.entity_name, k.clone()))
+                        })
+                    {
                         continue;
                     }
                     // The key is this row's column, or the other row's when the relation is
@@ -897,16 +1123,22 @@ impl<'a> Graph<'a> {
                     let value = match fk.as_deref() {
                         None => Value::Null,
                         Some(id) => {
-                            let (target_name, target_entity) = model::model().modules[level.module]
+                            let (target_name, _) = model::model().modules[level.module]
                                 .entities
                                 .get_key_value(target)?;
-                            match self
+                            let found = self
                                 .loaded
                                 .get(&(level.call, target_name.as_str()))
-                                .and_then(|m| m.get(id))
-                            {
-                                Some(row) => columns_only(target_entity, row)?,
-                                None => {
+                                .is_some_and(|m| m.contains_key(id));
+                            match found {
+                                true => self.write_loaded(
+                                    level.call,
+                                    level.module,
+                                    target_name.as_str(),
+                                    id,
+                                    &inner,
+                                )?,
+                                false => {
                                     self.references.push((
                                         level.module,
                                         target_name.as_str(),
@@ -923,13 +1155,45 @@ impl<'a> Graph<'a> {
             for (name, value) in parent_keys {
                 out.insert(name.to_owned(), value);
             }
-            // ...then the collections asked for, also in definition order...
+            // ...then the collections asked for, and those the same request loaded on this row
+            // elsewhere (the ORM's identity map: a province region's parent written with the
+            // `tax_rates` the root loaded on it), also in definition order...
+            let loaded: Vec<(&'static str, &'static str, Vec<String>, bool)> = key
+                .as_ref()
+                .and_then(|k| {
+                    self.collections
+                        .get(&(level.call, level.entity_name, k.clone()))
+                })
+                .map(|list| {
+                    list.iter()
+                        .map(|l| (l.name, l.target, l.keys.clone(), l.whole))
+                        .collect()
+                })
+                .unwrap_or_default();
             for prop in &entity.properties {
-                if (prop.kind == "1:m" || prop.kind == "m:n")
-                    && let Some((_, _, v)) = relations.iter().find(|(n, _, _)| *n == prop.name)
-                {
-                    out.insert(prop.name.clone(), v.clone());
+                if prop.kind != "1:m" && prop.kind != "m:n" {
+                    continue;
                 }
+                if let Some((_, _, v)) = relations.iter().find(|(n, _, _)| *n == prop.name) {
+                    out.insert(prop.name.clone(), v.clone());
+                    continue;
+                }
+                let Some((name, target, keys, whole)) = loaded.iter().find(|l| l.0 == prop.name)
+                else {
+                    continue;
+                };
+                if ancestors.contains(target) {
+                    continue;
+                }
+                if !whole {
+                    declined(|| format!("{}.{name} loaded field by field", level.entity_name));
+                    return None;
+                }
+                let mut items = Vec::with_capacity(keys.len());
+                for k in keys {
+                    items.push(self.write_loaded(level.call, level.module, target, k, &inner)?);
+                }
+                out.insert((*name).to_owned(), Value::Array(items));
             }
             // ...then the big numbers read through a getter...
             for prop in entity.properties.iter().filter(|p| p.getter && !p.hidden) {
@@ -1161,25 +1425,6 @@ fn scalar(raw: &Raw, prop: &Prop) -> Option<Value> {
     }
 }
 
-/// A row's own columns and foreign keys, with no relations: how a row found in the identity
-/// map is written inside another.
-fn columns_only(entity: &Entity, raw: &Raw) -> Option<Value> {
-    let mut out = Map::new();
-    for prop in &entity.properties {
-        if prop.hidden {
-            continue;
-        }
-        if prop.is_scalar() && prop.persist {
-            out.insert(prop.name.clone(), scalar(raw, prop)?);
-        } else if prop.is_foreign_key() {
-            out.insert(
-                prop.name.clone(),
-                raw.get(&prop.columns[0]).cloned().unwrap_or(Value::Null),
-            );
-        }
-    }
-    Some(Value::Object(out))
-}
 
 fn key_text(v: &Value) -> Option<String> {
     match v {

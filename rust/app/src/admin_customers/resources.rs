@@ -98,6 +98,14 @@ pub static JOINER_ALIASES: &[(&str, &str)] = &[
     ("notification", "notifications"),
     ("notification", "notification_provider"),
     ("notification", "notification_providers"),
+    ("tax", "tax_rate"),
+    ("tax", "tax_rates"),
+    ("tax", "tax_region"),
+    ("tax", "tax_regions"),
+    ("tax", "tax_rate_rule"),
+    ("tax", "tax_rate_rules"),
+    ("tax", "tax_provider"),
+    ("tax", "tax_providers"),
 ];
 
 /// `GET /admin/customers`, `/:id` (`Customer with id: <id> not found`).

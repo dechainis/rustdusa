@@ -24,6 +24,8 @@ pub mod shipping_profiles;
 pub mod stock_locations;
 pub mod stores;
 pub mod tax_regions;
+pub mod tax_writes;
+pub mod taxes;
 pub mod users;
 
 use crate::{

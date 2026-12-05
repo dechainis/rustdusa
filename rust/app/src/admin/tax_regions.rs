@@ -1,6 +1,8 @@
 //! `GET /admin/tax-regions` and `/admin/tax-regions/:id` (`api/admin/tax-regions`). The retrieve
 //! of an unknown id answers `200 {}`. Medusa's root query joins the parent region (`*parent` in
-//! the defaults), so `order` is left to Medusa.
+//! the defaults), so `order` is left to Medusa. A province region's `parent` is written with the
+//! collections the same request loaded on the parent (its `tax_rates` when the parent is a root
+//! row too): the generic reader's identity map ([`crate::graph`]).
 
 use super::{NotFound, Resource};
 
@@ -16,9 +18,5 @@ pub const TAX_REGIONS: Resource = Resource {
     lower_case_key: false,
     orderable: false,
     finish: None,
-    // A province region's `parent` is written with the parent's own `tax_rates` when the parent
-    // was loaded at the root (the ORM's identity map); the generic reader writes it without.
-    declines_when: Some(
-        "select exists(select 1 from tax_region where parent_id is not null and deleted_at is null)",
-    ),
+    declines_when: None,
 };

@@ -119,50 +119,14 @@ fn list_query(raw: Option<&str>, res: &Resource) -> Option<(Page, String, Node)>
         None => format!("\"{}\" asc", entity.pk()),
     };
     let node = take_fields(&mut q, res.list_config);
-    let checked = !unchecked_star(res.module, res.entity, &node, false);
-    (q.is_empty() && checked).then_some((page, order, node))
+    q.is_empty().then_some((page, order, node))
 }
 
 /// The fields of a retrieve, or `None` when the query holds anything else.
 fn one_query(raw: Option<&str>, res: &Resource) -> Option<Node> {
     let mut q = plain_query(raw)?;
     let node = take_fields(&mut q, res.one_config);
-    let checked = !unchecked_star(res.module, res.entity, &node, false);
-    (q.is_empty() && checked).then_some(node)
-}
-
-/// Whether the tree has a `*` level reached through a to-one relation whose entity has a
-/// one-to-one owned by the other side that the fields do not ask for (`fields=*campaign` on a
-/// promotion: the campaign's `budget`). Medusa leaves that relation out there, where the reader
-/// writes `{ "id" }` as it was checked for levels under a to-many relation
-/// (`payment_sessions.*`): left to Medusa until the rule is known.
-fn unchecked_star(module: &'static str, entity_name: &str, node: &Node, via_to_one: bool) -> bool {
-    let entity = model::entity(module, entity_name);
-    if via_to_one
-        && node.star()
-        && entity
-            .properties
-            .iter()
-            .any(|p| p.is_to_one() && p.mapped_by.is_some() && node.child(&p.name).is_none())
-    {
-        return true;
-    }
-    node.children.iter().any(|(name, child)| {
-        let Some(prop) = entity
-            .prop(name)
-            .filter(|p| !p.is_scalar() && !p.is_foreign_key())
-        else {
-            return false;
-        };
-        let Some((target, _)) = prop
-            .target
-            .as_deref()
-            .and_then(|t| model::model().modules[module].entities.get_key_value(t))
-        else {
-            return false;
-        };
-        unchecked_star(module, target, child, prop.is_to_one())
-    })
+    q.is_empty().then_some(node)
 }
 
 fn live(entity: &model::Entity) -> &'static str {

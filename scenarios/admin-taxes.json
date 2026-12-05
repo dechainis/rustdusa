@@ -1,0 +1,380 @@
+{
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "create region with a default rate",
+      "method": "POST",
+      "path": "/admin/tax-regions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "country_code": "US",
+        "provider_id": "tp_system",
+        "metadata": {
+          "a": [1, 2.5, "x"]
+        },
+        "default_tax_rate": {
+          "code": "US-STD",
+          "name": "Standard",
+          "rate": 5,
+          "is_combinable": false,
+          "metadata": {
+            "b": true
+          }
+        }
+      },
+      "capture": {
+        "region": "tax_region.id",
+        "default_rate": "tax_region.tax_rates.0.id"
+      }
+    },
+    {
+      "name": "create province",
+      "method": "POST",
+      "path": "/admin/tax-regions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "country_code": "us",
+        "province_code": "US-CA",
+        "parent_id": "${region}"
+      },
+      "capture": {
+        "province": "tax_region.id"
+      }
+    },
+    {
+      "name": "create province with a default rate",
+      "method": "POST",
+      "path": "/admin/tax-regions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "country_code": "us",
+        "province_code": "us-ny",
+        "parent_id": "${region}",
+        "default_tax_rate": {
+          "code": "NY",
+          "name": "New York",
+          "rate": 4,
+          "is_combinable": true
+        }
+      },
+      "capture": {
+        "province2": "tax_region.id"
+      }
+    },
+    {
+      "name": "create province, parent of another country",
+      "method": "POST",
+      "path": "/admin/tax-regions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "country_code": "ca",
+        "province_code": "ca-on",
+        "parent_id": "${region}"
+      }
+    },
+    {
+      "name": "create province, parent missing",
+      "method": "POST",
+      "path": "/admin/tax-regions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "country_code": "us",
+        "province_code": "us-tx",
+        "parent_id": "txreg_missing"
+      }
+    },
+    {
+      "name": "create rate in province with rules",
+      "method": "POST",
+      "path": "/admin/tax-rates",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "tax_region_id": "${province}",
+        "code": "CA-RED",
+        "name": "California reduced",
+        "rate": 1.25,
+        "rules": [
+          {
+            "reference": "product",
+            "reference_id": "prod_one"
+          }
+        ]
+      },
+      "capture": {
+        "rate": "tax_rate.id",
+        "rule": "tax_rate.rules.0.id"
+      }
+    },
+    {
+      "name": "create rate without rate",
+      "method": "POST",
+      "path": "/admin/tax-rates",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "tax_region_id": "${province}",
+        "code": "CA-ZERO",
+        "name": "Zero"
+      },
+      "capture": {
+        "rate2": "tax_rate.id"
+      }
+    },
+    {
+      "name": "read rate",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "add rule",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}/rules",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "reference": "product_type",
+        "reference_id": "ptyp_two"
+      }
+    },
+    {
+      "name": "add the same rule again",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}/rules",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "reference": "product_type",
+        "reference_id": "ptyp_two"
+      }
+    },
+    {
+      "name": "delete rule",
+      "method": "DELETE",
+      "path": "/admin/tax-rates/${rate}/rules/${rule}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete rule again",
+      "method": "DELETE",
+      "path": "/admin/tax-rates/${rate}/rules/${rule}?fields=id,code",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update rate",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "California",
+        "rate": 2,
+        "is_combinable": true,
+        "metadata": {
+          "x": 1
+        }
+      }
+    },
+    {
+      "name": "update rate, nothing",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "update rate, rules replaced",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "rules": [
+          {
+            "reference": "product",
+            "reference_id": "prod_three"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update rate, rules emptied",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "code": "CA",
+        "rules": []
+      }
+    },
+    {
+      "name": "update rate, default",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "is_default": true
+      }
+    },
+    {
+      "name": "regions with provinces and rates",
+      "path": "/admin/tax-regions?limit=100",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "province with parent",
+      "path": "/admin/tax-regions/${province}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "rates of the run",
+      "path": "/admin/tax-rates?limit=100&fields=id,code,rate,is_default,deleted_at,*rules,*tax_region",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete rate",
+      "method": "DELETE",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete rate again",
+      "method": "DELETE",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update deleted rate",
+      "method": "POST",
+      "path": "/admin/tax-rates/${rate}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "gone"
+      }
+    },
+    {
+      "name": "delete province",
+      "method": "DELETE",
+      "path": "/admin/tax-regions/${province}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete region with a province",
+      "method": "DELETE",
+      "path": "/admin/tax-regions/${region}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "regions after",
+      "path": "/admin/tax-regions?limit=100",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create price preference",
+      "method": "POST",
+      "path": "/admin/price-preferences",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "attribute": "currency_code",
+        "value": "jpy"
+      },
+      "capture": {
+        "pref": "price_preference.id"
+      }
+    },
+    {
+      "name": "update price preference",
+      "method": "POST",
+      "path": "/admin/price-preferences/${pref}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "krw",
+        "is_tax_inclusive": true
+      }
+    },
+    {
+      "name": "delete price preference",
+      "method": "DELETE",
+      "path": "/admin/price-preferences/${pref}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete price preference again",
+      "method": "DELETE",
+      "path": "/admin/price-preferences/${pref}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "price preferences after",
+      "path": "/admin/price-preferences",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
