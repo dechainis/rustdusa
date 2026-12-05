@@ -14,7 +14,7 @@
 # Environment (defaults match the setup above):
 #   RUSTDUSA_PG_CONTAINER, RUSTDUSA_REDIS_CONTAINER, RUSTDUSA_TEMPLATE,
 #   RUSTDUSA_PG_URL (with {db}), RUSTDUSA_REDIS_URL (with {n}), RUSTDUSA_LOGS
-#   RUSTDUSA_SLOT=1..9: its own databases and ports, to run several checkouts at once (give each
+#   RUSTDUSA_SLOT=1..19: its own databases and ports, to run several checkouts at once (give each
 #   its own Redis too: the bus queue has one name)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,7 +32,8 @@ cargo build --release -q
 SLOT_ARGS=()
 if [ -n "${RUSTDUSA_SLOT:-}" ]; then
   S=$RUSTDUSA_SLOT
-  SLOT_ARGS=(--prefix "sdiff$S" --ports "95${S}1,95${S}2,95${S}3")
+  B=$((9500 + S * 10))
+  SLOT_ARGS=(--prefix "sdiff$S" --ports "$((B + 1)),$((B + 2)),$((B + 3))")
 fi
 if [ $# -eq 0 ]; then set -- scenarios/*.json; fi
 failed=0
