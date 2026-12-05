@@ -1,0 +1,510 @@
+{
+  "headers": {},
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "create customer",
+      "method": "POST",
+      "path": "/admin/customers",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-acs-1@example.com",
+        "first_name": "Ines",
+        "metadata": {
+          "src": "admin",
+          "n": 1.0
+        }
+      },
+      "capture": {
+        "c1": "customer.id"
+      }
+    },
+    {
+      "name": "create second customer, email only",
+      "method": "POST",
+      "path": "/admin/customers?fields=id,email",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-acs-2@example.com"
+      },
+      "capture": {
+        "c2": "customer.id"
+      }
+    },
+    {
+      "name": "create customer without email",
+      "method": "POST",
+      "path": "/admin/customers?fields=id,email,first_name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "first_name": "Nadie"
+      }
+    },
+    {
+      "name": "update customer",
+      "method": "POST",
+      "path": "/admin/customers/${c1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "last_name": "Soto",
+        "email": "zz-acs-1b@example.com",
+        "metadata": {
+          "n": "",
+          "extra": true
+        }
+      }
+    },
+    {
+      "name": "update customer, nothing changes",
+      "method": "POST",
+      "path": "/admin/customers/${c1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "last_name": "Soto"
+      }
+    },
+    {
+      "name": "add address, default shipping",
+      "method": "POST",
+      "path": "/admin/customers/${c1}/addresses?fields=id,*addresses",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "address_name": "Casa",
+        "address_1": "Av. Grau 10",
+        "city": "Lima",
+        "country_code": "pe",
+        "is_default_shipping": true
+      },
+      "capture": {
+        "a1": "customer.addresses.0.id"
+      }
+    },
+    {
+      "name": "update address, default billing and shipping again",
+      "method": "POST",
+      "path": "/admin/customers/${c1}/addresses/${a1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "is_default_billing": true,
+        "is_default_shipping": true,
+        "phone": "+51 1 555 0110",
+        "metadata": {
+          "door": "A"
+        }
+      }
+    },
+    {
+      "name": "update address, nothing changes",
+      "method": "POST",
+      "path": "/admin/customers/${c1}/addresses/${a1}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "city": "Lima"
+      }
+    },
+    {
+      "name": "update address under another customer",
+      "method": "POST",
+      "path": "/admin/customers/${c2}/addresses/${a1}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "city": "Cusco"
+      }
+    },
+    {
+      "name": "add second address, default shipping",
+      "method": "POST",
+      "path": "/admin/customers/${c1}/addresses?fields=id,addresses.id,addresses.is_default_shipping",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "address_1": "Av. Grau 12",
+        "is_default_shipping": true
+      }
+    },
+    {
+      "name": "delete first address",
+      "method": "DELETE",
+      "path": "/admin/customers/${c1}/addresses/${a1}?fields=id,email",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create group",
+      "method": "POST",
+      "path": "/admin/customer-groups",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "zz-acs Mayoristas",
+        "metadata": {
+          "discount": 5
+        }
+      },
+      "capture": {
+        "g1": "customer_group.id"
+      }
+    },
+    {
+      "name": "create second group",
+      "method": "POST",
+      "path": "/admin/customer-groups?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "zz-acs Temporal"
+      },
+      "capture": {
+        "g2": "customer_group.id"
+      }
+    },
+    {
+      "name": "update group",
+      "method": "POST",
+      "path": "/admin/customer-groups/${g1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "zz-acs Mayoristas Plus",
+        "metadata": {
+          "discount": "",
+          "tier": "gold"
+        }
+      }
+    },
+    {
+      "name": "update group, name of the other",
+      "method": "POST",
+      "path": "/admin/customer-groups/${g1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "name": "zz-acs Temporal"
+      }
+    },
+    {
+      "name": "add customers to group",
+      "method": "POST",
+      "path": "/admin/customer-groups/${g1}/customers?fields=id,name,customers.id,customers.email",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${c1}"
+        ]
+      }
+    },
+    {
+      "name": "add second customer to group",
+      "method": "POST",
+      "path": "/admin/customer-groups/${g1}/customers?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${c2}"
+        ]
+      }
+    },
+    {
+      "name": "add customer to both groups from the customer",
+      "method": "POST",
+      "path": "/admin/customers/${c2}/customer-groups?fields=id,groups.id,groups.name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${g2}"
+        ]
+      }
+    },
+    {
+      "name": "remove customer from group",
+      "method": "POST",
+      "path": "/admin/customer-groups/${g1}/customers?fields=id,customers.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${c1}"
+        ]
+      }
+    },
+    {
+      "name": "remove group from the customer",
+      "method": "POST",
+      "path": "/admin/customers/${c2}/customer-groups?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${g2}"
+        ]
+      }
+    },
+    {
+      "name": "delete empty group",
+      "method": "DELETE",
+      "path": "/admin/customer-groups/${g2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete group with a customer",
+      "method": "DELETE",
+      "path": "/admin/customer-groups/${g1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete customer with an address",
+      "method": "DELETE",
+      "path": "/admin/customers/${c1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete customer, no address",
+      "method": "DELETE",
+      "path": "/admin/customers/${c2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "customers after",
+      "path": "/admin/customers?fields=id,email,deleted_at&order=created_at",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create invite",
+      "method": "POST",
+      "path": "/admin/invites",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-acs-staff@example.com",
+        "metadata": {
+          "team": "ops"
+        }
+      },
+      "capture": {
+        "i1": "invite.id",
+        "t1": "invite.token"
+      }
+    },
+    {
+      "name": "create invite, same email",
+      "method": "POST",
+      "path": "/admin/invites",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-acs-staff@example.com"
+      }
+    },
+    {
+      "name": "invites",
+      "path": "/admin/invites",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "invite",
+      "path": "/admin/invites/${i1}?fields=id,email,accepted",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "resend invite",
+      "method": "POST",
+      "path": "/admin/invites/${i1}/resend",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "t2": "invite.token"
+      }
+    },
+    {
+      "name": "register staff identity",
+      "method": "POST",
+      "path": "/auth/user/emailpass/register",
+      "body": {
+        "email": "zz-acs-staff@example.com",
+        "password": "six slow herons"
+      },
+      "capture": {
+        "staff_reg": "token"
+      }
+    },
+    {
+      "name": "accept invite with the old token",
+      "method": "POST",
+      "path": "/admin/invites/accept?token=${t1}",
+      "headers": {
+        "authorization": "Bearer ${staff_reg}"
+      },
+      "body": {
+        "first_name": "Staff"
+      }
+    },
+    {
+      "name": "accept invite",
+      "method": "POST",
+      "path": "/admin/invites/accept?token=${t2}",
+      "headers": {
+        "authorization": "Bearer ${staff_reg}"
+      },
+      "body": {
+        "first_name": "Staff",
+        "last_name": "Uno"
+      },
+      "capture": {
+        "u1": "user.id"
+      }
+    },
+    {
+      "name": "staff login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "zz-acs-staff@example.com",
+        "password": "six slow herons"
+      },
+      "capture": {
+        "staff": "token"
+      }
+    },
+    {
+      "name": "staff reads itself",
+      "path": "/admin/users/me",
+      "headers": {
+        "authorization": "Bearer ${staff}"
+      }
+    },
+    {
+      "name": "update staff user",
+      "method": "POST",
+      "path": "/admin/users/${u1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "last_name": "Dos",
+        "avatar_url": "https://example.com/s.png",
+        "metadata": {
+          "shift": "night"
+        }
+      }
+    },
+    {
+      "name": "update staff user, nothing changes",
+      "method": "POST",
+      "path": "/admin/users/${u1}?fields=id,last_name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "last_name": "Dos"
+      }
+    },
+    {
+      "name": "staff deletes itself",
+      "method": "DELETE",
+      "path": "/admin/users/${u1}",
+      "headers": {
+        "authorization": "Bearer ${staff}"
+      }
+    },
+    {
+      "name": "delete staff user",
+      "method": "DELETE",
+      "path": "/admin/users/${u1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create second invite",
+      "method": "POST",
+      "path": "/admin/invites?fields=id,email,accepted",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-acs-temp@example.com"
+      },
+      "capture": {
+        "i2": "invite.id"
+      }
+    },
+    {
+      "name": "delete second invite",
+      "method": "DELETE",
+      "path": "/admin/invites/${i2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "invites after",
+      "path": "/admin/invites?fields=id,email,accepted,deleted_at",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}

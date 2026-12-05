@@ -21,6 +21,7 @@
 //! a plain Medusa does not do (they are Medusa Cloud modules): this port assumes they are not.
 
 mod resources;
+pub mod writes;
 
 pub use resources::*;
 

@@ -355,7 +355,7 @@ fn token_hash(jti: &str) -> String {
 }
 
 /// `crypto.randomUUID()`: a random version 4 UUID in lower case.
-fn uuid_v4() -> Option<String> {
+pub(crate) fn uuid_v4() -> Option<String> {
     let mut b = [0u8; 16];
     getrandom::getrandom(&mut b).ok()?;
     b[6] = (b[6] & 0x0f) | 0x40;

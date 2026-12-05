@@ -155,7 +155,23 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/users/{id}",
-            read(admin::retrieve_route(&admin::users::USERS)),
+            axum::routing::any(admin::users_writes::user),
+        )
+        .route(
+            "/admin/invites",
+            axum::routing::any(admin::users_writes::invites),
+        )
+        .route(
+            "/admin/invites/accept",
+            write("POST", admin::users_writes::accept),
+        )
+        .route(
+            "/admin/invites/{id}",
+            axum::routing::any(admin::users_writes::invite),
+        )
+        .route(
+            "/admin/invites/{id}/resend",
+            write("POST", admin::users_writes::resend),
         )
         .route(
             "/admin/stores",
@@ -615,27 +631,35 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/customers",
-            read(admin_customers::list(&admin_customers::CUSTOMERS)),
+            axum::routing::any(admin_customers::writes::customers),
         )
         .route(
             "/admin/customers/{id}",
-            read(admin_customers::retrieve(&admin_customers::CUSTOMERS)),
+            axum::routing::any(admin_customers::writes::customer),
         )
         .route(
             "/admin/customers/{id}/addresses",
-            read(admin_customers::customer_addresses),
+            axum::routing::any(admin_customers::writes::addresses),
         )
         .route(
             "/admin/customers/{id}/addresses/{address_id}",
-            read(admin_customers::customer_address),
+            axum::routing::any(admin_customers::writes::address),
+        )
+        .route(
+            "/admin/customers/{id}/customer-groups",
+            write("POST", admin_customers::writes::customer_groups),
         )
         .route(
             "/admin/customer-groups",
-            read(admin_customers::list(&admin_customers::CUSTOMER_GROUPS)),
+            axum::routing::any(admin_customers::writes::groups),
         )
         .route(
             "/admin/customer-groups/{id}",
-            read(admin_customers::retrieve(&admin_customers::CUSTOMER_GROUPS)),
+            axum::routing::any(admin_customers::writes::group),
+        )
+        .route(
+            "/admin/customer-groups/{id}/customers",
+            write("POST", admin_customers::writes::group_customers),
         )
         .route(
             "/admin/promotions",

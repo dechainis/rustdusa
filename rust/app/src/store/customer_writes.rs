@@ -56,10 +56,10 @@ use sqlx::{Postgres, Row, Transaction};
 const CONFIG: &str = "store/customers#retrieveTransformQueryConfig";
 
 /// The text columns a customer update or creation takes.
-const CUSTOMER_TEXT: [&str; 4] = ["company_name", "first_name", "last_name", "phone"];
+pub(crate) const CUSTOMER_TEXT: [&str; 4] = ["company_name", "first_name", "last_name", "phone"];
 
 /// The text columns of an address (`AddressPayload` and `address_name`), in table order.
-const ADDRESS_TEXT: [&str; 11] = [
+pub(crate) const ADDRESS_TEXT: [&str; 11] = [
     "address_name",
     "company",
     "first_name",
@@ -73,7 +73,7 @@ const ADDRESS_TEXT: [&str; 11] = [
     "phone",
 ];
 
-const FLAGS: [&str; 2] = ["is_default_shipping", "is_default_billing"];
+pub(crate) const FLAGS: [&str; 2] = ["is_default_shipping", "is_default_billing"];
 
 pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response {
     auth_routes::with_body(
@@ -174,7 +174,7 @@ pub(crate) fn object_body(headers: &HeaderMap, body: &[u8]) -> Option<Map<String
 }
 
 /// A text value as Postgres stores it from JavaScript: a string without NUL, or `null`.
-fn text(v: &Value) -> Option<Option<String>> {
+pub(crate) fn text(v: &Value) -> Option<Option<String>> {
     match v {
         Value::Null => Some(None),
         Value::String(s) if !s.contains('\0') => Some(Some(s.clone())),
@@ -215,23 +215,42 @@ pub(crate) fn now() -> chrono::DateTime<chrono::Utc> {
 }
 
 /// The events of one workflow run: they share its group id.
-struct Published {
+pub(crate) struct Published {
     group: String,
+    source: &'static str,
     events: Vec<Event>,
 }
 
 impl Published {
-    fn new() -> Published {
+    pub(crate) fn new() -> Published {
+        Published::of("customer")
+    }
+
+    /// The events of a workflow run whose module events come from `source` (`user`).
+    pub(crate) fn of(source: &'static str) -> Published {
         Published {
             group: ulid::Ulid::new().to_string(),
+            source,
             events: Vec::new(),
         }
     }
 
     /// A module's own event (`customer.customer-address.updated`).
-    fn module(&mut self, name: &'static str, object: &str, action: &str, id: &str) {
+    pub(crate) fn module(&mut self, name: &'static str, object: &str, action: &str, id: &str) {
+        self.module_of(self.source, name, object, action, id);
+    }
+
+    /// An event of another module in the same workflow run (`auth.auth-identity.deleted`).
+    pub(crate) fn module_of(
+        &mut self,
+        source: &str,
+        name: &'static str,
+        object: &str,
+        action: &str,
+        id: &str,
+    ) {
         let metadata = [
-            ("source", "customer"),
+            ("source", source),
             ("object", object),
             ("action", action),
             ("eventGroupId", self.group.as_str()),
@@ -248,7 +267,7 @@ impl Published {
     }
 
     /// A workflow's event (`customer.updated`).
-    fn workflow(&mut self, name: &'static str, id: &str) {
+    pub(crate) fn workflow(&mut self, name: &'static str, id: &str) {
         self.events.push(Event {
             name,
             data: json!({ "id": id }),
@@ -259,7 +278,7 @@ impl Published {
         });
     }
 
-    async fn emit(self, events: &Events, what: &str) {
+    pub(crate) async fn emit(self, events: &Events, what: &str) {
         if let Err(err) = events.emit(self.events).await {
             eprintln!("rustdusa: {what}, but its events were not published: {err}");
         }
@@ -329,7 +348,7 @@ async fn medusa_me(state: &Shared, parts: &Parts) -> Option<Value> {
         .map(Value::take)
 }
 
-fn unknown_error() -> Response {
+pub(crate) fn unknown_error() -> Response {
     medusa_http::json(
         StatusCode::INTERNAL_SERVER_ERROR,
         &json!({ "type": "unknown_error", "message": "An unknown error occurred." }),
@@ -536,7 +555,7 @@ async fn me_prelude<'a>(state: &'a Shared, parts: &Parts) -> Option<(&'a Events,
 
 /// A row's current value of a JSON column as the merge reads it: an object JavaScript would hold
 /// the same (else the request goes to Medusa), or none.
-fn stored_metadata(v: Option<Value>) -> Option<Option<Map<String, Value>>> {
+pub(crate) fn stored_metadata(v: Option<Value>) -> Option<Option<Map<String, Value>>> {
     match v {
         None | Some(Value::Null) => Some(None),
         Some(v) => metadata(&v).map(Some),
@@ -544,13 +563,13 @@ fn stored_metadata(v: Option<Value>) -> Option<Option<Map<String, Value>>> {
 }
 
 /// `mergeMetadata` of an update's non-empty metadata into the stored one.
-fn merged(stored: &Option<Map<String, Value>>, new: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn merged(stored: &Option<Map<String, Value>>, new: &Map<String, Value>) -> Map<String, Value> {
     cart_update::merge(&stored.clone().unwrap_or_default(), new)
 }
 
 /// The metadata of an update body: a non-empty object (merged). `{}` and `null` are assigned
 /// instead, and left to Medusa.
-fn update_metadata(v: &Value) -> Option<Map<String, Value>> {
+pub(crate) fn update_metadata(v: &Value) -> Option<Map<String, Value>> {
     metadata(v).filter(|m| !m.is_empty())
 }
 
@@ -658,20 +677,20 @@ async fn update_customer(
 
 /// The body of `StoreCreateCustomerAddress` (also the update's) this route takes.
 #[derive(Default)]
-struct AddressBody {
-    text: Vec<(&'static str, Option<String>)>,
-    flags: Vec<(&'static str, bool)>,
+pub(crate) struct AddressBody {
+    pub(crate) text: Vec<(&'static str, Option<String>)>,
+    pub(crate) flags: Vec<(&'static str, bool)>,
     /// `Some(None)`: `null`.
-    metadata: Option<Option<Map<String, Value>>>,
+    pub(crate) metadata: Option<Option<Map<String, Value>>>,
 }
 
 impl AddressBody {
-    fn flag(&self, name: &str) -> Option<bool> {
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.flags.iter().find(|(f, _)| *f == name).map(|(_, v)| *v)
     }
 }
 
-fn address_body(body: &Map<String, Value>, update: bool) -> Option<AddressBody> {
+pub(crate) fn address_body(body: &Map<String, Value>, update: bool) -> Option<AddressBody> {
     let mut out = AddressBody::default();
     for (key, value) in body {
         if key == "metadata" {
@@ -693,7 +712,7 @@ fn address_body(body: &Map<String, Value>, update: bool) -> Option<AddressBody> 
 /// `maybeUnsetDefault{Shipping,Billing}AddressesStep`: for each flag the body sets to `true`,
 /// every live address of the customer that has it gets `false` (one module event each). Returns
 /// the addresses touched, per flag.
-async fn unset_defaults(
+pub(crate) async fn unset_defaults(
     tx: &mut Transaction<'_, Postgres>,
     customer: &str,
     body: &AddressBody,
@@ -745,7 +764,29 @@ async fn add_address(
     let now = now();
     let mut published = Published::new();
     unset_defaults(&mut tx, &customer, &body, &mut published, now).await?;
+    let id = insert_address(&mut tx, &customer, &body, now).await?;
+    tx.commit().await?;
 
+    published.module(
+        "customer.customer-address.created",
+        "customer_address",
+        "created",
+        &id,
+    );
+    published
+        .emit(events, &format!("address {id} created"))
+        .await;
+    answer(state, parts, &customer, &node, |c| json!({ "customer": c })).await
+}
+
+/// `createCustomerAddresses`: the new address of `customer`, columns not in the body null and
+/// the flags `false`. Returns its id.
+pub(crate) async fn insert_address(
+    tx: &mut Transaction<'_, Postgres>,
+    customer: &str,
+    body: &AddressBody,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<String, sqlx::Error> {
     let id = new_id("cuaddr");
     let value = |name: &str| {
         body.text
@@ -763,7 +804,7 @@ async fn add_address(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let mut q = sqlx::query(&sql).bind(&id).bind(&customer);
+    let mut q = sqlx::query(&sql).bind(&id).bind(customer);
     for column in ADDRESS_TEXT {
         q = q.bind(value(column));
     }
@@ -771,56 +812,42 @@ async fn add_address(
         .bind(body.flag("is_default_billing").unwrap_or(false))
         .bind(body.metadata.clone().flatten().map(Value::Object))
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
-
-    published.module(
-        "customer.customer-address.created",
-        "customer_address",
-        "created",
-        &id,
-    );
-    published
-        .emit(events, &format!("address {id} created"))
-        .await;
-    answer(state, parts, &customer, &node, |c| json!({ "customer": c })).await
+    Ok(id)
 }
 
-async fn update_address(
-    state: &Shared,
-    parts: &Parts,
-    body: &[u8],
-    id: &str,
-) -> Result<Option<Response>, sqlx::Error> {
-    let Some(body) = object_body(&parts.headers, body).and_then(|b| address_body(&b, true)) else {
-        return Ok(None);
-    };
-    if !is_id(id) {
-        return Ok(None);
-    }
-    let Some((events, node, customer)) = me_prelude(state, parts).await else {
-        return Ok(None);
-    };
+/// What [`write_address_update`] did.
+pub(crate) enum AddressUpdate {
+    /// No live address with that id belongs to the customer; nothing was written.
+    Missing,
+    /// The body changes nothing (and so nothing was unset): nothing was written.
+    Unchanged,
+    Written,
+}
 
-    let mut tx = state.db.begin().await?;
-    if !lock_customer(state, &mut tx, &customer, &node).await? {
-        return Ok(None);
-    }
-    // `validateCustomerAddress`: another customer's address is not found either.
+/// `updateCustomerAddressesWorkflow` on the address `id` of `customer`, inside `tx`: the unset
+/// steps, then the update with the metadata merge and MikroORM's change detection. The events of
+/// the unset steps are added to `published`; the address's own `.updated` is the caller's.
+pub(crate) async fn write_address_update(
+    tx: &mut Transaction<'_, Postgres>,
+    customer: &str,
+    id: &str,
+    body: &AddressBody,
+    published: &mut Published,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Option<AddressUpdate>, sqlx::Error> {
     let row = sqlx::query(&format!(
         "select {}, is_default_shipping, is_default_billing, metadata from customer_address \
          where id = $1 and customer_id = $2 and deleted_at is null",
         ADDRESS_TEXT.join(", ")
     ))
     .bind(id)
-    .bind(&customer)
-    .fetch_optional(&mut *tx)
+    .bind(customer)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some(row) = row else {
-        return Ok(Some(medusa_http::not_found(format!(
-            "Address with id: {id} was not found"
-        ))));
+        return Ok(Some(AddressUpdate::Missing));
     };
     let mut text: Vec<(&str, Option<String>)> = ADDRESS_TEXT
         .into_iter()
@@ -834,11 +861,9 @@ async fn update_address(
         return Ok(None);
     };
 
-    let now = now();
-    let mut published = Published::new();
     // The unset steps run first and may clear the flag on this very address: the update then
     // sets it again, a change of its own.
-    for (flag, ids) in unset_defaults(&mut tx, &customer, &body, &mut published, now).await? {
+    for (flag, ids) in unset_defaults(tx, customer, body, published, now).await? {
         if ids.iter().any(|a| a == id) {
             flags.iter_mut().find(|(f, _)| *f == flag).expect("flag").1 = false;
         }
@@ -863,9 +888,8 @@ async fn update_address(
         changed |= stored.as_ref() != Some(&m);
         metadata = Some(m);
     }
-    // Nothing changes (and so nothing was unset): Medusa writes and publishes nothing.
     if !changed {
-        return Ok(None);
+        return Ok(Some(AddressUpdate::Unchanged));
     }
     let sets = ADDRESS_TEXT
         .iter()
@@ -885,8 +909,45 @@ async fn update_address(
         .bind(flags[1].1)
         .bind(metadata.map(Value::Object))
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
+    Ok(Some(AddressUpdate::Written))
+}
+
+async fn update_address(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    id: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    let Some(body) = object_body(&parts.headers, body).and_then(|b| address_body(&b, true)) else {
+        return Ok(None);
+    };
+    if !is_id(id) {
+        return Ok(None);
+    }
+    let Some((events, node, customer)) = me_prelude(state, parts).await else {
+        return Ok(None);
+    };
+
+    let mut tx = state.db.begin().await?;
+    if !lock_customer(state, &mut tx, &customer, &node).await? {
+        return Ok(None);
+    }
+    // `validateCustomerAddress`: another customer's address is not found either.
+    let now = now();
+    let mut published = Published::new();
+    match write_address_update(&mut tx, &customer, id, &body, &mut published, now).await? {
+        None => return Ok(None),
+        Some(AddressUpdate::Missing) => {
+            return Ok(Some(medusa_http::not_found(format!(
+                "Address with id: {id} was not found"
+            ))));
+        }
+        // Nothing changes (and so nothing was unset): Medusa writes and publishes nothing.
+        Some(AddressUpdate::Unchanged) => return Ok(None),
+        Some(AddressUpdate::Written) => {}
+    }
     tx.commit().await?;
 
     published.module(
