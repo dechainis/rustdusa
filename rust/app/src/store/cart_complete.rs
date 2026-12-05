@@ -22,10 +22,12 @@
 //! - reserves, for each item whose variant manages inventory, one inventory item (no backorder)
 //!   at the one stock location of the cart's sales channel, which has the stock.
 //!
-//! The answer is written here when the fields are the order's own columns or its summary
-//! ([`super::orders::order_fields`]). Otherwise, once the write is done, the request goes to
-//! Medusa as it came: the workflow finds the order linked to the cart, skips the creation and
-//! answers it, writing nothing but its own bookkeeping. That second run is also answered here
+//! The answer is the order read by [`super::orders::read`] (a plain `query.graph`), which takes
+//! the default fields (totals, items, addresses, shipping methods, payment collections) and the
+//! order's own columns, summary and totals ([`super::orders::Shape`]). Other fields, once the
+//! write is done, send the request to Medusa as it came: the workflow finds the order linked to
+//! the cart, skips the creation and answers it, writing nothing but its own bookkeeping. That
+//! second run is also answered here
 //! for a cart that already has its order ([`already_placed`]). Everything else (errors, a
 //! logged-in customer, taxes, promotions, other providers) goes to Medusa untouched.
 //!

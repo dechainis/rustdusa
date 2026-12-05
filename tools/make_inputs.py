@@ -927,3 +927,59 @@ write("zzzz-store-promotions.jsonl", [
     ("remove on missing cart", "DELETE", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
     ("read after promotions", "GET", "/store/carts/${CART_PROMO}", KEY, None),
 ])
+
+# Orders with their totals (rust/app/src/order_totals.rs, store/orders.rs, admin/orders.rs): the
+# fixture's order (CART_DONE's) read by the Store API's detail and list (its guest customer's
+# token: Medusa's authenticate does not look the actor up) and by the Admin API's list, detail,
+# preview and changes, then what those routes leave to Medusa. Named a- so it records first (one
+# reset for all): it only reads the fixture's order, which no file changes (zzzzz-complete
+# completes its cart again, which writes nothing), and a case's effects are everything written
+# since the reset: at the end of the run they hold rows whose sorted order changes between runs
+# (ids made in one millisecond), at the start nothing. Orders created
+# during the run (a customer's list with several, an order created in Rust answered with its
+# default fields) are checked by scenarios/orders.json.
+ORDERS_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+o = "/store/orders/${ORDER}"
+ao = "/admin/orders/${ORDER}"
+write("a-orders.jsonl", [
+    ("order other totals", "GET", o + "?fields=summary,total,item_discount_total,shipping_discount_total,"
+     "gift_card_total,payment_status", KEY, None),
+    ("order a total alone", "GET", o + "?fields=id,item_discount_total", KEY, None),
+    ("order totals and columns", "GET", o + "?fields=email,original_total,original_item_tax_total,"
+     "credit_line_total,discount_subtotal,display_id,fulfillment_status", KEY, None),
+    ("order default and customer", "GET", o + "?fields=%2Bcustomer_id,%2Bsales_channel_id", KEY, None),
+    ("order items alone", "GET", o + "?fields=id,total,*items", KEY, None),
+    ("order addresses alone", "GET", o + "?fields=id,total,*shipping_address", KEY, None),
+    ("complete done cart totals", "POST", "/store/carts/${CART_DONE}/complete?fields=id,total,summary,"
+     "shipping_total", KEY, None),
+    ("list default", "GET", "/store/orders", DONE, None),
+    ("list totals", "GET", "/store/orders?fields=id,subtotal,shipping_total,item_total,summary", DONE, None),
+    ("list a page past the end", "GET", "/store/orders?limit=1&offset=3", DONE, None),
+    ("list status filter", "GET", "/store/orders?status=pending", DONE, None),
+    ("list with items", "GET", "/store/orders?fields=id,*items", DONE, None),
+    ("list ordered", "GET", "/store/orders?order=-created_at", DONE, None),
+    ("admin list default", "GET", "/admin/orders", ORDERS_ADMIN, None),
+    ("admin list fields", "GET", "/admin/orders?fields=id,email,total,summary,item_discount_total,"
+     "no_notification,fulfilled_total", ORDERS_ADMIN, None),
+    ("admin list page", "GET", "/admin/orders?limit=1&offset=1", ORDERS_ADMIN, None),
+    ("admin list search", "GET", "/admin/orders?q=buyer", ORDERS_ADMIN, None),
+    ("admin list ordered", "GET", "/admin/orders?order=display_id", ORDERS_ADMIN, None),
+    ("admin list relations", "GET", "/admin/orders?fields=id,*items", ORDERS_ADMIN, None),
+    ("admin list no token", "GET", "/admin/orders", {}, None),
+    ("admin list customer token", "GET", "/admin/orders", {"authorization": f"Bearer {V['TOKEN']}"}, None),
+    ("admin order default", "GET", ao, ORDERS_ADMIN, None),
+    ("admin order plus fields", "GET", ao + "?fields=%2Bemail,%2Bcustomer_id", ORDERS_ADMIN, None),
+    ("admin order columns", "GET", ao + "?fields=id,email,locale,version,summary,total,no_notification",
+     ORDERS_ADMIN, None),
+    ("admin order version", "GET", ao + "?version=1", ORDERS_ADMIN, None),
+    ("admin order missing", "GET", "/admin/orders/order_missing", ORDERS_ADMIN, None),
+    ("admin order no token", "GET", ao, {}, None),
+    ("admin preview", "GET", ao + "/preview", ORDERS_ADMIN, None),
+    ("admin preview fields", "GET", ao + "/preview?fields=id", ORDERS_ADMIN, None),
+    ("admin preview missing", "GET", "/admin/orders/order_missing/preview", ORDERS_ADMIN, None),
+    ("admin preview unknown query", "GET", ao + "/preview?limit=1", ORDERS_ADMIN, None),
+    ("admin changes", "GET", ao + "/changes", ORDERS_ADMIN, None),
+    ("admin changes missing order", "GET", "/admin/orders/order_missing/changes", ORDERS_ADMIN, None),
+    ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
+    ("admin changes no token", "GET", ao + "/changes", {}, None),
+])

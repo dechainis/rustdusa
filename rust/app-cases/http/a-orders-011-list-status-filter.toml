@@ -1,0 +1,20 @@
+[request]
+method = "GET"
+path = "/store/orders?status=pending"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6ImN1c18wMU05MUUxTk41V1pEWUNFOTlZRE5WQ0dFSyIsImFjdG9yX3R5cGUiOiJjdXN0b21lciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfbm9uZSIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnsiY3VzdG9tZXJfaWQiOiJjdXNfMDFNOTFFMU5ONVdaRFlDRTk5WUROVkNHRUsifSwidXNlcl9tZXRhZGF0YSI6e30sImlhdCI6MTc5NjQwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.9LpEne1OR8oPi_J6OmeHG5NI_0yHGrAmrTjCRP0rUSg"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

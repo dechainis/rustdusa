@@ -1,0 +1,364 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "register identity",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": {
+        "email": "orders@example.com",
+        "password": "orders and more orders"
+      },
+      "capture": {
+        "registration": "token"
+      }
+    },
+    {
+      "name": "create customer",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "email": "orders@example.com",
+        "first_name": "Olga"
+      }
+    },
+    {
+      "name": "login",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "orders@example.com",
+        "password": "orders and more orders"
+      },
+      "capture": {
+        "token": "token"
+      }
+    },
+    {
+      "name": "no orders yet",
+      "path": "/store/orders",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "create cart logged in",
+      "method": "POST",
+      "path": "/store/carts",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Olga",
+          "last_name": "Rios",
+          "address_1": "Hauptstrasse 5",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de",
+          "phone": "+49 30 111111",
+          "metadata": {
+            "floor": 3
+          }
+        },
+        "billing_address": {
+          "first_name": "Olga",
+          "last_name": "Rios",
+          "company": "Rios GmbH",
+          "address_1": "Hauptstrasse 5",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "shipping options",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "choose a method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart}"
+      },
+      "capture": {
+        "collection": "payment_collection.id"
+      }
+    },
+    {
+      "name": "create payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "complete, default fields",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete",
+      "capture": {
+        "order": "order.id"
+      }
+    },
+    {
+      "name": "read order",
+      "path": "/store/orders/${order}"
+    },
+    {
+      "name": "read order totals",
+      "path": "/store/orders/${order}?fields=id,total,subtotal,item_total,shipping_total,item_discount_total,summary,customer_id,payment_status"
+    },
+    {
+      "name": "list orders",
+      "path": "/store/orders",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "second cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart2": "cart.id"
+      }
+    },
+    {
+      "name": "second cart item",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 3
+      }
+    },
+    {
+      "name": "second cart address",
+      "method": "POST",
+      "path": "/store/carts/${cart2}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Olga",
+          "last_name": "Rios",
+          "address_1": "Nebenstrasse 2",
+          "city": "Hamburg",
+          "postal_code": "20095",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Olga",
+          "last_name": "Rios",
+          "address_1": "Nebenstrasse 2",
+          "city": "Hamburg",
+          "postal_code": "20095",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "second cart method",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "second cart collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart2}"
+      },
+      "capture": {
+        "collection2": "payment_collection.id"
+      }
+    },
+    {
+      "name": "second cart session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection2}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "complete the second cart, totals",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/complete?fields=id,display_id,total,shipping_total,summary,*items,*shipping_address,*billing_address,*shipping_methods,*credit_lines,*items.tax_lines,*items.adjustments,*items.detail,*items.variant,*items.variant.product,*shipping_methods.tax_lines,*shipping_methods.adjustments,*payment_collections",
+      "capture": {
+        "order2": "order.id"
+      }
+    },
+    {
+      "name": "complete the second cart again",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/complete"
+    },
+    {
+      "name": "list two orders",
+      "path": "/store/orders",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "list one per page",
+      "path": "/store/orders?limit=1&offset=1&fields=id,display_id,total,item_subtotal,email",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "list with items",
+      "path": "/store/orders?fields=id,*items",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "headers": {
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "admin list orders",
+      "path": "/admin/orders",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin list fields",
+      "path": "/admin/orders?fields=id,email,customer_id,total,tax_total,summary,payment_status&limit=2&offset=1",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin read order",
+      "path": "/admin/orders/${order}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin read second order",
+      "path": "/admin/orders/${order2}?fields=%2Bemail,%2Bsales_channel_id",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin preview",
+      "path": "/admin/orders/${order}/preview",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin changes",
+      "path": "/admin/orders/${order2}/changes",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin read a missing order",
+      "path": "/admin/orders/order_missing",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
