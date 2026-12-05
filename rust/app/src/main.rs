@@ -119,7 +119,14 @@ fn router(state: Shared) -> Router {
             "/store/customers/me/addresses/{id}",
             read(store::customers::address),
         )
+        .route("/store/orders", read(store::orders::list))
         .route("/store/products", read(store::products::list))
+        .route("/store/products/{id}", read(store::products::retrieve))
+        .route("/store/product-variants", read(store::variants::list))
+        .route(
+            "/store/product-variants/{id}",
+            read(store::variants::retrieve),
+        )
         .route(
             "/store/product-tags",
             read(simple_list(&store::simple::PRODUCT_TAGS)),
@@ -155,6 +162,11 @@ fn router(state: Shared) -> Router {
         .route(
             "/store/collections/{id}",
             read(store::collections::retrieve),
+        )
+        .route("/store/return-reasons", read(store::return_reasons::list))
+        .route(
+            "/store/return-reasons/{id}",
+            read(store::return_reasons::retrieve),
         )
         .fallback(forward)
         .with_state(state)
