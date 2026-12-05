@@ -311,14 +311,8 @@ fn router(state: Shared) -> Router {
             "/admin/translations",
             read(admin::list_route(&admin::translations::TRANSLATIONS)),
         )
-        .route(
-            "/admin/payments",
-            read(admin::payments::list),
-        )
-        .route(
-            "/admin/payments/{id}",
-            read(admin::payments::retrieve),
-        )
+        .route("/admin/payments", read(admin::payments::list))
+        .route("/admin/payments/{id}", read(admin::payments::retrieve))
         .route(
             "/admin/workflows-executions",
             read(admin::workflow_executions::list),
@@ -331,10 +325,7 @@ fn router(state: Shared) -> Router {
             "/admin/workflows-executions/{workflow_id}/{transaction_id}",
             read(admin::workflow_executions::by_workflow),
         )
-        .route(
-            "/admin/layouts/configurations",
-            read(admin::layouts::list),
-        )
+        .route("/admin/layouts/configurations", read(admin::layouts::list))
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
         .route(
             "/auth/customer/emailpass/reset-password",

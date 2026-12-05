@@ -136,8 +136,14 @@ async fn create_key(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     .await?;
 
     let mut events = Published::new();
-    events.module("api_key.api-key.created", (EVENTS.0, EVENTS.1, "created"), &id);
-    events.publish(p.events, &format!("api key {id} created")).await;
+    events.module(
+        "api_key.api-key.created",
+        (EVENTS.0, EVENTS.1, "created"),
+        &id,
+    );
+    events
+        .publish(p.events, &format!("api key {id} created"))
+        .await;
     let at = medusa_http::iso(at);
     Ok(Some(medusa_http::json(
         StatusCode::OK,
@@ -214,9 +220,17 @@ async fn update_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
         .await?;
     tx.commit().await?;
     let mut events = Published::new();
-    events.module("api_key.api-key.updated", (EVENTS.0, EVENTS.1, "updated"), id);
-    events.publish(p.events, &format!("api key {id} updated")).await;
-    Ok(Some(refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await))
+    events.module(
+        "api_key.api-key.updated",
+        (EVENTS.0, EVENTS.1, "updated"),
+        id,
+    );
+    events
+        .publish(p.events, &format!("api key {id} updated"))
+        .await;
+    Ok(Some(
+        refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await,
+    ))
 }
 
 /// `revoke_in` as `revoke_` reads it: absent, or a whole number of seconds (only a positive one
@@ -279,9 +293,17 @@ async fn revoke_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
     .await?;
     tx.commit().await?;
     let mut events = Published::new();
-    events.module("api_key.api-key.updated", (EVENTS.0, EVENTS.1, "updated"), id);
-    events.publish(p.events, &format!("api key {id} revoked")).await;
-    Ok(Some(refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await))
+    events.module(
+        "api_key.api-key.updated",
+        (EVENTS.0, EVENTS.1, "updated"),
+        id,
+    );
+    events
+        .publish(p.events, &format!("api key {id} revoked"))
+        .await;
+    Ok(Some(
+        refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await,
+    ))
 }
 
 async fn delete_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
@@ -325,13 +347,18 @@ async fn delete_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    published.module("api_key.api-key.deleted", (EVENTS.0, EVENTS.1, "deleted"), id);
+    published.module(
+        "api_key.api-key.deleted",
+        (EVENTS.0, EVENTS.1, "deleted"),
+        id,
+    );
     let link = &writes::PUBLISHABLE_KEY_SALES_CHANNEL;
-    let ids =
-        writes::soft_delete_links(&mut tx, link, "publishable_key_id", id, None, at).await?;
+    let ids = writes::soft_delete_links(&mut tx, link, "publishable_key_id", id, None, at).await?;
     published.link(link, "detached", link.detached, &ids);
     tx.commit().await?;
-    published.publish(events, &format!("api key {id} deleted")).await;
+    published
+        .publish(events, &format!("api key {id} deleted"))
+        .await;
     Ok(Some(deleted(id, "api_key")))
 }
 
@@ -401,7 +428,9 @@ async fn key_channels(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
     events
         .publish(p.events, &format!("sales channels of api key {id} linked"))
         .await;
-    Ok(Some(refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await))
+    Ok(Some(
+        refetch(state, parts, &API_KEYS, "api-keys", id, &p.node).await,
+    ))
 }
 
 #[cfg(test)]

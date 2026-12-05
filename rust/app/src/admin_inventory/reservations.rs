@@ -68,7 +68,11 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
         (q.is_empty() && checked(&node)).then_some((page, node))
     });
     let answer = match parsed {
-        Some((page, node)) if crate::admin::admin_user(&state, req.headers()).await.is_some() => {
+        Some((page, node))
+            if crate::admin::admin_user(&state, req.headers())
+                .await
+                .is_some() =>
+        {
             async {
                 let ids_sql = format!(
                     "select id from reservation_item where deleted_at is null \
@@ -105,7 +109,10 @@ pub async fn retrieve(
     });
     let answer = match node {
         Some(node)
-            if is_id(&id) && crate::admin::admin_user(&state, req.headers()).await.is_some() =>
+            if is_id(&id)
+                && crate::admin::admin_user(&state, req.headers())
+                    .await
+                    .is_some() =>
         {
             async {
                 let found: Option<String> = sqlx::query_scalar(
@@ -172,11 +179,15 @@ mod tests {
     fn what_is_answered() {
         assert!(checked(&tree(None)));
         assert!(checked(&tree(Some("id,quantity"))));
-        assert!(checked(&tree(Some("id,inventory_item.sku,inventory_item.stocked_quantity"))));
+        assert!(checked(&tree(Some(
+            "id,inventory_item.sku,inventory_item.stocked_quantity"
+        ))));
         assert!(!checked(&tree(Some("*inventory_item"))));
         assert!(!checked(&tree(Some("*"))));
         assert!(!checked(&tree(Some("id,inventory_item"))));
-        assert!(!checked(&tree(Some("id,inventory_item.location_levels.id"))));
+        assert!(!checked(&tree(Some(
+            "id,inventory_item.location_levels.id"
+        ))));
         assert!(!checked(&tree(Some("id,inventory_item.location_levels"))));
     }
 }

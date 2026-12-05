@@ -368,63 +368,75 @@ async fn lock_live(
 
 /// `POST /admin/tax-rates`.
 pub async fn create_rate(State(state): State<Shared>, req: Request<Body>) -> Response {
-    auth_routes::with_body(state, req, "create tax rate", |state, parts, body| async move {
-        let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
-            return Ok(None);
-        };
-        let Some(m) = object_body(&parts.headers, &body) else {
-            return Ok(None);
-        };
-        let keys = [
-            "rate",
-            "code",
-            "rules",
-            "name",
-            "is_default",
-            "is_combinable",
-            "tax_region_id",
-            "metadata",
-        ];
-        if !only(&m, &keys) {
-            return Ok(None);
-        }
-        let (Some(rate), Some(Some(region))) =
-            (NewRate::parse(&m), string(m.get("tax_region_id")))
-        else {
-            return Ok(None);
-        };
-        let rules: Vec<(String, String)> = match m.get("rules") {
-            None => vec![],
-            Some(Value::Array(list)) => match list.iter().map(rule).collect::<Option<Vec<_>>>() {
-                Some(rules) => rules,
-                None => return Ok(None),
-            },
-            Some(_) => return Ok(None),
-        };
-        // Two rules on one reference break the unique index.
-        let mut seen: Vec<&str> = rules.iter().map(|(_, id)| id.as_str()).collect();
-        seen.sort_unstable();
-        seen.dedup();
-        if seen.len() != rules.len() {
-            return Ok(None);
-        }
-        let mut tx = state.db.begin().await?;
-        if !lock_live(&mut tx, "tax_region", &region).await?
-            || (rate.is_default && live_default(&mut tx, &region, None).await?)
-        {
-            return Ok(None);
-        }
-        let mut published = Published::new();
-        let id = insert_rate(&mut tx, &region, &rate, &r.actor).await?;
-        published.module("tax", "tax.tax-rate.created", "tax_rate", "created", &id);
-        for rl in &rules {
-            let rule_id = insert_rule(&mut tx, &id, rl, Some(&r.actor)).await?;
-            published.module("tax", "tax.tax-rate-rule.created", "tax_rate_rule", "created", &rule_id);
-        }
-        tx.commit().await?;
-        published.emit(bus(&state), "create tax rate").await;
-        written(&state, &parts, "tax_rate", "TaxRate", &id, &r.node).await
-    })
+    auth_routes::with_body(
+        state,
+        req,
+        "create tax rate",
+        |state, parts, body| async move {
+            let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
+                return Ok(None);
+            };
+            let Some(m) = object_body(&parts.headers, &body) else {
+                return Ok(None);
+            };
+            let keys = [
+                "rate",
+                "code",
+                "rules",
+                "name",
+                "is_default",
+                "is_combinable",
+                "tax_region_id",
+                "metadata",
+            ];
+            if !only(&m, &keys) {
+                return Ok(None);
+            }
+            let (Some(rate), Some(Some(region))) =
+                (NewRate::parse(&m), string(m.get("tax_region_id")))
+            else {
+                return Ok(None);
+            };
+            let rules: Vec<(String, String)> = match m.get("rules") {
+                None => vec![],
+                Some(Value::Array(list)) => match list.iter().map(rule).collect::<Option<Vec<_>>>()
+                {
+                    Some(rules) => rules,
+                    None => return Ok(None),
+                },
+                Some(_) => return Ok(None),
+            };
+            // Two rules on one reference break the unique index.
+            let mut seen: Vec<&str> = rules.iter().map(|(_, id)| id.as_str()).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            if seen.len() != rules.len() {
+                return Ok(None);
+            }
+            let mut tx = state.db.begin().await?;
+            if !lock_live(&mut tx, "tax_region", &region).await?
+                || (rate.is_default && live_default(&mut tx, &region, None).await?)
+            {
+                return Ok(None);
+            }
+            let mut published = Published::new();
+            let id = insert_rate(&mut tx, &region, &rate, &r.actor).await?;
+            published.module("tax", "tax.tax-rate.created", "tax_rate", "created", &id);
+            for rl in &rules {
+                let rule_id = insert_rule(&mut tx, &id, rl, Some(&r.actor)).await?;
+                published.module(
+                    "tax",
+                    "tax.tax-rate-rule.created",
+                    "tax_rate_rule",
+                    "created",
+                    &rule_id,
+                );
+            }
+            tx.commit().await?;
+            published.emit(bus(&state), "create tax rate").await;
+            written(&state, &parts, "tax_rate", "TaxRate", &id, &r.node).await
+        },
+    )
     .await
 }
 
@@ -449,7 +461,9 @@ async fn written(
     {
         return Ok(Some(res));
     }
-    Ok(Some(read_through(state, parts, &format!("/admin/{path}/{id}")).await))
+    Ok(Some(
+        read_through(state, parts, &format!("/admin/{path}/{id}")).await,
+    ))
 }
 
 /// Medusa's `GET` of `path` with this request's query and credentials: the same read the route
@@ -477,8 +491,12 @@ pub async fn rate(
 ) -> Response {
     let method = req.method().clone();
     if method == Method::GET {
-        return crate::admin_customers::retrieve(&super::taxes::TAX_RATES)(State(state), Path(id), req)
-            .await;
+        return crate::admin_customers::retrieve(&super::taxes::TAX_RATES)(
+            State(state),
+            Path(id),
+            req,
+        )
+        .await;
     }
     if method == Method::POST && is_id(&id) {
         return auth_routes::with_body(state, req, "update tax rate", |state, parts, body| {
@@ -496,7 +514,15 @@ pub async fn rate(
 }
 
 /// A rate as an update reads it: rate (as text), code, name, flags, metadata, region.
-type RateRow = (Option<String>, String, String, bool, bool, Option<Value>, String);
+type RateRow = (
+    Option<String>,
+    String,
+    String,
+    bool,
+    bool,
+    Option<Value>,
+    String,
+);
 
 async fn update_rate(
     state: Shared,
@@ -510,7 +536,14 @@ async fn update_rate(
     let Some(m) = object_body(&parts.headers, &body) else {
         return Ok(None);
     };
-    let keys = ["rate", "code", "name", "is_default", "is_combinable", "metadata"];
+    let keys = [
+        "rate",
+        "code",
+        "name",
+        "is_default",
+        "is_combinable",
+        "metadata",
+    ];
     if !only(&m, &keys) {
         return Ok(None);
     }
@@ -525,14 +558,13 @@ async fn update_rate(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    let row: Option<RateRow> =
-        sqlx::query_as(
-            "select rate::text, code, name, is_default, is_combinable, metadata, tax_region_id \
+    let row: Option<RateRow> = sqlx::query_as(
+        "select rate::text, code, name, is_default, is_combinable, metadata, tax_region_id \
              from tax_rate where id = $1 and deleted_at is null for update",
-        )
-        .bind(&id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some((old_rate, old_code, old_name, old_default, old_combinable, old_meta, region)) = row
     else {
         return Ok(Some(medusa_http::not_found(format!(
@@ -672,26 +704,38 @@ pub async fn add_rule(
     if !is_id(&id) {
         return state.upstream.forward(req).await;
     }
-    auth_routes::with_body(state, req, "add tax rate rule", |state, parts, body| async move {
-        let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
-            return Ok(None);
-        };
-        let Some(rl) = object_body(&parts.headers, &body).and_then(|m| rule(&Value::Object(m)))
-        else {
-            return Ok(None);
-        };
-        let mut tx = state.db.begin().await?;
-        if !lock_live(&mut tx, "tax_rate", &id).await? || rule_taken(&mut tx, &id, &rl.1).await?
-        {
-            return Ok(None);
-        }
-        let mut published = Published::new();
-        let rule_id = insert_rule(&mut tx, &id, &rl, Some(&r.actor)).await?;
-        published.module("tax", "tax.tax-rate-rule.created", "tax_rate_rule", "created", &rule_id);
-        tx.commit().await?;
-        published.emit(bus(&state), "add tax rate rule").await;
-        written(&state, &parts, "tax_rate", "TaxRate", &id, &r.node).await
-    })
+    auth_routes::with_body(
+        state,
+        req,
+        "add tax rate rule",
+        |state, parts, body| async move {
+            let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
+                return Ok(None);
+            };
+            let Some(rl) = object_body(&parts.headers, &body).and_then(|m| rule(&Value::Object(m)))
+            else {
+                return Ok(None);
+            };
+            let mut tx = state.db.begin().await?;
+            if !lock_live(&mut tx, "tax_rate", &id).await?
+                || rule_taken(&mut tx, &id, &rl.1).await?
+            {
+                return Ok(None);
+            }
+            let mut published = Published::new();
+            let rule_id = insert_rule(&mut tx, &id, &rl, Some(&r.actor)).await?;
+            published.module(
+                "tax",
+                "tax.tax-rate-rule.created",
+                "tax_rate_rule",
+                "created",
+                &rule_id,
+            );
+            tx.commit().await?;
+            published.emit(bus(&state), "add tax rate rule").await;
+            written(&state, &parts, "tax_rate", "TaxRate", &id, &r.node).await
+        },
+    )
     .await
 }
 
@@ -706,54 +750,68 @@ pub async fn delete_rule(
     if !is_id(&id) || !is_id(&rule_id) {
         return state.upstream.forward(req).await;
     }
-    auth_routes::with_body(state, req, "delete tax rate rule", |state, parts, body| async move {
-        let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
-            return Ok(None);
-        };
-        // The answer holds the rate read again: a tree the reader declines goes to Medusa before
-        // anything is written.
-        if !body.is_empty() || refetch(&state.db, "tax", "TaxRate", &id, &r.node).await?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut tx = state.db.begin().await?;
-        let mut published = Published::new();
-        let deleted: Option<String> = sqlx::query_scalar(
-            "update tax_rate_rule set deleted_at = $2, updated_at = $2 where id = $1 \
-             and deleted_at is null returning id",
-        )
-        .bind(&rule_id)
-        .bind(now())
-        .fetch_optional(&mut *tx)
-        .await?;
-        if deleted.is_some() {
-            published.module("tax", "tax.tax-rate-rule.deleted", "tax_rate_rule", "deleted", &rule_id);
-        }
-        tx.commit().await?;
-        published.emit(bus(&state), "delete tax rate rule").await;
-        let parent = match refetch(&state.db, "tax", "TaxRate", &id, &r.node).await? {
-            Some(p) => p,
-            None => {
-                let res = read_through(&state, &parts, &format!("/admin/tax-rates/{id}")).await;
-                let bytes = axum::body::to_bytes(res.into_body(), 16 << 20)
-                    .await
-                    .unwrap_or_default();
-                serde_json::from_slice::<Value>(&bytes)
-                    .ok()
-                    .and_then(|v| v.get("tax_rate").cloned())
+    auth_routes::with_body(
+        state,
+        req,
+        "delete tax rate rule",
+        |state, parts, body| async move {
+            let Some(r) = prepare(&state, &parts, RATE_CONFIG).await else {
+                return Ok(None);
+            };
+            // The answer holds the rate read again: a tree the reader declines goes to Medusa before
+            // anything is written.
+            if !body.is_empty()
+                || refetch(&state.db, "tax", "TaxRate", &id, &r.node)
+                    .await?
+                    .is_none()
+            {
+                return Ok(None);
             }
-        };
-        let mut body = Map::new();
-        body.insert("id".into(), rule_id.into());
-        body.insert("object".into(), "tax_rate_rule".into());
-        body.insert("deleted".into(), true.into());
-        if let Some(p) = parent {
-            body.insert("parent".into(), p);
-        }
-        let mut body = Value::Object(body);
-        js_numbers(&mut body);
-        Ok(Some(medusa_http::json(StatusCode::OK, &body)))
-    })
+            let mut tx = state.db.begin().await?;
+            let mut published = Published::new();
+            let deleted: Option<String> = sqlx::query_scalar(
+                "update tax_rate_rule set deleted_at = $2, updated_at = $2 where id = $1 \
+             and deleted_at is null returning id",
+            )
+            .bind(&rule_id)
+            .bind(now())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if deleted.is_some() {
+                published.module(
+                    "tax",
+                    "tax.tax-rate-rule.deleted",
+                    "tax_rate_rule",
+                    "deleted",
+                    &rule_id,
+                );
+            }
+            tx.commit().await?;
+            published.emit(bus(&state), "delete tax rate rule").await;
+            let parent = match refetch(&state.db, "tax", "TaxRate", &id, &r.node).await? {
+                Some(p) => p,
+                None => {
+                    let res = read_through(&state, &parts, &format!("/admin/tax-rates/{id}")).await;
+                    let bytes = axum::body::to_bytes(res.into_body(), 16 << 20)
+                        .await
+                        .unwrap_or_default();
+                    serde_json::from_slice::<Value>(&bytes)
+                        .ok()
+                        .and_then(|v| v.get("tax_rate").cloned())
+                }
+            };
+            let mut body = Map::new();
+            body.insert("id".into(), rule_id.into());
+            body.insert("object".into(), "tax_rate_rule".into());
+            body.insert("deleted".into(), true.into());
+            if let Some(p) = parent {
+                body.insert("parent".into(), p);
+            }
+            let mut body = Value::Object(body);
+            js_numbers(&mut body);
+            Ok(Some(medusa_http::json(StatusCode::OK, &body)))
+        },
+    )
     .await
 }
 
@@ -909,54 +967,59 @@ pub async fn region(
     if req.method() != Method::DELETE || !is_id(&id) {
         return state.upstream.forward(req).await;
     }
-    auth_routes::with_body(state, req, "delete tax region", |state, parts, body| async move {
-        if prepare(&state, &parts, REGION_CONFIG).await.is_none()
-            || !body.is_empty()
-            || parts.uri.query().is_some()
-        {
-            return Ok(None);
-        }
-        let events = bus(&state);
-        let mut tx = state.db.begin().await?;
-        let mut published = Published::new();
-        if lock_live(&mut tx, "tax_region", &id).await? {
-            let at = now();
-            // `cascades: children, tax_rates`, deleted rows included. Each province is
-            // cascaded by a query of its own, run concurrently with the others: the order of
-            // their rows' events is not fixed, so a region with provinces (even deleted ones)
-            // goes to Medusa.
-            let children: bool = sqlx::query_scalar(
-                "select exists(select 1 from tax_region where parent_id = $1)",
-            )
-            .bind(&id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if children {
+    auth_routes::with_body(
+        state,
+        req,
+        "delete tax region",
+        |state, parts, body| async move {
+            if prepare(&state, &parts, REGION_CONFIG).await.is_none()
+                || !body.is_empty()
+                || parts.uri.query().is_some()
+            {
                 return Ok(None);
             }
-            let rates: Vec<(String, bool)> = sqlx::query_as(
-                "select id, deleted_at is not null from tax_rate where tax_region_id = $1",
-            )
-            .bind(&id)
-            .fetch_all(&mut *tx)
-            .await?;
-            sqlx::query("update tax_region set deleted_at = $2, updated_at = $2 where id = $1")
+            let events = bus(&state);
+            let mut tx = state.db.begin().await?;
+            let mut published = Published::new();
+            if lock_live(&mut tx, "tax_region", &id).await? {
+                let at = now();
+                // `cascades: children, tax_rates`, deleted rows included. Each province is
+                // cascaded by a query of its own, run concurrently with the others: the order of
+                // their rows' events is not fixed, so a region with provinces (even deleted ones)
+                // goes to Medusa.
+                let children: bool = sqlx::query_scalar(
+                    "select exists(select 1 from tax_region where parent_id = $1)",
+                )
                 .bind(&id)
-                .bind(at)
-                .execute(&mut *tx)
+                .fetch_one(&mut *tx)
                 .await?;
-            published.change("tax_region", "tax.tax-region", &id, false);
-            if !cascade_rates(&mut tx, &mut published, &rates, at).await? {
-                return Ok(None);
+                if children {
+                    return Ok(None);
+                }
+                let rates: Vec<(String, bool)> = sqlx::query_as(
+                    "select id, deleted_at is not null from tax_rate where tax_region_id = $1",
+                )
+                .bind(&id)
+                .fetch_all(&mut *tx)
+                .await?;
+                sqlx::query("update tax_region set deleted_at = $2, updated_at = $2 where id = $1")
+                    .bind(&id)
+                    .bind(at)
+                    .execute(&mut *tx)
+                    .await?;
+                published.change("tax_region", "tax.tax-region", &id, false);
+                if !cascade_rates(&mut tx, &mut published, &rates, at).await? {
+                    return Ok(None);
+                }
             }
-        }
-        tx.commit().await?;
-        published.emit(events, "delete tax region").await;
-        Ok(reply(
-            StatusCode::OK,
-            json!({ "id": id, "object": "tax_region", "deleted": true }),
-        ))
-    })
+            tx.commit().await?;
+            published.emit(events, "delete tax region").await;
+            Ok(reply(
+                StatusCode::OK,
+                json!({ "id": id, "object": "tax_region", "deleted": true }),
+            ))
+        },
+    )
     .await
 }
 
@@ -965,51 +1028,64 @@ pub async fn region(
 
 /// `POST /admin/price-preferences`.
 pub async fn create_preference(State(state): State<Shared>, req: Request<Body>) -> Response {
-    auth_routes::with_body(state, req, "create price preference", |state, parts, body| async move {
-        let Some(r) = prepare(&state, &parts, PREFERENCE_CONFIG).await else {
-            return Ok(None);
-        };
-        let Some(m) = object_body(&parts.headers, &body) else {
-            return Ok(None);
-        };
-        if !only(&m, &["attribute", "value", "is_tax_inclusive"]) {
-            return Ok(None);
-        }
-        let (Some(Some(attribute)), Some(Some(value)), Some(inclusive)) = (
-            string(m.get("attribute")),
-            string(m.get("value")),
-            boolean(m.get("is_tax_inclusive")),
-        ) else {
-            return Ok(None);
-        };
-        let mut tx = state.db.begin().await?;
-        if preference_taken(&mut tx, &attribute, &value, None).await? {
-            return Ok(None);
-        }
-        let id = new_id("prpref");
-        sqlx::query(
-            "insert into price_preference (id, attribute, value, is_tax_inclusive, created_at, \
+    auth_routes::with_body(
+        state,
+        req,
+        "create price preference",
+        |state, parts, body| async move {
+            let Some(r) = prepare(&state, &parts, PREFERENCE_CONFIG).await else {
+                return Ok(None);
+            };
+            let Some(m) = object_body(&parts.headers, &body) else {
+                return Ok(None);
+            };
+            if !only(&m, &["attribute", "value", "is_tax_inclusive"]) {
+                return Ok(None);
+            }
+            let (Some(Some(attribute)), Some(Some(value)), Some(inclusive)) = (
+                string(m.get("attribute")),
+                string(m.get("value")),
+                boolean(m.get("is_tax_inclusive")),
+            ) else {
+                return Ok(None);
+            };
+            let mut tx = state.db.begin().await?;
+            if preference_taken(&mut tx, &attribute, &value, None).await? {
+                return Ok(None);
+            }
+            let id = new_id("prpref");
+            sqlx::query(
+                "insert into price_preference (id, attribute, value, is_tax_inclusive, created_at, \
                updated_at) values ($1, $2, $3, $4, $5, $5)",
-        )
-        .bind(&id)
-        .bind(&attribute)
-        .bind(&value)
-        .bind(inclusive.unwrap_or(false))
-        .bind(now())
-        .execute(&mut *tx)
-        .await?;
-        let mut published = Published::new();
-        published.module(
-            "pricing",
-            "pricing.price-preference.created",
-            "price_preference",
-            "created",
-            &id,
-        );
-        tx.commit().await?;
-        published.emit(bus(&state), "create price preference").await;
-        written(&state, &parts, "price_preference", "PricePreference", &id, &r.node).await
-    })
+            )
+            .bind(&id)
+            .bind(&attribute)
+            .bind(&value)
+            .bind(inclusive.unwrap_or(false))
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+            let mut published = Published::new();
+            published.module(
+                "pricing",
+                "pricing.price-preference.created",
+                "price_preference",
+                "created",
+                &id,
+            );
+            tx.commit().await?;
+            published.emit(bus(&state), "create price preference").await;
+            written(
+                &state,
+                &parts,
+                "price_preference",
+                "PricePreference",
+                &id,
+                &r.node,
+            )
+            .await
+        },
+    )
     .await
 }
 
@@ -1048,15 +1124,21 @@ pub async fn preference(
         .await;
     }
     if method == Method::POST && is_id(&id) {
-        return auth_routes::with_body(state, req, "update price preference", |state, parts, body| {
-            update_preference(state, parts, body, id)
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "update price preference",
+            |state, parts, body| update_preference(state, parts, body, id),
+        )
         .await;
     }
     if method == Method::DELETE && is_id(&id) {
-        return auth_routes::with_body(state, req, "delete price preference", |state, parts, body| {
-            delete_preference(state, parts, body, id)
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "delete price preference",
+            |state, parts, body| delete_preference(state, parts, body, id),
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -1129,7 +1211,15 @@ async fn update_preference(
     }
     tx.commit().await?;
     published.emit(bus(&state), "update price preference").await;
-    written(&state, &parts, "price_preference", "PricePreference", &id, &r.node).await
+    written(
+        &state,
+        &parts,
+        "price_preference",
+        "PricePreference",
+        &id,
+        &r.node,
+    )
+    .await
 }
 
 async fn delete_preference(

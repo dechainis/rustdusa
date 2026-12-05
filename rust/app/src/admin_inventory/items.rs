@@ -100,7 +100,8 @@ fn item_body(body: &Map<String, Value>, create: bool) -> Option<ItemBody> {
             return None;
         }
         for level in list {
-            out.levels.push(super::levels::level_body(level.as_object()?, true)?);
+            out.levels
+                .push(super::levels::level_body(level.as_object()?, true)?);
         }
     }
     Some(out)
@@ -192,7 +193,13 @@ async fn create_item(
     }
     let id = new_id("iitem");
     let now = now();
-    let mut columns = vec!["id", "created_at", "updated_at", "requires_shipping", "metadata"];
+    let mut columns = vec![
+        "id",
+        "created_at",
+        "updated_at",
+        "requires_shipping",
+        "metadata",
+    ];
     for (name, _) in &new.text {
         columns.push(name);
     }
@@ -342,7 +349,10 @@ async fn update_item(
         if metadata_change.is_some() {
             sets.push(next("metadata"));
         }
-        let sql = format!("update inventory_item set {} where id = $1", sets.join(", "));
+        let sql = format!(
+            "update inventory_item set {} where id = $1",
+            sets.join(", ")
+        );
         let mut q = sqlx::query(&sql).bind(id).bind(now());
         for (_, v) in &text_changes {
             q = q.bind(v.clone());
@@ -447,18 +457,36 @@ mod tests {
 
     #[test]
     fn bodies() {
-        let b = body(json!({"sku": "A", "title": null, "weight": 3, "requires_shipping": false,
-                            "metadata": {"a": 1.0}})).unwrap();
+        let b = body(
+            json!({"sku": "A", "title": null, "weight": 3, "requires_shipping": false,
+                            "metadata": {"a": 1.0}}),
+        )
+        .unwrap();
         assert_eq!(b.text("sku"), Some(&Some("A".to_owned())));
         assert_eq!(b.ints, vec![("weight", Some(3))]);
-        assert_eq!(b.metadata, Some(Some(json!({"a": 1}).as_object().unwrap().clone())));
+        assert_eq!(
+            b.metadata,
+            Some(Some(json!({"a": 1}).as_object().unwrap().clone()))
+        );
         assert!(body(json!({"foo": 1})).is_none());
         assert!(body(json!({"weight": 2.5})).is_none());
         assert!(body(json!({"sku": 1})).is_none());
         assert!(body(json!({"requires_shipping": null})).is_none());
-        assert!(body(json!({"location_levels": [{"location_id": "a"}, {"location_id": "b"}]})).is_none());
-        assert_eq!(body(json!({"location_levels": []})).unwrap().levels.len(), 0);
-        assert_eq!(body(json!({"location_levels": [{"location_id": "a"}]})).unwrap().levels.len(), 1);
+        assert!(
+            body(json!({"location_levels": [{"location_id": "a"}, {"location_id": "b"}]}))
+                .is_none()
+        );
+        assert_eq!(
+            body(json!({"location_levels": []})).unwrap().levels.len(),
+            0
+        );
+        assert_eq!(
+            body(json!({"location_levels": [{"location_id": "a"}]}))
+                .unwrap()
+                .levels
+                .len(),
+            1
+        );
         assert!(item_body(json!({"location_levels": []}).as_object().unwrap(), false).is_none());
     }
 }

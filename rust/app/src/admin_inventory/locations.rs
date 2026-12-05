@@ -95,7 +95,8 @@ fn address_body(body: &Map<String, Value>) -> Option<Address> {
         metadata: None,
     };
     for name in ADDRESS_TEXT {
-        out.text.push((name, body.get(name).map_or(Some(None), text)?));
+        out.text
+            .push((name, body.get(name).map_or(Some(None), text)?));
     }
     if let Some(v) = body.get("metadata") {
         out.metadata = metadata(v)?;
@@ -159,10 +160,10 @@ async fn create_location(
             );
             let mut q = sqlx::query(&sql)
                 .bind(&address_id)
-            .bind(now)
-            .bind(&address.address_1)
-            .bind(&address.country_code)
-            .bind(address.metadata.clone().map(Value::Object));
+                .bind(now)
+                .bind(&address.address_1)
+                .bind(&address.country_code)
+                .bind(address.metadata.clone().map(Value::Object));
             for (_, v) in &address.text {
                 q = q.bind(v.clone());
             }
@@ -219,8 +220,10 @@ mod tests {
 
     #[test]
     fn bodies() {
-        let b = body(json!({"name": " Lab\u{feff}", "address": {"address_1": "A", "country_code": "PE",
-                             "city": null}, "metadata": {"a": 1}}))
+        let b = body(
+            json!({"name": " Lab\u{feff}", "address": {"address_1": "A", "country_code": "PE",
+                             "city": null}, "metadata": {"a": 1}}),
+        )
         .unwrap();
         assert_eq!(b.name, "Lab");
         let a = b.address.unwrap();
@@ -231,7 +234,10 @@ mod tests {
         assert!(body(json!({"name": "x", "address_id": null})).is_none());
         assert!(body(json!({"name": "x", "address": null})).is_none());
         assert!(body(json!({"name": "x", "address": {"address_1": "A"}})).is_none());
-        assert!(body(json!({"name": "x", "address": {"address_1": "A", "country_code": "pe", "x": 1}})).is_none());
+        assert!(
+            body(json!({"name": "x", "address": {"address_1": "A", "country_code": "pe", "x": 1}}))
+                .is_none()
+        );
         assert!(body(json!({"name": 1})).is_none());
         assert!(body(json!({})).is_none());
     }

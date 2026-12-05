@@ -24,11 +24,11 @@
 //! (Medusa publishes `region.updated` alone), a region with no price preference or several, a
 //! provider link that exists deleted (Medusa upserts it), and `{}` as an update's metadata.
 
+use super::regions::REGIONS;
 use super::writes::{
     self, Published, deleted, distinct_strings, error, js_trim, nullable_metadata, object_body,
     prelude, refetch, soft_delete_links, string, updated_metadata,
 };
-use super::regions::REGIONS;
 use crate::{Shared, auth_routes::with_body, store::new_id};
 use axum::{
     body::Body,
@@ -170,7 +170,8 @@ async fn create_region(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     let Some(input) = object_body(parts, body).and_then(|b| region_input(&b)) else {
         return Ok(None);
     };
-    let (Some(name), Some(currency_code)) = (input.name.clone(), input.currency_code.clone()) else {
+    let (Some(name), Some(currency_code)) = (input.name.clone(), input.currency_code.clone())
+    else {
         return Ok(None);
     };
     let Some(p) = prelude(state, parts, CONFIG).await else {
@@ -228,9 +229,17 @@ async fn create_region(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     tx.commit().await?;
 
     let mut events = Published::new();
-    events.module("region.region.created", (REGION.0, REGION.1, "created"), &id);
+    events.module(
+        "region.region.created",
+        (REGION.0, REGION.1, "created"),
+        &id,
+    );
     for country in &countries {
-        events.module("region.country.updated", (COUNTRY.0, COUNTRY.1, "updated"), country);
+        events.module(
+            "region.country.updated",
+            (COUNTRY.0, COUNTRY.1, "updated"),
+            country,
+        );
     }
     events.module(
         "pricing.price-preference.created",
@@ -239,8 +248,12 @@ async fn create_region(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     );
     events.link(link, "attached", link.attached, &attached);
     events.workflow("region.created", &id);
-    events.publish(p.events, &format!("region {id} created")).await;
-    Ok(Some(refetch(state, parts, &REGIONS, "regions", &id, &p.node).await))
+    events
+        .publish(p.events, &format!("region {id} created"))
+        .await;
+    Ok(Some(
+        refetch(state, parts, &REGIONS, "regions", &id, &p.node).await,
+    ))
 }
 
 /// `/admin/regions/:id`: the read, the update and the deletion.
@@ -333,7 +346,11 @@ async fn update_region(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> 
         assign_countries(&mut tx, countries, Some(id), at).await?;
         let dropped = old.iter().filter(|c| !countries.contains(c));
         for country in dropped.chain(countries.iter()) {
-            events.module("region.country.updated", (COUNTRY.0, COUNTRY.1, "updated"), country);
+            events.module(
+                "region.country.updated",
+                (COUNTRY.0, COUNTRY.1, "updated"),
+                country,
+            );
         }
         wrote |= !old.is_empty() || !countries.is_empty();
     }
@@ -429,8 +446,12 @@ async fn update_region(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> 
     }
     tx.commit().await?;
     events.workflow("region.updated", id);
-    events.publish(p.events, &format!("region {id} updated")).await;
-    Ok(Some(refetch(state, parts, &REGIONS, "regions", id, &p.node).await))
+    events
+        .publish(p.events, &format!("region {id} updated"))
+        .await;
+    Ok(Some(
+        refetch(state, parts, &REGIONS, "regions", id, &p.node).await,
+    ))
 }
 
 async fn delete_region(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
@@ -438,12 +459,11 @@ async fn delete_region(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> 
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    let live: Option<bool> = sqlx::query_scalar(
-        "select deleted_at is null from region where id = $1 for update",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let live: Option<bool> =
+        sqlx::query_scalar("select deleted_at is null from region where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     let at = writes::now();
     let mut events = Published::new();
     let countries = region_countries(&mut tx, id).await?;
@@ -457,7 +477,11 @@ async fn delete_region(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> 
         events.module("region.region.deleted", (REGION.0, REGION.1, "deleted"), id);
         assign_countries(&mut tx, &countries, None, at).await?;
         for country in &countries {
-            events.module("region.country.updated", (COUNTRY.0, COUNTRY.1, "updated"), country);
+            events.module(
+                "region.country.updated",
+                (COUNTRY.0, COUNTRY.1, "updated"),
+                country,
+            );
         }
         let ids = soft_delete_links(&mut tx, link, "region_id", id, None, at).await?;
         events.link(link, "detached", link.detached, &ids);

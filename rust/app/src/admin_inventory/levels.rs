@@ -401,14 +401,25 @@ mod tests {
     #[test]
     fn bodies() {
         assert_eq!(
-            body(json!({"location_id": "sloc_1", "stocked_quantity": 4}), true),
-            Some(LevelBody { location_id: "sloc_1".into(), stocked: Some(4), incoming: None })
+            body(
+                json!({"location_id": "sloc_1", "stocked_quantity": 4}),
+                true
+            ),
+            Some(LevelBody {
+                location_id: "sloc_1".into(),
+                stocked: Some(4),
+                incoming: None
+            })
         );
         assert!(body(json!({"stocked_quantity": 4}), true).is_none());
         assert!(body(json!({"location_id": "sloc_1"}), false).is_none());
         assert_eq!(
             body(json!({"incoming_quantity": 0}), false),
-            Some(LevelBody { location_id: String::new(), stocked: None, incoming: Some(0) })
+            Some(LevelBody {
+                location_id: String::new(),
+                stocked: None,
+                incoming: Some(0)
+            })
         );
         assert!(body(json!({"stocked_quantity": 2.5}), false).is_none());
         assert!(body(json!({"stocked_quantity": -1}), false).is_none());

@@ -32,7 +32,10 @@ use super::writes::{
     self, Link, Published, deleted, distinct_strings, empty, error, js_trim, nullable_metadata,
     nullable_string, object_body, prelude, refetch, soft_delete_links, string, updated_metadata,
 };
-use super::{NotFound, Resource, sales_channels::SALES_CHANNELS, shipping_profiles::SHIPPING_PROFILES, stores::STORES};
+use super::{
+    NotFound, Resource, sales_channels::SALES_CHANNELS, shipping_profiles::SHIPPING_PROFILES,
+    stores::STORES,
+};
 use crate::{Shared, auth_routes::with_body, store::new_id};
 use axum::{
     body::Body,
@@ -47,7 +50,8 @@ type Answer = Result<Option<Response>, sqlx::Error>;
 
 const CHANNEL_CONFIG: &str = "admin/sales-channels#retrieveTransformQueryConfig";
 const PROFILE_CONFIG: &str = "admin/shipping-profiles#retrieveTransformQueryConfig";
-const TYPE_CONFIG: &str = "admin/shipping-option-types#retrieveShippingOptionTypeTransformQueryConfig";
+const TYPE_CONFIG: &str =
+    "admin/shipping-option-types#retrieveShippingOptionTypeTransformQueryConfig";
 const STORE_CONFIG: &str = "admin/stores#retrieveTransformQueryConfig";
 
 /// `GET /admin/shipping-option-types` and `/admin/shipping-option-types/:id` (`query.graph` on
@@ -168,9 +172,19 @@ async fn create_channel(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
         &id,
     );
     events.workflow("sales-channel.created", &id);
-    events.publish(p.events, &format!("sales channel {id} created")).await;
+    events
+        .publish(p.events, &format!("sales channel {id} created"))
+        .await;
     Ok(Some(
-        refetch(state, parts, &SALES_CHANNELS, "sales-channels", &id, &p.node).await,
+        refetch(
+            state,
+            parts,
+            &SALES_CHANNELS,
+            "sales-channels",
+            &id,
+            &p.node,
+        )
+        .await,
     ))
 }
 
@@ -263,7 +277,9 @@ async fn update_channel(state: &Shared, parts: &Parts, body: &[u8], id: &str) ->
         id,
     );
     events.workflow("sales-channel.updated", id);
-    events.publish(p.events, &format!("sales channel {id} updated")).await;
+    events
+        .publish(p.events, &format!("sales channel {id} updated"))
+        .await;
     Ok(Some(
         refetch(state, parts, &SALES_CHANNELS, "sales-channels", id, &p.node).await,
     ))
@@ -301,12 +317,11 @@ async fn delete_channel(state: &Shared, parts: &Parts, body: &[u8], id: &str) ->
         }
         _ => return Ok(None),
     }
-    let live: Option<bool> = sqlx::query_scalar(
-        "select deleted_at is null from sales_channel where id = $1 for update",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let live: Option<bool> =
+        sqlx::query_scalar("select deleted_at is null from sales_channel where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     let at = writes::now();
     let mut published = Published::new();
     match live {
@@ -408,7 +423,15 @@ pub(crate) async fn relink(
     let detached = if remove.is_empty() {
         Vec::new()
     } else {
-        soft_delete_links(tx, link, column, value, Some((other, remove)), writes::now()).await?
+        soft_delete_links(
+            tx,
+            link,
+            column,
+            value,
+            Some((other, remove)),
+            writes::now(),
+        )
+        .await?
     };
     Ok(Some((attached, detached)))
 }
@@ -435,12 +458,11 @@ async fn channel_products(state: &Shared, parts: &Parts, body: &[u8], id: &str) 
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    let live: Option<bool> = sqlx::query_scalar(
-        "select deleted_at is null from sales_channel where id = $1 for update",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let live: Option<bool> =
+        sqlx::query_scalar("select deleted_at is null from sales_channel where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if live != Some(true) {
         return Ok(None);
     }
@@ -489,7 +511,11 @@ async fn channel_products(state: &Shared, parts: &Parts, body: &[u8], id: &str) 
 const PROFILE_EVENTS: (&str, &str) = ("fulfillment", "shipping_profile");
 
 /// `name`, `type` and `metadata` of a profile's body, each when given.
-type ProfileInput = (Option<String>, Option<String>, Option<Option<Map<String, Value>>>);
+type ProfileInput = (
+    Option<String>,
+    Option<String>,
+    Option<Option<Map<String, Value>>>,
+);
 
 /// The keys of the strict `AdminCreateShippingProfile` / `AdminUpdateShippingProfile`.
 fn profile_input(body: &Map<String, Value>) -> Option<ProfileInput> {
@@ -523,9 +549,12 @@ async fn profile_name_taken(
 }
 
 pub async fn create_shipping_profile(State(state): State<Shared>, req: Request<Body>) -> Response {
-    with_body(state, req, "create shipping profile", |s, p, b| async move {
-        create_profile(&s, &p, &b).await
-    })
+    with_body(
+        state,
+        req,
+        "create shipping profile",
+        |s, p, b| async move { create_profile(&s, &p, &b).await },
+    )
     .await
 }
 
@@ -562,9 +591,19 @@ async fn create_profile(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
         (PROFILE_EVENTS.0, PROFILE_EVENTS.1, "created"),
         &id,
     );
-    events.publish(p.events, &format!("shipping profile {id} created")).await;
+    events
+        .publish(p.events, &format!("shipping profile {id} created"))
+        .await;
     Ok(Some(
-        refetch(state, parts, &SHIPPING_PROFILES, "shipping-profiles", &id, &p.node).await,
+        refetch(
+            state,
+            parts,
+            &SHIPPING_PROFILES,
+            "shipping-profiles",
+            &id,
+            &p.node,
+        )
+        .await,
     ))
 }
 
@@ -651,9 +690,19 @@ async fn update_profile(state: &Shared, parts: &Parts, body: &[u8], id: &str) ->
         (PROFILE_EVENTS.0, PROFILE_EVENTS.1, "updated"),
         id,
     );
-    events.publish(p.events, &format!("shipping profile {id} updated")).await;
+    events
+        .publish(p.events, &format!("shipping profile {id} updated"))
+        .await;
     Ok(Some(
-        refetch(state, parts, &SHIPPING_PROFILES, "shipping-profiles", id, &p.node).await,
+        refetch(
+            state,
+            parts,
+            &SHIPPING_PROFILES,
+            "shipping-profiles",
+            id,
+            &p.node,
+        )
+        .await,
     ))
 }
 
@@ -723,9 +772,12 @@ pub async fn create_shipping_option_type(
     State(state): State<Shared>,
     req: Request<Body>,
 ) -> Response {
-    with_body(state, req, "create shipping option type", |s, p, b| async move {
-        create_type(&s, &p, &b).await
-    })
+    with_body(
+        state,
+        req,
+        "create shipping option type",
+        |s, p, b| async move { create_type(&s, &p, &b).await },
+    )
     .await
 }
 
@@ -762,7 +814,15 @@ async fn create_type(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
         .publish(p.events, &format!("shipping option type {id} created"))
         .await;
     Ok(Some(
-        refetch(state, parts, &SHIPPING_OPTION_TYPES, "shipping-option-types", &id, &p.node).await,
+        refetch(
+            state,
+            parts,
+            &SHIPPING_OPTION_TYPES,
+            "shipping-option-types",
+            &id,
+            &p.node,
+        )
+        .await,
     ))
 }
 
@@ -842,7 +902,15 @@ async fn update_type(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> An
         .publish(p.events, &format!("shipping option type {id} updated"))
         .await;
     Ok(Some(
-        refetch(state, parts, &SHIPPING_OPTION_TYPES, "shipping-option-types", id, &p.node).await,
+        refetch(
+            state,
+            parts,
+            &SHIPPING_OPTION_TYPES,
+            "shipping-option-types",
+            id,
+            &p.node,
+        )
+        .await,
     ))
 }
 
@@ -926,11 +994,12 @@ async fn store_update(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    let found: Option<bool> =
-        sqlx::query_scalar("select true from store where id = $1 and deleted_at is null for update")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let found: Option<bool> = sqlx::query_scalar(
+        "select true from store where id = $1 and deleted_at is null for update",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
     if found.is_none() {
         return Ok(Some(error(
             404,
@@ -953,6 +1022,10 @@ async fn store_update(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
 
     let mut events = Published::new();
     events.module("store.store.updated", ("store", "store", "updated"), id);
-    events.publish(p.events, &format!("store {id} updated")).await;
-    Ok(Some(refetch(state, parts, &STORES, "stores", id, &p.node).await))
+    events
+        .publish(p.events, &format!("store {id} updated"))
+        .await;
+    Ok(Some(
+        refetch(state, parts, &STORES, "stores", id, &p.node).await,
+    ))
 }

@@ -163,13 +163,19 @@ impl Published {
     }
 
     /// A module's own event (`sales_channel.sales-channel.created`): `source`, `object`, `action`.
-    pub fn module(&mut self, name: &'static str, (source, object, action): (&str, &str, &str), id: &str) {
-        self.events.push(crate::store::payment_collections::module_event(
-            name,
-            id,
-            (source, object, action),
-            &self.group,
-        ));
+    pub fn module(
+        &mut self,
+        name: &'static str,
+        (source, object, action): (&str, &str, &str),
+        id: &str,
+    ) {
+        self.events
+            .push(crate::store::payment_collections::module_event(
+                name,
+                id,
+                (source, object, action),
+                &self.group,
+            ));
     }
 
     /// A workflow's event (`sales-channel.created`).
@@ -369,7 +375,10 @@ mod tests {
 
     #[test]
     fn strings_as_zod_takes_them() {
-        assert_eq!(distinct_strings(&json!(["a", "b"])), Some(vec!["a".into(), "b".into()]));
+        assert_eq!(
+            distinct_strings(&json!(["a", "b"])),
+            Some(vec!["a".into(), "b".into()])
+        );
         assert!(distinct_strings(&json!(["a", "a"])).is_none());
         assert!(distinct_strings(&json!(["a", 1])).is_none());
         assert_eq!(nullable_string(&json!(null)), Some(None));

@@ -749,7 +749,15 @@ impl<'a> Graph<'a> {
                     decline!("loading under {entity_name} (point 12)");
                 };
                 if plan.kind == Kind::Own && plan.many && !plan.custom {
-                    self.register_collection(call, entity, entity_name, &rows, &plan, &index, &level);
+                    self.register_collection(
+                        call,
+                        entity,
+                        entity_name,
+                        &rows,
+                        &plan,
+                        &index,
+                        &level,
+                    );
                 }
                 children.push(Child {
                     name: plan.name.clone(),
@@ -835,7 +843,10 @@ impl<'a> Graph<'a> {
                 .iter()
                 .filter_map(|&j| level.rows[j].get(target_pk).and_then(key_text))
                 .collect();
-            let list = self.collections.entry((call, entity_name, key)).or_default();
+            let list = self
+                .collections
+                .entry((call, entity_name, key))
+                .or_default();
             match list.iter_mut().find(|l| l.name == name) {
                 Some(seen) => seen.whole = seen.whole && whole && seen.keys == keys,
                 None => list.push(Loaded {
@@ -1424,7 +1435,6 @@ fn scalar(raw: &Raw, prop: &Prop) -> Option<Value> {
         _ => None,
     }
 }
-
 
 fn key_text(v: &Value) -> Option<String> {
     match v {

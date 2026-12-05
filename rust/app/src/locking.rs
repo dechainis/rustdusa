@@ -350,7 +350,10 @@ mod tests {
         let Ok(url) = std::env::var("RUSTDUSA_TEST_REDIS") else {
             return;
         };
-        let url = match url.rsplit_once('/').map(|(base, n)| (base, n.parse::<u32>())) {
+        let url = match url
+            .rsplit_once('/')
+            .map(|(base, n)| (base, n.parse::<u32>()))
+        {
             Some((base, Ok(n))) => format!("{base}/{}", (n + 1) % 16),
             _ => format!("{}/1", url.trim_end_matches('/')),
         };

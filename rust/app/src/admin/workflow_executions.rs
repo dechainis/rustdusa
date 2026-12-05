@@ -50,9 +50,9 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
         let node = take_fields(&mut q, LIST_CONFIG);
         q.is_empty().then_some((page, node))
     });
-    let answer = match parsed {
-        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => {
-            async {
+    let answer =
+        match parsed {
+            Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
                 let sql = format!(
                     "select to_jsonb(t) as j from workflow_execution t where deleted_at is null \
                      {ORDER} limit {} offset {}",
@@ -82,10 +82,9 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
                     }),
                 ))
             }
-            .await
-        }
-        _ => Ok(None),
-    };
+            .await,
+            _ => Ok(None),
+        };
     or_forward(&state, req, "workflow_executions", answer).await
 }
 
@@ -110,7 +109,14 @@ pub async fn by_workflow(
     let answer = if matches!(transaction_id.as_str(), "subscribe" | "run" | "steps") {
         Ok(None)
     } else {
-        one(&state, req.uri().query(), req.headers(), "workflow_id", workflow_id).await
+        one(
+            &state,
+            req.uri().query(),
+            req.headers(),
+            "workflow_id",
+            workflow_id,
+        )
+        .await
     };
     or_forward(&state, req, "workflow_execution", answer).await
 }
@@ -162,7 +168,10 @@ fn write(raw: &Value, node: &Node) -> Option<Value> {
         if !prop.is_scalar() || !prop.persist || prop.hidden {
             return None;
         }
-        let v = raw.get(prop.columns.first()?).cloned().unwrap_or(Value::Null);
+        let v = raw
+            .get(prop.columns.first()?)
+            .cloned()
+            .unwrap_or(Value::Null);
         let v = match (prop.column_types.first()?.as_str(), v) {
             // The table's timestamps are `timestamp without time zone` (the model says
             // otherwise): Node reads them in the Medusa process's local time zone, which this

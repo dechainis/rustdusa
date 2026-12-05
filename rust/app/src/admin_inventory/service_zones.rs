@@ -52,7 +52,9 @@ pub async fn retrieve(
         Some(node)
             if is_id(&set)
                 && is_id(&zone)
-                && crate::admin::admin_user(&state, req.headers()).await.is_some() =>
+                && crate::admin::admin_user(&state, req.headers())
+                    .await
+                    .is_some() =>
         {
             async {
                 let found: Option<String> = sqlx::query_scalar(

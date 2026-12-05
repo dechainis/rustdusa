@@ -62,9 +62,9 @@ pub async fn retrieve(
 /// `id`, whose join keys the reader would write in another order than Medusa.
 fn keys_out_of_order(raw: Option<&str>, config: &str) -> bool {
     fn bare(node: &Node) -> bool {
-        node.children
-            .iter()
-            .any(|(_, c)| (!c.children.is_empty() && !c.fields.iter().any(|f| f == "id")) || bare(c))
+        node.children.iter().any(|(_, c)| {
+            (!c.children.is_empty() && !c.fields.iter().any(|f| f == "id")) || bare(c)
+        })
     }
     plain_query(raw).is_some_and(|mut q| bare(&take_fields(&mut q, config)))
 }
@@ -76,10 +76,22 @@ mod tests {
     #[test]
     fn bare_levels_with_relations_go_to_medusa() {
         let config = PAYMENTS.list_config;
-        assert!(keys_out_of_order(Some("fields=id,refunds.refund_reason.*"), config));
-        assert!(keys_out_of_order(Some("fields=id,refunds.note,refunds.refund_reason.*"), config));
-        assert!(!keys_out_of_order(Some("fields=id,refunds.id,refunds.refund_reason.*"), config));
+        assert!(keys_out_of_order(
+            Some("fields=id,refunds.refund_reason.*"),
+            config
+        ));
+        assert!(keys_out_of_order(
+            Some("fields=id,refunds.note,refunds.refund_reason.*"),
+            config
+        ));
+        assert!(!keys_out_of_order(
+            Some("fields=id,refunds.id,refunds.refund_reason.*"),
+            config
+        ));
         assert!(!keys_out_of_order(None, config));
-        assert!(!keys_out_of_order(Some("fields=*captures,*refunds"), config));
+        assert!(!keys_out_of_order(
+            Some("fields=*captures,*refunds"),
+            config
+        ));
     }
 }
