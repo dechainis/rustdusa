@@ -532,3 +532,40 @@ write("zzz-customer-writes.jsonl", [
      {"email": "zzz-1@example.com"}),
     ("create customer no token", "POST", "/store/customers", KEY, {"email": "zzz-2@example.com"}),
 ])
+
+# zz-admin-catalog.jsonl: Admin API reads of the catalog (rust/app/src/admin_catalog/), every
+# path of scenarios/reads-admin-catalog.txt with a user's bearer token, then the requests left to
+# Medusa for their credentials. The fixture has no user: Medusa's `authenticate` only verifies
+# the token (a read does not look the user up), so the token names a user id of its own. Reads
+# only: it records before other zz- files, and a write here would show in their effects. The
+# fixture has no price list; lists with rules were compared on a lab copy
+# (rust/research/admin-catalog.md).
+V.update({
+    "COLLECTION": first("product_collection"),
+    "CATEGORY": sql("select id from product_category where deleted_at is null and parent_category_id is null "
+                    "and exists (select 1 from product_category c where c.parent_category_id = product_category.id) "
+                    "order by id limit 1"),
+    "INVENTORY": sql("select inventory_item_id from inventory_level where deleted_at is null "
+                     "order by inventory_item_id limit 1"),
+    "INVENTORY_EMPTY": sql("select id from inventory_item i where deleted_at is null and not exists "
+                           "(select 1 from inventory_level l where l.inventory_item_id = i.id) order by id limit 1"),
+    "PRODUCT_DRAFT": V["DRAFT"],
+})
+ADMIN = {"authorization": "Bearer " + jwt({
+    "actor_id": "user_01ADMINCATALOG", "actor_type": "user", "auth_identity_id": "authid_01ADMINCATALOG",
+    "auth_provider": "emailpass", "app_metadata": {"user_id": "user_01ADMINCATALOG"}, "user_metadata": {},
+    "iat": 1796400000, "exp": 4102444800,
+})}
+admin_reads = []
+for line in open(os.path.join(ROOT, "scenarios/reads-admin-catalog.txt")):
+    line = line.strip()
+    if line and not line.startswith("#"):
+        admin_reads.append((line.split("?")[0].replace("/admin/", "") + " " + line.split("?")[-1][:30], "GET",
+                            line, ADMIN, None))
+write("zz-admin-catalog.jsonl", admin_reads + [
+    ("tags no token", "GET", "/admin/product-tags", {}, None),
+    ("tags customer token", "GET", "/admin/product-tags", AUTH, None),
+    ("tags bad token", "GET", "/admin/product-tags", {"authorization": "Bearer nope"}, None),
+    ("tags basic auth", "GET", "/admin/product-tags", {"authorization": "Basic c2tfbm9wZTo="}, None),
+    ("products cookie", "GET", "/admin/products?fields=id", {**ADMIN, "cookie": "connect.sid=nope"}, None),
+])

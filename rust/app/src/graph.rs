@@ -146,6 +146,8 @@ struct Computed {
     /// Per row key. As a relation, a row without a value makes the reader decline; as a field,
     /// it is left out.
     values: HashMap<String, Value>,
+    /// Whether, as a relation, it counts as reaching another module (see `reaches_other_module`).
+    reaches: bool,
     /// Set after the query by Medusa's route (`variant.inventory_quantity = ...`): written last,
     /// and only for the rows that have a value.
     appended: bool,
@@ -182,6 +184,27 @@ impl<'a> Graph<'a> {
             values,
             appended: false,
             on_row: false,
+            reaches: true,
+        });
+        self
+    }
+
+    /// A relation the route rebuilds after its query from one it renamed (an admin variant's
+    /// `prices`, made from `price_set.prices`): written where [`Self::with_computed`] writes it,
+    /// but it does not move its parent ahead of the other relations, as Medusa's answer shows.
+    pub fn with_rebuilt(
+        mut self,
+        entity: &'static str,
+        name: &'static str,
+        values: HashMap<String, Value>,
+    ) -> Self {
+        self.computed.push(Computed {
+            entity,
+            name,
+            values,
+            appended: false,
+            on_row: false,
+            reaches: false,
         });
         self
     }
@@ -201,6 +224,7 @@ impl<'a> Graph<'a> {
             values,
             appended: false,
             on_row: true,
+            reaches: true,
         });
         self
     }
@@ -219,6 +243,7 @@ impl<'a> Graph<'a> {
             values,
             appended: true,
             on_row: false,
+            reaches: true,
         });
         self
     }
@@ -713,7 +738,7 @@ impl<'a> Graph<'a> {
     /// Whether `node`, at `level`, asks for something another module provides, at any depth.
     fn reaches_other_module(&self, level: &Level, node: &Node) -> bool {
         node.children.iter().any(|(name, child_node)| {
-            self.computed(level.entity_name, name).is_some()
+            self.computed(level.entity_name, name).is_some_and(|c| c.reaches)
                 || level
                     .children
                     .iter()
@@ -889,6 +914,18 @@ impl<'a> Graph<'a> {
             // `filterFields`: the fields in their order, then the relations. A level named only
             // on the way to a relation has no field of its own, just the keys and the relations.
             for f in &node.fields {
+                // A column the module computes and the route provides (an inventory item's
+                // `stocked_quantity`, a formula): the route's value, in the field's place.
+                if entity.prop(f).is_some_and(|p| p.is_scalar() && !p.persist)
+                    && let Some(c) = self
+                        .computed(level.entity_name, f)
+                        .filter(|c| !c.appended && !c.on_row)
+                {
+                    if let Some(v) = key.as_ref().and_then(|k| c.values.get(k)) {
+                        out.insert(f.clone(), v.clone());
+                    }
+                    continue;
+                }
                 match entity.prop(f) {
                     Some(prop) if prop.is_scalar() => {
                         let value = scalar(raw, prop)?;
