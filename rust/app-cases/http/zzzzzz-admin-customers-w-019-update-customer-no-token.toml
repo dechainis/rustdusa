@@ -1,0 +1,20 @@
+[request]
+method = "POST"
+path = "/admin/customers/cus_01M91E1NN5WZDYCE99YDNVCGEK"
+body = '{"first_name": "X"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
