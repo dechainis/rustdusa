@@ -217,6 +217,8 @@ write("zz-cart-items.jsonl", [
     ("remove item with fields", "DELETE", item_path + "?fields=id,total,*items", KEY, None),
     ("remove item again", "DELETE", item_path, KEY, None),
     ("read after remove", "GET", "/store/carts/${CART_ITEMS}?fields=id,total,*items", KEY, None),
+])
+
 # Customer auth (rust/app/src/auth_routes.rs). Its own emails, so these cases do not depend on what
 # the files before it leave; the long-lived fixture token is refreshed as it is.
 creds = lambda email, password: {"email": email, "password": password}
@@ -241,6 +243,8 @@ write("zz-auth.jsonl", [
     ("refresh no token", "POST", "/auth/token/refresh", KEY, None),
     ("session", "POST", "/auth/session", AUTH, None),
     ("session delete", "DELETE", "/auth/session", KEY, None),
+])
+
 # zz-store-reads.jsonl: every path of scenarios/reads-store-2.txt (return reasons, one product,
 # product variants), then the logged-in customer's orders. Named zz- so it records after the
 # files above (one reset for all); none of these reads depends on what those write. The fixture
@@ -265,6 +269,8 @@ write("zz-store-reads.jsonl", store_reads + [
     ("order by id", "GET", "/store/orders/${ORDER}", KEY, None),
     ("product logged in", "GET", "/store/products/${PRODUCT}?fields=id,title", AUTH, None),
     ("variant logged in", "GET", "/store/product-variants/${VARIANT}?fields=id,title", AUTH, None),
+])
+
 # Updating a cart (POST /store/carts/:id). Runs after writes.jsonl, so the fixture carts are as
 # that chain left them: CART_EMPTY holds items but no email or customer.
 write("zz-cart-update.jsonl", [
