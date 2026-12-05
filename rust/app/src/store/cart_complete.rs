@@ -22,10 +22,12 @@
 //! - reserves, for each item whose variant manages inventory, one inventory item (no backorder)
 //!   at the one stock location of the cart's sales channel, which has the stock.
 //!
-//! The answer is written here when the fields are the order's own columns or its summary
-//! ([`super::orders::order_fields`]). Otherwise, once the write is done, the request goes to
-//! Medusa as it came: the workflow finds the order linked to the cart, skips the creation and
-//! answers it, writing nothing but its own bookkeeping. That second run is also answered here
+//! The answer is the order read by [`super::orders::read`] (a plain `query.graph`), which takes
+//! the default fields (totals, items, addresses, shipping methods, payment collections) and the
+//! order's own columns, summary and totals ([`super::orders::Shape`]). Other fields, once the
+//! write is done, send the request to Medusa as it came: the workflow finds the order linked to
+//! the cart, skips the creation and answers it, writing nothing but its own bookkeeping. That
+//! second run is also answered here
 //! for a cart that already has its order ([`already_placed`]). Everything else (errors, a
 //! logged-in customer, taxes, promotions, other providers) goes to Medusa untouched.
 //!
@@ -878,9 +880,10 @@ async fn complete_cart(
         eprintln!("rustdusa: order {order_id} placed, but its events were not published: {err}");
     }
 
-    // The answer: the order with the request's fields, when they are the ones read here.
-    if let Some(fields) = orders::order_fields(&node)
-        && let Some(order) = orders::order_object(db, &order_id, &fields).await?
+    // The answer: the order read with the request's fields (`query.graph`), when they are ones
+    // the reader takes.
+    if let Some(shape) = orders::Shape::of(&node, &orders::defaults(orders::RETRIEVE_CONFIG))
+        && let Some(order) = orders::read(db, &order_id, shape, orders::Mode::Graph, true).await?
         && let Some(res) = reply(StatusCode::OK, json!({ "type": "order", "order": order }))
     {
         return Ok(Some(Outcome::Answer(res)));
@@ -908,7 +911,7 @@ async fn already_placed(
     order_id: &str,
     node: &crate::fields::Node,
 ) -> Result<Option<Outcome>, sqlx::Error> {
-    let Some(fields) = orders::order_fields(node) else {
+    let Some(shape) = orders::Shape::of(node, &orders::defaults(orders::RETRIEVE_CONFIG)) else {
         return Ok(None);
     };
     let cart = sqlx::query(
@@ -974,7 +977,7 @@ async fn already_placed(
     if usable.is_empty() || usable.iter().any(|ok| !ok) {
         return Ok(None);
     }
-    let Some(order) = orders::order_object(db, order_id, &fields).await? else {
+    let Some(order) = orders::read(db, order_id, shape, orders::Mode::Graph, true).await? else {
         return Ok(None);
     };
     Ok(reply(StatusCode::OK, json!({ "type": "order", "order": order })).map(Outcome::Answer))

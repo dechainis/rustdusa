@@ -37,6 +37,7 @@ mod graph;
 mod locking;
 mod medusa_http;
 mod model;
+mod order_totals;
 mod proxy;
 mod store;
 mod taxes;
@@ -148,6 +149,10 @@ fn router(state: Shared) -> Router {
             "/auth/user/emailpass/update",
             write("POST", auth_reset::update_user),
         )
+        .route("/admin/orders", read(admin::orders::list))
+        .route("/admin/orders/{id}", read(admin::orders::retrieve))
+        .route("/admin/orders/{id}/preview", read(admin::orders::preview))
+        .route("/admin/orders/{id}/changes", read(admin::orders::changes))
         .route("/admin/users/me", read(admin::users::me))
         .route(
             "/admin/users",
