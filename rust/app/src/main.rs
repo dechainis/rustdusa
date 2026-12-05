@@ -22,6 +22,7 @@
 mod admin;
 mod admin_catalog;
 mod admin_customers;
+mod admin_inventory;
 mod auth;
 mod auth_reset;
 mod auth_routes;
@@ -193,7 +194,11 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/stock-locations",
-            read(admin::list_route(&admin::stock_locations::STOCK_LOCATIONS)),
+            read_write(
+                admin::list_route(&admin::stock_locations::STOCK_LOCATIONS),
+                "POST",
+                admin_inventory::locations::create,
+            ),
         )
         .route(
             "/admin/stock-locations/{id}",
@@ -487,11 +492,37 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/inventory-items",
-            read(admin_catalog::inventory::list),
+            read_write(
+                admin_catalog::inventory::list,
+                "POST",
+                admin_inventory::items::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/inventory-items/{id}",
-            read(admin_catalog::inventory::retrieve),
+            axum::routing::any(admin_inventory::items::item),
+        )
+        .route(
+            "/admin/inventory-items/{id}/location-levels",
+            write("POST", admin_inventory::levels::create),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/inventory-items/{id}/location-levels/{location_id}",
+            axum::routing::any(admin_inventory::levels::level),
+        )
+        .route(
+            "/admin/reservations",
+            read(admin_inventory::reservations::list),
+        )
+        .route(
+            "/admin/reservations/{id}",
+            read(admin_inventory::reservations::retrieve),
+        )
+        .route(
+            "/admin/fulfillment-sets/{id}/service-zones/{zone_id}",
+            read(admin_inventory::service_zones::retrieve),
         )
         .route(
             "/admin/products",

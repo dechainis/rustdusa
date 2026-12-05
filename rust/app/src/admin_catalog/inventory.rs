@@ -32,7 +32,7 @@ use std::collections::HashMap;
 
 const DEFAULT_LIMIT: i64 = 20;
 const LIST_CONFIG: &str = "admin/inventory-items#listTransformQueryConfig";
-const RETRIEVE_CONFIG: &str = "admin/inventory-items#retrieveTransformQueryConfig";
+pub(crate) const RETRIEVE_CONFIG: &str = "admin/inventory-items#retrieveTransformQueryConfig";
 const FORMULAS: [&str; 2] = ["reserved_quantity", "stocked_quantity"];
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
@@ -105,7 +105,7 @@ pub async fn retrieve(
 
 /// The trees answered here: an item picked field by field, with `location_levels` whole or not
 /// at all.
-fn checked(node: &Node) -> bool {
+pub(crate) fn checked(node: &Node) -> bool {
     !node.star()
         && !node.fields.iter().any(|f| f == "location_levels")
         && node.children.iter().all(|(name, child)| {
@@ -114,7 +114,7 @@ fn checked(node: &Node) -> bool {
 }
 
 /// The items with these ids, in this order, or `None` when the reader declines.
-async fn items(
+pub(crate) async fn items(
     db: &PgPool,
     ids: &[String],
     node: &Node,
@@ -158,7 +158,7 @@ async fn items(
 }
 
 /// `Number((SELECT SUM(<column>) ...))` per item id.
-async fn sums(
+pub(crate) async fn sums(
     db: &PgPool,
     ids: &[String],
     column: &str,

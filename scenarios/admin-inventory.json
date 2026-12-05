@@ -1,0 +1,258 @@
+{
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "token": "token" }
+    },
+    {
+      "name": "sales channels",
+      "path": "/admin/sales-channels?fields=id",
+      "headers": { "authorization": "Bearer ${token}" },
+      "capture": { "sc": "sales_channels.0.id" }
+    },
+    {
+      "name": "shipping profiles",
+      "path": "/admin/shipping-profiles?fields=id",
+      "headers": { "authorization": "Bearer ${token}" },
+      "capture": { "sp": "shipping_profiles.0.id" }
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "headers": { "x-publishable-api-key": "${PK}" },
+      "capture": { "region": "regions.0.id" }
+    },
+    {
+      "name": "create location",
+      "method": "POST",
+      "path": "/admin/stock-locations",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {
+        "name": "  Lima Warehouse ",
+        "address": { "address_1": "Av. Uno 123", "country_code": "pe", "city": "Lima", "postal_code": null },
+        "metadata": { "zone": "east", "dock": 2 }
+      },
+      "capture": { "loc": "stock_location.id" }
+    },
+    {
+      "name": "create bare location",
+      "method": "POST",
+      "path": "/admin/stock-locations?fields=id,name,metadata,address.id",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "name": "Overflow" },
+      "capture": { "loc_bare": "stock_location.id" }
+    },
+    {
+      "name": "link location to the sales channel",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/sales-channels",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "add": ["${sc}"] }
+    },
+    {
+      "name": "create item with a level",
+      "method": "POST",
+      "path": "/admin/inventory-items",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {
+        "sku": "LIMA-CAP",
+        "title": "Lima cap",
+        "weight": 120,
+        "requires_shipping": true,
+        "metadata": { "origin": "lab" },
+        "location_levels": [{ "location_id": "${loc}", "stocked_quantity": 5, "incoming_quantity": 2 }]
+      },
+      "capture": { "item": "inventory_item.id" }
+    },
+    {
+      "name": "create product on the item",
+      "method": "POST",
+      "path": "/admin/products?fields=id,variants.id",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {
+        "title": "Lima Cap",
+        "status": "published",
+        "shipping_profile_id": "${sp}",
+        "options": [{ "title": "Size", "values": ["One"] }],
+        "sales_channels": [{ "id": "${sc}" }],
+        "variants": [{
+          "title": "One",
+          "options": { "Size": "One" },
+          "prices": [{ "currency_code": "eur", "amount": 10 }],
+          "manage_inventory": true,
+          "inventory_items": [{ "inventory_item_id": "${item}", "required_quantity": 1 }]
+        }]
+      },
+      "capture": { "product": "product.id", "variant": "product.variants.0.id" }
+    },
+    {
+      "name": "store sees 5",
+      "path": "/store/products/${product}?region_id=${region}&fields=id,variants.id,variants.inventory_quantity",
+      "headers": { "x-publishable-api-key": "${PK}" }
+    },
+    {
+      "name": "set stock to 1",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "stocked_quantity": 1 }
+    },
+    {
+      "name": "store sees 1",
+      "path": "/store/products/${product}?region_id=${region}&fields=id,variants.id,variants.inventory_quantity",
+      "headers": { "x-publishable-api-key": "${PK}" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "headers": { "x-publishable-api-key": "${PK}" },
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "two do not fit",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,items.quantity",
+      "headers": { "x-publishable-api-key": "${PK}" },
+      "body": { "variant_id": "${variant}", "quantity": 2 }
+    },
+    {
+      "name": "raise stock to 4, incoming to 0",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc}?fields=id,stocked_quantity,*location_levels",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "stocked_quantity": 4, "incoming_quantity": 0 }
+    },
+    {
+      "name": "the same stock again",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "stocked_quantity": 4 }
+    },
+    {
+      "name": "two fit now",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,items.quantity",
+      "headers": { "x-publishable-api-key": "${PK}" },
+      "body": { "variant_id": "${variant}", "quantity": 2 }
+    },
+    {
+      "name": "store sees 4",
+      "path": "/store/products/${product}?region_id=${region}&fields=id,variants.id,variants.inventory_quantity",
+      "headers": { "x-publishable-api-key": "${PK}" }
+    },
+    {
+      "name": "second level at the bare location",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels?fields=id,stocked_quantity,reserved_quantity",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "location_id": "${loc_bare}", "stocked_quantity": 3 }
+    },
+    {
+      "name": "the bare location is not in the channel",
+      "path": "/store/products/${product}?region_id=${region}&fields=id,variants.id,variants.inventory_quantity",
+      "headers": { "x-publishable-api-key": "${PK}" }
+    },
+    {
+      "name": "delete the level with stock",
+      "method": "DELETE",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc_bare}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "empty it, incoming left",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc_bare}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "stocked_quantity": 0, "incoming_quantity": 6 }
+    },
+    {
+      "name": "delete the empty level",
+      "method": "DELETE",
+      "path": "/admin/inventory-items/${item}/location-levels/${loc_bare}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "update the item",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "title": "Lima cap v2", "hs_code": "6505", "width": 20, "requires_shipping": false }
+    },
+    {
+      "name": "update the item with no change",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}?fields=id,title,updated_at",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "title": "Lima cap v2" }
+    },
+    {
+      "name": "update the item metadata (merged: Medusa)",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "metadata": { "batch": 7 } }
+    },
+    {
+      "name": "item read",
+      "path": "/admin/inventory-items/${item}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "spare item",
+      "method": "POST",
+      "path": "/admin/inventory-items?fields=id,sku,metadata",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "sku": "SPARE", "metadata": null },
+      "capture": { "spare": "inventory_item.id" }
+    },
+    {
+      "name": "spare item metadata",
+      "method": "POST",
+      "path": "/admin/inventory-items/${spare}?fields=id,metadata",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "metadata": { "a": [1, { "b": null }] } }
+    },
+    {
+      "name": "spare item with the item's sku",
+      "method": "POST",
+      "path": "/admin/inventory-items/${spare}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "sku": "LIMA-CAP" }
+    },
+    {
+      "name": "delete the spare item",
+      "method": "DELETE",
+      "path": "/admin/inventory-items/${spare}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/inventory-items/${spare}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "delete the linked item",
+      "method": "DELETE",
+      "path": "/admin/inventory-items/${item}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "reservations",
+      "path": "/admin/reservations",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "cart sees the stock",
+      "path": "/store/carts/${cart}?fields=id,items.quantity,items.variant_id",
+      "headers": { "x-publishable-api-key": "${PK}" }
+    }
+  ]
+}
