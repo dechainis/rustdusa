@@ -73,7 +73,12 @@ pub async fn refresh(State(state): State<Shared>, req: Request<Body>) -> Respons
 }
 
 /// Reads the body, runs the route, and forwards the request as it came when the route declines.
-async fn with_body<F, Fut>(state: Shared, req: Request<Body>, what: &str, route: F) -> Response
+pub(crate) async fn with_body<F, Fut>(
+    state: Shared,
+    req: Request<Body>,
+    what: &str,
+    route: F,
+) -> Response
 where
     F: FnOnce(Shared, Parts, Bytes) -> Fut,
     Fut: std::future::Future<Output = Result<Option<Response>, sqlx::Error>>,
@@ -107,7 +112,7 @@ fn public_key_configured() -> bool {
     std::env::var("JWT_PUBLIC_KEY").is_ok_and(|v| !v.is_empty())
 }
 
-fn is_json(headers: &HeaderMap) -> bool {
+pub(crate) fn is_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -418,7 +423,10 @@ async fn refresh_token(
 
 /// The claims of a plain, valid bearer token (any actor), as the `authenticate` middleware reads
 /// them for the refresh route.
-fn bearer_claims(headers: &HeaderMap, secret: Option<&str>) -> Option<Map<String, Value>> {
+pub(crate) fn bearer_claims(
+    headers: &HeaderMap,
+    secret: Option<&str>,
+) -> Option<Map<String, Value>> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let mut parts = value.split_ascii_whitespace();
     let (scheme, token) = (parts.next()?, parts.next()?);

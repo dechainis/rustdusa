@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/store/customers/me"
+body = '{"email": "other@example.com"}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6ImN1c18wMU05MUUxS0ZBN1BNOVpDOUtFVjg2TlpOQSIsImFjdG9yX3R5cGUiOiJjdXN0b21lciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFNOTFFMUtESDdESkZORzI1M0NQNjVSTUgiLCJhdXRoX3Byb3ZpZGVyIjoiZW1haWxwYXNzIiwibWZhX2VuYWJsZWQiOmZhbHNlLCJtZmFfY2hhbGxlbmdlX2NvbXBsZXRlZF9hdCI6bnVsbCwiYXBwX21ldGFkYXRhIjp7ImN1c3RvbWVyX2lkIjoiY3VzXzAxTTkxRTFLRkE3UE05WkM5S0VWODZOWk5BIn0sInVzZXJfbWV0YWRhdGEiOnt9LCJpYXQiOjE3OTY0MDAwMDAsImV4cCI6NDEwMjQ0NDgwMH0.yCcuUcfMKSQ0WTWFcciVqMiUPEa0xGywk3u6t6QqNk4"
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
