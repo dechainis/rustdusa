@@ -14,6 +14,7 @@
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 //! - `RUSTDUSA_AUTH=off`: forward every `/auth` route to Medusa (the rest stays ported)
 //! - `COOKIE_SECRET`: Medusa's `http.cookieSecret`, to sign and read session cookies
+//! - `RUSTDUSA_WORKER=on`: also consume Medusa's event bus queue (see [`worker`]); off by default
 
 mod admin;
 mod admin_catalog;
@@ -32,6 +33,7 @@ mod proxy;
 mod store;
 mod taxes;
 mod totals;
+mod worker;
 
 use axum::{
     Router,
@@ -85,6 +87,16 @@ async fn main() {
             .and_then(|url| events::Events::new(&url).ok()),
     });
 
+    if worker::enabled() {
+        match std::env::var("REDIS_URL")
+            .ok()
+            .filter(|url| !url.is_empty())
+        {
+            Some(url) => worker::spawn(&url).expect("RUSTDUSA_WORKER: REDIS_URL"),
+            None => eprintln!("RUSTDUSA_WORKER=on needs REDIS_URL: the worker is not started"),
+        }
+    }
+
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("bind");
@@ -102,7 +114,10 @@ fn router(state: Shared) -> Router {
             "/auth/customer/emailpass/register",
             write("POST", auth_routes::register),
         )
-        .route("/auth/user/emailpass", write("POST", auth_routes::login_user))
+        .route(
+            "/auth/user/emailpass",
+            write("POST", auth_routes::login_user),
+        )
         .route("/admin/users/me", read(admin::users::me))
         .route(
             "/admin/users",
@@ -382,6 +397,8 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/price-lists/{id}",
             read(admin_catalog::price_lists::retrieve),
+        )
+        .route(
             "/admin/customers",
             read(admin_customers::list(&admin_customers::CUSTOMERS)),
         )
@@ -434,17 +451,16 @@ fn router(state: Shared) -> Router {
             "/admin/refund-reasons/{id}",
             read(admin_customers::retrieve(&admin_customers::REFUND_REASONS)),
         )
-        .route(
-            "/admin/notifications",
-            read(admin_customers::notifications),
-        )
+        .route("/admin/notifications", read(admin_customers::notifications))
         .route(
             "/admin/notifications/{id}",
             read(admin_customers::notification),
         )
         .route(
             "/admin/fulfillment-providers",
-            read(admin_customers::list(&admin_customers::FULFILLMENT_PROVIDERS)),
+            read(admin_customers::list(
+                &admin_customers::FULFILLMENT_PROVIDERS,
+            )),
         )
         .route(
             "/admin/payments/payment-providers",
@@ -456,7 +472,9 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/shipping-options/{id}",
-            read(admin_customers::retrieve(&admin_customers::SHIPPING_OPTIONS)),
+            read(admin_customers::retrieve(
+                &admin_customers::SHIPPING_OPTIONS,
+            )),
         )
         .fallback(forward)
         .with_state(state)

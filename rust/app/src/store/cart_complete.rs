@@ -919,8 +919,8 @@ async fn already_placed(
     let Some(region) = cart.get::<Option<String>, _>("region_id") else {
         return Ok(None);
     };
-    let Some(input) = carts::totals_input(db, cart_id, &cart.get::<String, _>("currency_code"))
-        .await?
+    let Some(input) =
+        carts::totals_input(db, cart_id, &cart.get::<String, _>("currency_code")).await?
     else {
         return Ok(None);
     };

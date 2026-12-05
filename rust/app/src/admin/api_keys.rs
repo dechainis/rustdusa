@@ -46,7 +46,11 @@ mod tests {
         assert_eq!(row, json!({"id": "a", "token": "", "type": "secret"}));
         let mut row = json!({"id": "a", "token": "h"});
         omit_token(row.as_object_mut().unwrap());
-        assert_eq!(row, json!({"id": "a", "token": "h"}), "no type read: the hash stays");
+        assert_eq!(
+            row,
+            json!({"id": "a", "token": "h"}),
+            "no type read: the hash stays"
+        );
         let mut row = json!({"id": "a", "type": "publishable", "token": "pk_1"});
         omit_token(row.as_object_mut().unwrap());
         assert_eq!(row["token"], "pk_1");

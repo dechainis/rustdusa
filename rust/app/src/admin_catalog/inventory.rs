@@ -114,7 +114,11 @@ fn checked(node: &Node) -> bool {
 }
 
 /// The items with these ids, in this order, or `None` when the reader declines.
-async fn items(db: &PgPool, ids: &[String], node: &Node) -> Result<Option<Vec<Value>>, sqlx::Error> {
+async fn items(
+    db: &PgPool,
+    ids: &[String],
+    node: &Node,
+) -> Result<Option<Vec<Value>>, sqlx::Error> {
     let mut graph = Graph::new(db, "inventory");
     for formula in FORMULAS {
         if !node.fields.iter().any(|f| f == formula) {
@@ -213,7 +217,8 @@ fn with_available(level: &Value, available: &HashMap<String, Value>) -> Option<V
         }
         out.insert(k.clone(), v.clone());
     }
-    out.contains_key("available_quantity").then_some(Value::Object(out))
+    out.contains_key("available_quantity")
+        .then_some(Value::Object(out))
 }
 
 #[cfg(test)]
@@ -238,7 +243,8 @@ mod tests {
 
     #[test]
     fn available_goes_before_the_getters() {
-        let level = json!({"id": "l", "deleted_at": null, "stocked_quantity": 5, "reserved_quantity": 2});
+        let level =
+            json!({"id": "l", "deleted_at": null, "stocked_quantity": 5, "reserved_quantity": 2});
         let a = HashMap::from([("l".to_owned(), json!(3))]);
         let out = with_available(&level, &a).unwrap();
         assert_eq!(

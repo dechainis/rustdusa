@@ -83,6 +83,19 @@ pub fn needs_medusa(headers: &HeaderMap) -> bool {
         || headers.contains_key("x-medusa-locale")
 }
 
+/// Whether the request carries express-session's cookie. Medusa then loads the session, moves its
+/// expiry and stores it again in Redis (`resave: true`) on every request, whatever the route: a
+/// request answered here would not, and the session would expire early. Such requests go to
+/// Medusa (see `rust/research/auth.md`).
+pub fn has_session_cookie(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .any(|c| c.trim_start().starts_with("connect.sid="))
+}
+
 /// Medusa serializes dates with `Date.toISOString()`: milliseconds, truncated, in UTC.
 pub fn iso(ts: chrono::DateTime<chrono::Utc>) -> String {
     ts.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()

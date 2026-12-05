@@ -81,10 +81,10 @@ pub const COLLECTIONS: Simple = Simple {
 fn asks_for_relations(entity: &str, node: &Node) -> bool {
     let e = model::entity("product", entity);
     !node.children.is_empty()
-        || node
-            .fields
-            .iter()
-            .any(|f| e.prop(f).is_some_and(|p| !p.is_scalar() && !p.is_foreign_key()))
+        || node.fields.iter().any(|f| {
+            e.prop(f)
+                .is_some_and(|p| !p.is_scalar() && !p.is_foreign_key())
+        })
 }
 
 pub async fn simple_list(state: Shared, req: Request<Body>, route: &'static Simple) -> Response {
@@ -193,7 +193,10 @@ mod tests {
         assert!(asks_for_relations("ProductTag", &tree("*products", c)));
         assert!(asks_for_relations("ProductTag", &tree("id,products", c)));
         assert!(asks_for_relations("ProductTag", &tree("products.id", c)));
-        assert!(!asks_for_relations("ProductTag", &tree("id,value,nonexistent", c)));
+        assert!(!asks_for_relations(
+            "ProductTag",
+            &tree("id,value,nonexistent", c)
+        ));
         assert!(!asks_for_relations("ProductTag", &tree("+metadata", c)));
     }
 }

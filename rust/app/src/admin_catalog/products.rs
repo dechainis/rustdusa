@@ -277,7 +277,14 @@ fn product_tree(requested: Option<&str>, config: &str) -> Option<Node> {
         return None;
     }
     let mut node = fields::tree(&remapped(list));
-    let own_leaf = ["type", "collection", "tags", "images", "sales_channels", "categories"];
+    let own_leaf = [
+        "type",
+        "collection",
+        "tags",
+        "images",
+        "sales_channels",
+        "categories",
+    ];
     for (name, child) in &node.children {
         let ok = match name.as_str() {
             n if own_leaf.contains(&n) => child.children.is_empty(),
@@ -358,7 +365,11 @@ fn variant_children_ok(node: &Node, under_product: bool) -> bool {
 // Reading
 
 /// The products with these ids, in this order, or `None` when one holds a case left to Medusa.
-async fn products(db: &PgPool, ids: &[String], node: &Node) -> Result<Option<Vec<Value>>, sqlx::Error> {
+async fn products(
+    db: &PgPool,
+    ids: &[String],
+    node: &Node,
+) -> Result<Option<Vec<Value>>, sqlx::Error> {
     let variants_node = node.child("variants");
     let variant_ids: Vec<String> = if variants_node.is_some() && !ids.is_empty() {
         sqlx::query_scalar(
@@ -446,7 +457,11 @@ async fn products(db: &PgPool, ids: &[String], node: &Node) -> Result<Option<Vec
 }
 
 /// The variants with these ids, in this order, or `None` when one holds a case left to Medusa.
-async fn variants(db: &PgPool, ids: &[String], node: &Node) -> Result<Option<Vec<Value>>, sqlx::Error> {
+async fn variants(
+    db: &PgPool,
+    ids: &[String],
+    node: &Node,
+) -> Result<Option<Vec<Value>>, sqlx::Error> {
     // When the request loads the product, the pivot queries of the root (`options`) join the
     // variant and the product, as on the Store API ([`crate::store::variants`]).
     let mut graph = Graph::new(db, "product");
@@ -466,7 +481,12 @@ async fn variants(db: &PgPool, ids: &[String], node: &Node) -> Result<Option<Vec
 }
 
 /// Whether `sql` (one `exists`, bound to `ids`) holds; false without asking when not `wanted`.
-async fn exists_if(db: &PgPool, wanted: bool, sql: &str, ids: &[String]) -> Result<bool, sqlx::Error> {
+async fn exists_if(
+    db: &PgPool,
+    wanted: bool,
+    sql: &str,
+    ids: &[String],
+) -> Result<bool, sqlx::Error> {
     if !wanted || ids.is_empty() {
         return Ok(false);
     }
@@ -494,7 +514,11 @@ async fn prices(
     let mut set_of: HashMap<String, String> = HashMap::new();
     for r in &links {
         let live: bool = r.get("live");
-        if !live || set_of.insert(r.get("variant_id"), r.get("price_set_id")).is_some() {
+        if !live
+            || set_of
+                .insert(r.get("variant_id"), r.get("price_set_id"))
+                .is_some()
+        {
             return Ok(None);
         }
     }

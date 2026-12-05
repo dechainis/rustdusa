@@ -139,14 +139,17 @@ fn unchecked_star(module: &'static str, entity_name: &str, node: &Node, via_to_o
     let entity = model::entity(module, entity_name);
     if via_to_one
         && node.star()
-        && entity.properties.iter().any(|p| {
-            p.is_to_one() && p.mapped_by.is_some() && node.child(&p.name).is_none()
-        })
+        && entity
+            .properties
+            .iter()
+            .any(|p| p.is_to_one() && p.mapped_by.is_some() && node.child(&p.name).is_none())
     {
         return true;
     }
     node.children.iter().any(|(name, child)| {
-        let Some(prop) = entity.prop(name).filter(|p| !p.is_scalar() && !p.is_foreign_key())
+        let Some(prop) = entity
+            .prop(name)
+            .filter(|p| !p.is_scalar() && !p.is_foreign_key())
         else {
             return false;
         };
@@ -223,7 +226,9 @@ async fn reader<'a>(
         return Ok(None);
     }
     let mut set_node = Node::default();
-    set_node.children.push(("prices".to_owned(), prices.clone()));
+    set_node
+        .children
+        .push(("prices".to_owned(), prices.clone()));
     let Some(read) = Graph::new(db, "pricing")
         .with_joiner_aliases(PRICING_ALIASES)
         .fetch("PriceSet", &sets, &set_node)
@@ -241,7 +246,11 @@ async fn reader<'a>(
         };
         values.insert(option.clone(), list.clone());
     }
-    Ok(Some(graph.with_computed("ShippingOption", "prices", values)))
+    Ok(Some(graph.with_computed(
+        "ShippingOption",
+        "prices",
+        values,
+    )))
 }
 
 async fn page(
@@ -330,9 +339,7 @@ async fn one(
     let found = match found.as_slice() {
         [] => {
             return Ok(Some(match res.missing {
-                Missing::NotFound(message) => {
-                    medusa_http::not_found(message.replace("{id}", id))
-                }
+                Missing::NotFound(message) => medusa_http::not_found(message.replace("{id}", id)),
                 Missing::Empty => match reply(StatusCode::OK, json!({})) {
                     Some(r) => r,
                     None => return Ok(None),
@@ -441,9 +448,11 @@ pub async fn customer_address(
     if !is_id(&id) {
         return state.upstream.forward(req).await;
     }
-    one_route(state, req, &CUSTOMER_ADDRESS, &address_id.clone(), |_| Scope {
-        sql: "id = $1 and customer_id = $2",
-        values: vec![address_id, id],
+    one_route(state, req, &CUSTOMER_ADDRESS, &address_id.clone(), |_| {
+        Scope {
+            sql: "id = $1 and customer_id = $2",
+            values: vec![address_id, id],
+        }
     })
     .await
 }
@@ -500,7 +509,10 @@ mod tests {
             order_by(customer, "-created_at").as_deref(),
             Some("\"created_at\" desc")
         );
-        assert_eq!(order_by(customer, "email").as_deref(), Some("\"email\" asc"));
+        assert_eq!(
+            order_by(customer, "email").as_deref(),
+            Some("\"email\" asc")
+        );
         assert!(order_by(customer, "metadata").is_none(), "jsonb");
         assert!(order_by(customer, "addresses").is_none(), "relation");
         assert!(order_by(customer, "groups.name").is_none());

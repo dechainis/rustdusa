@@ -289,7 +289,10 @@ mod tests {
             order_by(currencies, "-decimal_digits").as_deref(),
             Some("\"decimal_digits\" desc")
         );
-        assert_eq!(order_by(currencies, "code").as_deref(), Some("\"code\" asc"));
+        assert_eq!(
+            order_by(currencies, "code").as_deref(),
+            Some("\"code\" asc")
+        );
         assert!(order_by(currencies, "raw_rounding").is_none(), "jsonb");
         assert!(order_by(currencies, "nope").is_none());
         assert!(order_by(currencies, "").is_none());

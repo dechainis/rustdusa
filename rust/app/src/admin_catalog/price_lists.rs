@@ -50,9 +50,11 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
                     )
                     .fetch_one(&state.db)
                 )?;
-                Ok(price_lists(&state.db, &ids, &node).await?.and_then(|lists| {
-                    page_reply("price_lists", lists, count, page.offset, page.limit)
-                }))
+                Ok(price_lists(&state.db, &ids, &node)
+                    .await?
+                    .and_then(|lists| {
+                        page_reply("price_lists", lists, count, page.offset, page.limit)
+                    }))
             }
             .await
         }
@@ -100,7 +102,10 @@ pub async fn retrieve(
 /// their value.
 fn checked(node: &Node) -> bool {
     let plain_relation = ["prices", "price_list_rules"];
-    !node.fields.iter().any(|f| plain_relation.contains(&f.as_str()))
+    !node
+        .fields
+        .iter()
+        .any(|f| plain_relation.contains(&f.as_str()))
         && node.children.iter().all(|(name, rules)| {
             name == "price_list_rules"
                 && rules.children.is_empty()
@@ -116,7 +121,10 @@ async fn price_lists(
     ids: &[String],
     node: &Node,
 ) -> Result<Option<Vec<Value>>, sqlx::Error> {
-    let Some(lists) = Graph::new(db, "pricing").fetch("PriceList", ids, node).await? else {
+    let Some(lists) = Graph::new(db, "pricing")
+        .fetch("PriceList", ids, node)
+        .await?
+    else {
         return Ok(None);
     };
     Ok(lists.iter().map(transform).collect())

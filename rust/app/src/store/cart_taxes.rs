@@ -135,3 +135,43 @@ async fn calculate_taxes(
         .await
         .map(Some)
 }
+
+/// Whether the tax module has no rate at all for `country` (and its region, if any, uses the
+/// system provider): then a refresh writes no tax line. A conservative check for routes that only
+/// answer when taxes write nothing (`cart_actor.rs`'s transfer).
+pub async fn no_tax_lines(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    country: &str,
+) -> Result<bool, sqlx::Error> {
+    if country.is_empty() || country != country.to_lowercase() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "select not exists(select 1 from tax_rate r \
+             join tax_region g on g.id = r.tax_region_id and g.deleted_at is null \
+             where r.deleted_at is null and g.country_code = $1) \
+           and coalesce((select g.provider_id = 'tp_system' from tax_region g \
+             where g.country_code = $1 and g.province_code is null and g.deleted_at is null), true)",
+    )
+    .bind(country)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Whether the cart has any live tax line, on an item or a shipping method.
+pub async fn has_tax_lines(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cart_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists(select 1 from cart_line_item_tax_line t \
+             join cart_line_item i on i.id = t.item_id \
+             where i.cart_id = $1 and t.deleted_at is null) \
+           or exists(select 1 from cart_shipping_method_tax_line t \
+             join cart_shipping_method m on m.id = t.shipping_method_id \
+             where m.cart_id = $1 and t.deleted_at is null)",
+    )
+    .bind(cart_id)
+    .fetch_one(&mut **tx)
+    .await
+}

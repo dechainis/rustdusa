@@ -224,8 +224,7 @@ fn payment_status(collections: &[Value]) -> Option<&'static str> {
     let zero = |v: &Value| v.as_f64() == Some(0.0);
     let mut count = std::collections::HashMap::<&str, usize>::new();
     for c in collections {
-        if !(zero(&c["captured_amount"]) && zero(&c["refunded_amount"]) && positive(&c["amount"]))
-        {
+        if !(zero(&c["captured_amount"]) && zero(&c["refunded_amount"]) && positive(&c["amount"])) {
             return None;
         }
         // A status outside the function's own list (`completed`) counts as `NaN` there.

@@ -130,6 +130,7 @@ pub async fn valid_publishable_key(db: &sqlx::PgPool, headers: &HeaderMap) -> bo
 pub async fn answerable(state: &Shared, headers: &HeaderMap) -> bool {
     state.ported
         && !medusa_http::needs_medusa(headers)
+        && !medusa_http::has_session_cookie(headers)
         && valid_publishable_key(&state.db, headers).await
 }
 

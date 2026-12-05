@@ -757,7 +757,8 @@ impl<'a> Graph<'a> {
     /// Whether `node`, at `level`, asks for something another module provides, at any depth.
     fn reaches_other_module(&self, level: &Level, node: &Node) -> bool {
         node.children.iter().any(|(name, child_node)| {
-            self.computed(level.entity_name, name).is_some_and(|c| c.reaches)
+            self.computed(level.entity_name, name)
+                .is_some_and(|c| c.reaches)
                 || level
                     .children
                     .iter()
