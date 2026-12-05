@@ -8,6 +8,7 @@ pub mod carts;
 pub mod categories;
 pub mod collections;
 pub mod currencies;
+pub mod customer_writes;
 pub mod customers;
 pub mod orders;
 pub mod payment_collections;

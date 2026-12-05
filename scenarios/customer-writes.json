@@ -1,0 +1,509 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "cart email, a guest customer",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "email": "cleo@example.com"
+      }
+    },
+    {
+      "name": "register identity",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": {
+        "email": "cleo@example.com",
+        "password": "four quiet rivers"
+      },
+      "capture": {
+        "registration": "token"
+      }
+    },
+    {
+      "name": "create customer, guest with the same email",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "email": "cleo@example.com",
+        "first_name": "Cleo",
+        "last_name": "Rey",
+        "phone": "+51 1 555 0101",
+        "company_name": "Rey SAC",
+        "metadata": {
+          "tier": 2.0,
+          "tags": [
+            "a",
+            "b"
+          ],
+          "nested": {
+            "x": true,
+            "y": null
+          }
+        }
+      }
+    },
+    {
+      "name": "create customer again, same token",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "email": "cleo@example.com"
+      }
+    },
+    {
+      "name": "register second identity",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": {
+        "email": "dan@example.com",
+        "password": "five loud lakes"
+      },
+      "capture": {
+        "registration2": "token"
+      }
+    },
+    {
+      "name": "create customer, another email",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration2}"
+      },
+      "body": {
+        "email": "someone@example.com"
+      }
+    },
+    {
+      "name": "create customer, no email",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration2}"
+      },
+      "body": {
+        "first_name": "Dan"
+      }
+    },
+    {
+      "name": "create customer, unknown key",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration2}"
+      },
+      "body": {
+        "email": "dan@example.com",
+        "password": "five loud lakes"
+      }
+    },
+    {
+      "name": "create customer, email in other case, fields",
+      "method": "POST",
+      "path": "/store/customers?fields=id,email,has_account,first_name,metadata",
+      "headers": {
+        "authorization": "Bearer ${registration2}"
+      },
+      "body": {
+        "email": "Dan@Example.com",
+        "first_name": "Dan",
+        "metadata": {}
+      }
+    },
+    {
+      "name": "create customer, no token",
+      "method": "POST",
+      "path": "/store/customers",
+      "body": {
+        "email": "nobody@example.com"
+      }
+    },
+    {
+      "name": "log in",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "cleo@example.com",
+        "password": "four quiet rivers"
+      },
+      "capture": {
+        "token": "token"
+      }
+    },
+    {
+      "name": "create customer, logged in",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "email": "cleo@example.com"
+      }
+    },
+    {
+      "name": "update me, names and metadata",
+      "method": "POST",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "first_name": "Cleopatra",
+        "metadata": {
+          "tier": "",
+          "note": "vip",
+          "count": 3
+        }
+      }
+    },
+    {
+      "name": "update me, fields",
+      "method": "POST",
+      "path": "/store/customers/me?fields=id,first_name,phone,metadata",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "phone": "+51 1 555 0202",
+        "company_name": "Rey EIRL",
+        "last_name": "Rey Paz"
+      }
+    },
+    {
+      "name": "update me, nothing changes",
+      "method": "POST",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "phone": "+51 1 555 0202"
+      }
+    },
+    {
+      "name": "update me, null",
+      "method": "POST",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "company_name": null
+      }
+    },
+    {
+      "name": "update me, email",
+      "method": "POST",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "email": "cleo2@example.com"
+      }
+    },
+    {
+      "name": "update me, registration token",
+      "method": "POST",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "first_name": "X"
+      }
+    },
+    {
+      "name": "add address, default for both",
+      "method": "POST",
+      "path": "/store/customers/me/addresses",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "address_name": "Home",
+        "first_name": "Cleo",
+        "last_name": "Rey",
+        "company": "Rey SAC",
+        "address_1": "Av. Larco 100",
+        "address_2": "Dpto 4",
+        "city": "Lima",
+        "province": "Lima",
+        "postal_code": "15074",
+        "country_code": "pe",
+        "phone": "+51 1 555 0101",
+        "is_default_shipping": true,
+        "is_default_billing": true,
+        "metadata": {
+          "floor": 2.0
+        }
+      }
+    },
+    {
+      "name": "add address, default shipping",
+      "method": "POST",
+      "path": "/store/customers/me/addresses",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "address_name": "Work",
+        "address_1": "Jr. Union 5",
+        "city": "Lima",
+        "country_code": "pe",
+        "is_default_shipping": true
+      }
+    },
+    {
+      "name": "add address, plain, fields",
+      "method": "POST",
+      "path": "/store/customers/me/addresses?fields=id,addresses.city,addresses.is_default_shipping",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "city": "Cusco",
+        "country_code": "PE",
+        "is_default_billing": false
+      }
+    },
+    {
+      "name": "addresses",
+      "path": "/store/customers/me/addresses?fields=id,address_name,city",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "capture": {
+        "a0": "addresses.0.id",
+        "a1": "addresses.1.id",
+        "a2": "addresses.2.id"
+      }
+    },
+    {
+      "name": "update address 0, default shipping again",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a0}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "is_default_shipping": true,
+        "city": "Miraflores"
+      }
+    },
+    {
+      "name": "update address 1, default billing",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a1}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "is_default_billing": true
+      }
+    },
+    {
+      "name": "update address 1, default billing again",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a1}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "is_default_billing": true
+      }
+    },
+    {
+      "name": "update address 2, metadata",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a2}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "metadata": {
+          "gate": "B",
+          "code": 7
+        },
+        "is_default_shipping": false
+      }
+    },
+    {
+      "name": "update address 2, metadata key removed",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a2}?fields=id,*addresses",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "metadata": {
+          "gate": ""
+        },
+        "postal_code": "08000"
+      }
+    },
+    {
+      "name": "update address 2, nothing changes",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a2}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "postal_code": "08000"
+      }
+    },
+    {
+      "name": "update missing address",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/cuaddr_missing",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "city": "Ica"
+      }
+    },
+    {
+      "name": "update address, null",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${a2}",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "postal_code": null
+      }
+    },
+    {
+      "name": "me",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "log in second customer",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "dan@example.com",
+        "password": "five loud lakes"
+      },
+      "capture": {
+        "token2": "token"
+      }
+    },
+    {
+      "name": "second customer, me",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${token2}"
+      }
+    },
+    {
+      "name": "log in fixture customer",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "ana@example.com",
+        "password": "correct horse battery"
+      },
+      "capture": {
+        "ana": "token"
+      }
+    },
+    {
+      "name": "fixture customer's addresses",
+      "path": "/store/customers/me/addresses",
+      "headers": {
+        "authorization": "Bearer ${ana}"
+      },
+      "capture": {
+        "h0": "addresses.0.id",
+        "h1": "addresses.1.id"
+      }
+    },
+    {
+      "name": "another customer's address",
+      "method": "POST",
+      "path": "/store/customers/me/addresses/${h0}",
+      "headers": {
+        "authorization": "Bearer ${token2}"
+      },
+      "body": {
+        "city": "Ica"
+      }
+    },
+    {
+      "name": "delete another customer's address",
+      "method": "DELETE",
+      "path": "/store/customers/me/addresses/${h0}",
+      "headers": {
+        "authorization": "Bearer ${token2}"
+      }
+    },
+    {
+      "name": "delete address 1",
+      "method": "DELETE",
+      "path": "/store/customers/me/addresses/${h1}",
+      "headers": {
+        "authorization": "Bearer ${ana}"
+      }
+    },
+    {
+      "name": "delete address 1 again",
+      "method": "DELETE",
+      "path": "/store/customers/me/addresses/${h1}",
+      "headers": {
+        "authorization": "Bearer ${ana}"
+      }
+    },
+    {
+      "name": "delete address 0, fields",
+      "method": "DELETE",
+      "path": "/store/customers/me/addresses/${h0}?fields=id,email,*addresses",
+      "headers": {
+        "authorization": "Bearer ${ana}"
+      }
+    },
+    {
+      "name": "fixture customer, me",
+      "path": "/store/customers/me",
+      "headers": {
+        "authorization": "Bearer ${ana}"
+      }
+    }
+  ]
+}

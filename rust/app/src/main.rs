@@ -121,14 +121,29 @@ fn router(state: Shared) -> Router {
             "/store/carts/{id}/line-items/{line_id}",
             axum::routing::any(store::cart_items::line_item),
         )
-        .route("/store/customers/me", read(store::customers::me))
+        .route(
+            "/store/customers",
+            write("POST", store::customer_writes::create),
+        )
+        .route(
+            "/store/customers/me",
+            read_write(
+                store::customers::me,
+                "POST",
+                store::customer_writes::update_me,
+            ),
+        )
         .route(
             "/store/customers/me/addresses",
-            read(store::customers::addresses),
+            read_write(
+                store::customers::addresses,
+                "POST",
+                store::customer_writes::create_address,
+            ),
         )
         .route(
             "/store/customers/me/addresses/{id}",
-            read(store::customers::address),
+            axum::routing::any(store::customer_writes::address),
         )
         .route("/store/orders", read(store::orders::list))
         .route(

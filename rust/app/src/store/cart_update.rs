@@ -267,7 +267,7 @@ async fn insert_address(
 /// An address every validator on the way accepts the same: zod's `email()`, Medusa's
 /// `EMAIL_REGEX`. Words of letters and digits joined by `.`, `_`, `+` or `-` before the `@`; a
 /// domain of labels (letters, digits, inner hyphens) and a final label of two letters or more.
-fn plain_email(s: &str) -> Option<&str> {
+pub(crate) fn plain_email(s: &str) -> Option<&str> {
     let (local, domain) = s.split_once('@')?;
     let words = |part: &str, joins: &[u8]| {
         !part.is_empty()
@@ -308,7 +308,7 @@ fn plain_value(v: &Value) -> bool {
 }
 
 /// `mergeMetadata`: the cart's keys, then the new ones; a value of `""` removes its key.
-fn merge(base: &Map<String, Value>, new: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn merge(base: &Map<String, Value>, new: &Map<String, Value>) -> Map<String, Value> {
     let mut merged = base.clone();
     for (key, value) in new {
         if value.as_str() == Some("") {

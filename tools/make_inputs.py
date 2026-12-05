@@ -10,6 +10,7 @@
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
   zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
   zz-store-shipping-methods.jsonl  choosing a shipping method, after the chain above
+  zzz-customer-writes.jsonl  the logged-in customer's updates and addresses, recorded last
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -475,4 +476,57 @@ write("zz-payment-collections.jsonl", [
     ("session extra field", "POST", ps, KEY, {**system, "context": {}}),
     ("session logged in", "POST", ps, AUTH, system),
     ("session missing collection", "POST", pc + "/pay_col_missing/payment-sessions", KEY, system),
+])
+
+# Customer account writes (rust/app/src/store/customer_writes.rs) on the fixture customer, as the
+# files before leave it (writes.jsonl deleted its first address; its "Work" address is left).
+# Named zzz- so it records after every zz- file: its writes change no case recorded before it.
+# Creating a customer needs the registration token of an identity made during the run, which no
+# input can name: scenarios/customer-writes.json covers it; here only the cases left to Medusa.
+V["ADDRESS_WORK"] = sql(f"select id from customer_address where customer_id = '{V['CUSTOMER']}' "
+                        "and address_name = 'Work'")
+
+
+def actorless(auth_identity):
+    return {**KEY, "authorization": "Bearer " + jwt({
+        "actor_id": "", "actor_type": "customer", "auth_identity_id": auth_identity,
+        "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+        "app_metadata": {}, "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+    })}
+
+
+me, addresses = "/store/customers/me", "/store/customers/me/addresses"
+write("zzz-customer-writes.jsonl", [
+    ("update me", "POST", me, AUTH, {"first_name": "Ana Maria", "metadata": {"vip": True, "level": 2.0}}),
+    ("update me fields", "POST", me + "?fields=id,last_name,metadata", AUTH,
+     {"last_name": "Paz Soto", "company_name": "Paz SAC", "metadata": {"vip": "", "n": 1}}),
+    ("update me null", "POST", me, AUTH, {"company_name": None}),
+    ("update me unchanged", "POST", me, AUTH, {"last_name": "Paz Soto"}),
+    ("update me metadata null", "POST", me + "?fields=id,metadata", AUTH, {"metadata": None}),
+    ("update me email", "POST", me, AUTH, {"email": "other@example.com"}),
+    ("update me no token", "POST", me, KEY, {"first_name": "X"}),
+    ("update me orders", "POST", me + "?fields=id,*orders", AUTH, {"first_name": "Ana"}),
+    ("update me query", "POST", me + "?expand=addresses", AUTH, {"first_name": "Ana"}),
+    ("add address default billing", "POST", addresses, AUTH,
+     {"address_name": "Casa", "address_1": "Av. Arequipa 1", "city": "Lima", "country_code": "pe",
+      "is_default_billing": True, "metadata": {"floor": 3}}),
+    ("add address default shipping", "POST", addresses + "?fields=id,*addresses", AUTH,
+     {"address_1": "Jr. Lampa 2", "city": "Lima", "country_code": "PE", "province": None,
+      "is_default_shipping": True}),
+    ("add address unknown key", "POST", addresses, AUTH, {"city": "Lima", "customer_id": "${CUSTOMER}"}),
+    ("update address default shipping", "POST", addresses + "/${ADDRESS_WORK}", AUTH,
+     {"is_default_shipping": True, "phone": "+49 40 000000", "metadata": {"door": "B"}}),
+    ("update address unchanged", "POST", addresses + "/${ADDRESS_WORK}", AUTH, {"city": "Hamburg"}),
+    ("update address metadata empty", "POST", addresses + "/${ADDRESS_WORK}", AUTH, {"metadata": {}}),
+    ("update address missing", "POST", addresses + "/cuaddr_missing", AUTH, {"city": "Lima"}),
+    ("delete address missing", "DELETE", addresses + "/cuaddr_missing", AUTH, None),
+    ("delete address", "DELETE", addresses + "/${ADDRESS_WORK}?fields=id,email,*addresses", AUTH, None),
+    ("delete address again", "DELETE", addresses + "/${ADDRESS_WORK}", AUTH, None),
+    ("create customer logged in", "POST", "/store/customers", AUTH, {"email": "ana@example.com"}),
+    ("create customer identity with account", "POST", "/store/customers",
+     actorless(sql(f"select id from auth_identity where app_metadata->>'customer_id' = '{V['CUSTOMER']}'")),
+     {"email": "ana@example.com"}),
+    ("create customer unknown identity", "POST", "/store/customers", actorless("authid_missing"),
+     {"email": "zzz-1@example.com"}),
+    ("create customer no token", "POST", "/store/customers", KEY, {"email": "zzz-2@example.com"}),
 ])
