@@ -443,3 +443,36 @@ write("zz-store-shipping-methods.jsonl", [
     ("read after methods", "GET", "/store/carts/${CART_ITEMS}?fields=id,total,shipping_total,*shipping_methods",
      KEY, None),
 ])
+
+# Payment collections and sessions with the system provider (rust/app/src/store/payment_collections.rs).
+# CART_READY (address, shipping method, no collection in the fixture) gets its collection here,
+# answered in Rust; the completed cart's collection is answered as it is. Sessions need a
+# collection made during the run, whose id no input can name: they are checked by
+# scenarios/cart-payment.json; here only the requests left to Medusa.
+V["PAYCOL_DONE"] = sql(f"select payment_collection_id from cart_payment_collection where cart_id = '{V['CART_DONE']}'")
+pc = "/store/payment-collections"
+ps = pc + "/${PAYCOL_DONE}/payment-sessions"
+system = {"provider_id": "pp_system_default"}
+write("zz-payment-collections.jsonl", [
+    ("collection for cart ready", "POST", pc, KEY, {"cart_id": "${CART_READY}"}),
+    ("collection again with fields", "POST", pc + "?fields=id,amount,status,*payment_sessions", KEY,
+     {"cart_id": "${CART_READY}"}),
+    ("collection of completed cart", "POST", pc, KEY, {"cart_id": "${CART_DONE}"}),
+    ("collection of completed cart fields", "POST",
+     pc + "?fields=id,status,payment_sessions.id,payment_sessions.status,payment_sessions.amount", KEY,
+     {"cart_id": "${CART_DONE}"}),
+    ("collection with providers", "POST", pc + "?fields=%2Bpayment_providers.id", KEY, {"cart_id": "${CART_DONE}"}),
+    ("collection with raw fields", "POST", pc + "?fields=id,raw_amount", KEY, {"cart_id": "${CART_DONE}"}),
+    ("collection missing cart", "POST", pc, KEY, {"cart_id": "cart_missing"}),
+    ("collection extra field", "POST", pc, KEY, {"cart_id": "${CART_READY}", "metadata": {"a": "b"}}),
+    ("collection no cart id", "POST", pc, KEY, {}),
+    ("collection logged in", "POST", pc, AUTH, {"cart_id": "${CART_DONE}"}),
+    ("collection no key", "POST", pc, {}, {"cart_id": "${CART_DONE}"}),
+    ("collection unknown query", "POST", pc + "?limit=1", KEY, {"cart_id": "${CART_DONE}"}),
+    ("session on authorized collection", "POST", ps, KEY, system),
+    ("session other provider", "POST", ps, KEY, {"provider_id": "pp_stripe_stripe"}),
+    ("session no provider", "POST", ps, KEY, {}),
+    ("session extra field", "POST", ps, KEY, {**system, "context": {}}),
+    ("session logged in", "POST", ps, AUTH, system),
+    ("session missing collection", "POST", pc + "/pay_col_missing/payment-sessions", KEY, system),
+])

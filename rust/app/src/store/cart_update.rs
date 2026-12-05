@@ -290,7 +290,7 @@ fn plain_email(s: &str) -> Option<&str> {
 /// unchanged: strings without NUL, booleans, `null`, whole numbers JavaScript holds exactly,
 /// and objects and arrays of those (no `null` directly in an array). No `__proto__` key (the
 /// merge would set the prototype).
-fn plain_object(m: &Map<String, Value>) -> bool {
+pub fn plain_object(m: &Map<String, Value>) -> bool {
     m.iter()
         .all(|(k, v)| k != "__proto__" && !k.contains('\0') && plain_value(v))
 }

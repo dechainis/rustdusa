@@ -1,0 +1,155 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": { "variant_a": "products.0.variants.0.id", "variant_b": "products.1.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_b}", "quantity": 2 }
+    },
+    { "name": "payment providers", "path": "/store/payment-providers?region_id=${region}" },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" },
+      "capture": { "collection": "payment_collection.id" }
+    },
+    {
+      "name": "create payment collection again",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,amount,status,*payment_sessions",
+      "body": { "cart_id": "${cart}" }
+    },
+    {
+      "name": "add item with payment collection",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 }
+    },
+    {
+      "name": "collection after cart change",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" }
+    },
+    {
+      "name": "unknown provider",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_missing_missing" }
+    },
+    {
+      "name": "create payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "replace payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions?fields=id,amount,payment_sessions.id,payment_sessions.status,payment_sessions.data",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "payment session with data",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default", "data": { "note": "x", "tries": 2, "tags": ["a", null, true] } }
+    },
+    {
+      "name": "read cart with sessions",
+      "path": "/store/carts/${cart}?fields=id,total,*payment_collection,*payment_collection.payment_sessions"
+    },
+    {
+      "name": "create empty cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "empty": "cart.id" }
+    },
+    {
+      "name": "collection for empty cart",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id,amount,currency_code,status,metadata,created_at",
+      "body": { "cart_id": "${empty}" },
+      "capture": { "empty_collection": "payment_collection.id" }
+    },
+    {
+      "name": "session for empty cart in Medusa",
+      "method": "POST",
+      "path": "/store/payment-collections/${empty_collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" },
+      "direct": true
+    },
+    {
+      "name": "replace Medusa's session",
+      "method": "POST",
+      "path": "/store/payment-collections/${empty_collection}/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&region_id=${region}&fields=id,variants.id",
+      "capture": { "wrap": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart for a fractional amount",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "fraction": "cart.id" }
+    },
+    {
+      "name": "add gift wrap",
+      "method": "POST",
+      "path": "/store/carts/${fraction}/line-items",
+      "body": { "variant_id": "${wrap}", "quantity": 3 }
+    },
+    {
+      "name": "collection for a fractional amount",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${fraction}" },
+      "capture": { "fraction_collection": "payment_collection.id" }
+    },
+    {
+      "name": "session for a fractional amount",
+      "method": "POST",
+      "path": "/store/payment-collections/${fraction_collection}/payment-sessions?fields=%2Bstatus",
+      "body": { "provider_id": "pp_system_default" }
+    },
+    {
+      "name": "collection for missing cart",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "cart_missing" }
+    },
+    {
+      "name": "session for missing collection",
+      "method": "POST",
+      "path": "/store/payment-collections/pay_col_missing/payment-sessions",
+      "body": { "provider_id": "pp_system_default" }
+    }
+  ]
+}

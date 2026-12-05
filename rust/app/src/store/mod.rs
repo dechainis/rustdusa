@@ -10,6 +10,7 @@ pub mod collections;
 pub mod currencies;
 pub mod customers;
 pub mod orders;
+pub mod payment_collections;
 pub mod payment_providers;
 pub mod products;
 pub mod regions;
