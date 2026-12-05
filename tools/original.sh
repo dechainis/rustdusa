@@ -8,4 +8,4 @@ DEFAULT_REDIS_URL='redis://127.0.0.1:6379/{n}'
 PG_URL=${RUSTDUSA_PG_URL:-$DEFAULT_PG_URL}
 REDIS_URL=${RUSTDUSA_REDIS_URL:-$DEFAULT_REDIS_URL}
 mkdir -p target/cases
-exec tools/ref-medusa.sh "$PORT" "${PG_URL/\{db\}/rustdusa_cases}" "${REDIS_URL/\{n\}/3}" "$PWD/target/cases/events.jsonl"
+exec tools/ref-medusa.sh "$PORT" "${PG_URL/\{db\}/rustdusa_cases${RUSTDUSA_SLOT:-}}" "${REDIS_URL/\{n\}/3}" "$PWD/target/cases/events.jsonl"

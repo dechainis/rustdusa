@@ -87,5 +87,5 @@ def dump(db):
 
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    db = sys.argv[2] if len(sys.argv) > 2 else "rustdusa_cases"
+    db = sys.argv[2] if len(sys.argv) > 2 else "rustdusa_cases" + os.environ.get("RUSTDUSA_SLOT", "")
     {"load": load, "reset": lambda: reset(db), "dump": lambda: dump(db)}.get(command, lambda: sys.exit(__doc__))()

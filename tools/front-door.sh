@@ -7,7 +7,7 @@ DEFAULT_PG_URL='postgres://postgres:postgres@127.0.0.1:5432/{db}'
 DEFAULT_REDIS_URL='redis://127.0.0.1:6379/{n}'
 PG_URL=${RUSTDUSA_PG_URL:-$DEFAULT_PG_URL}
 REDIS_URL=${RUSTDUSA_REDIS_URL:-$DEFAULT_REDIS_URL}
-DB_URL=${PG_URL/\{db\}/rustdusa_cases}
+DB_URL=${PG_URL/\{db\}/rustdusa_cases${RUSTDUSA_SLOT:-}}
 REDIS=${REDIS_URL/\{n\}/3}
 SIDE=$((PORT + 1))
 mkdir -p target/cases

@@ -14,6 +14,8 @@
 # Environment (defaults match the setup above):
 #   RUSTDUSA_PG_CONTAINER, RUSTDUSA_REDIS_CONTAINER, RUSTDUSA_TEMPLATE,
 #   RUSTDUSA_PG_URL (with {db}), RUSTDUSA_REDIS_URL (with {n}), RUSTDUSA_LOGS
+#   RUSTDUSA_SLOT=1..9: its own databases and ports, to run several checkouts at once (give each
+#   its own Redis too: the bus queue has one name)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PG=${RUSTDUSA_PG_CONTAINER:-rustdusa-pg}
@@ -27,6 +29,11 @@ LOGS=${RUSTDUSA_LOGS:-target/check}
 mkdir -p "$LOGS"
 cargo build --release -q
 
+SLOT_ARGS=()
+if [ -n "${RUSTDUSA_SLOT:-}" ]; then
+  S=$RUSTDUSA_SLOT
+  SLOT_ARGS=(--prefix "sdiff$S" --ports "93${S}1,93${S}2,93${S}3")
+fi
 if [ $# -eq 0 ]; then set -- scenarios/*.json; fi
 failed=0
 for scenario in "$@"; do
@@ -37,6 +44,6 @@ for scenario in "$@"; do
     --medusa-cmd "'$PWD/tools/ref-medusa.sh' {port} {db_url} {redis_url} {event_log}" \
     --rust-cmd "'$PWD/tools/rust-server.sh' {port} {db_url} {medusa_url} {redis_url} {fallback_log}" \
     --var-sql "PK=select token from api_key where type = 'publishable' and deleted_at is null order by id limit 1" \
-    ${CHECK_ARGS:-} || failed=1
+    ${SLOT_ARGS[@]+"${SLOT_ARGS[@]}"} ${CHECK_ARGS:-} || failed=1
 done
 exit $failed
