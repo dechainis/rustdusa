@@ -1,0 +1,120 @@
+# Admin API reads of the catalog (rust/app/src/admin_catalog/), with a user's bearer token.
+# Compared with tools/compare_reads.py --header "authorization: Bearer <user token>" (see
+# rust/research/admin-catalog.md); rust/inputs/zz-admin-catalog.jsonl records them too.
+# ${TAG} ${TYPE} ${COLLECTION} ${CATEGORY} ${INVENTORY} ${INVENTORY_EMPTY} ${PRODUCT} ${VARIANT}
+# ${PRODUCT_DRAFT} come from the fixture (tools/make_inputs.py).
+
+# product tags
+/admin/product-tags
+/admin/product-tags?limit=2&offset=1
+/admin/product-tags?fields=id,value
+/admin/product-tags?fields=*
+/admin/product-tags?fields=%2Bmetadata,-external_id
+/admin/product-tags?fields=id,nonexistent
+/admin/product-tags?fields=*products
+/admin/product-tags?q=a
+/admin/product-tags?order=value
+/admin/product-tags/${TAG}
+/admin/product-tags/${TAG}?fields=value
+/admin/product-tags/ptag_missing
+
+# product types
+/admin/product-types
+/admin/product-types?limit=1&offset=1
+/admin/product-types?fields=value,metadata
+/admin/product-types?fields=*
+/admin/product-types?value=Clothing
+/admin/product-types/${TYPE}
+/admin/product-types/${TYPE}?fields=id,metadata
+/admin/product-types/ptyp_missing
+
+# collections
+/admin/collections
+/admin/collections?limit=2&offset=1
+/admin/collections?fields=title,handle
+/admin/collections?fields=*
+/admin/collections?fields=id,*products
+/admin/collections?handle=summer
+/admin/collections/${COLLECTION}
+/admin/collections/${COLLECTION}?fields=id,title,metadata
+/admin/collections/pcol_missing
+
+# categories
+/admin/product-categories
+/admin/product-categories?limit=3&offset=2
+/admin/product-categories?fields=id,name,rank
+/admin/product-categories?fields=id,*parent_category
+/admin/product-categories?fields=id,name,parent_category.name,category_children.handle
+/admin/product-categories?fields=*
+/admin/product-categories?fields=%2Bparent_category.parent_category.name
+/admin/product-categories?fields=*products
+/admin/product-categories?include_descendants_tree=true
+/admin/product-categories?is_active=true
+/admin/product-categories/${CATEGORY}
+/admin/product-categories/${CATEGORY}?fields=id,handle,*category_children
+/admin/product-categories/pcat_missing
+
+# inventory items
+/admin/inventory-items
+/admin/inventory-items?limit=5&offset=3
+/admin/inventory-items?fields=id,sku,stocked_quantity,reserved_quantity
+/admin/inventory-items?fields=id,*location_levels&limit=3
+/admin/inventory-items?fields=-location_levels
+/admin/inventory-items?fields=*
+/admin/inventory-items?fields=id,location_levels.stocked_quantity
+/admin/inventory-items?sku=SHIRT-S-BLACK
+/admin/inventory-items/${INVENTORY}
+/admin/inventory-items/${INVENTORY_EMPTY}
+/admin/inventory-items/${INVENTORY}?fields=sku,stocked_quantity
+/admin/inventory-items/iitem_missing
+
+# price lists
+/admin/price-lists
+/admin/price-lists?fields=id,title,*price_list_rules
+/admin/price-lists?fields=%2Bprices.amount
+/admin/price-lists/plist_missing
+
+# products
+/admin/products
+/admin/products?limit=2&offset=1
+/admin/products?fields=id,title,status
+/admin/products?fields=id,*variants.prices
+/admin/products?fields=id,variants.prices.amount
+/admin/products?fields=id,variants.id
+/admin/products?fields=id,variants.title,variants.prices.currency_code,variants.prices.amount
+/admin/products?fields=*images,id,*variants.prices,*variants.images
+/admin/products?fields=id,*tags,*type,*collection,*categories
+/admin/products?fields=id,*options,*options.values
+/admin/products?fields=id,*sales_channels
+/admin/products?fields=-variants
+/admin/products?fields=id,*variants.calculated_price
+/admin/products?fields=id,*variants.inventory_items
+/admin/products?status[]=draft
+/admin/products?q=shirt
+/admin/products/${PRODUCT}
+/admin/products/${PRODUCT_DRAFT}
+/admin/products/${PRODUCT}?fields=title,*variants
+/admin/products/${PRODUCT}?fields=id,variants.sku,*variants.options
+/admin/products/prod_missing
+
+# variants of a product
+/admin/products/${PRODUCT}/variants
+/admin/products/${PRODUCT}/variants?limit=2&offset=1
+/admin/products/${PRODUCT}/variants?fields=id,sku,*prices
+/admin/products/${PRODUCT}/variants?fields=id,inventory_quantity
+/admin/products/prod_missing/variants
+/admin/products/${PRODUCT}/variants/${VARIANT}
+/admin/products/${PRODUCT}/variants/${VARIANT}?fields=id,title,prices.amount,*options
+/admin/products/${PRODUCT}/variants/variant_missing
+/admin/products/${PRODUCT_DRAFT}/variants/${VARIANT}
+
+# all variants
+/admin/product-variants
+/admin/product-variants?limit=3&offset=4
+/admin/product-variants?fields=id,prices.amount
+/admin/product-variants?fields=id,*prices
+/admin/product-variants?fields=id,sku,product.title
+/admin/product-variants?fields=id,*product,*options
+/admin/product-variants?fields=-product
+/admin/product-variants?fields=id,*images
+/admin/product-variants?sku=SHORTS-S

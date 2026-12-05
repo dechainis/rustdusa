@@ -41,6 +41,7 @@ def main():
     ap.add_argument("--var", action="append", default=[])
     ap.add_argument("--var-sql", action="append", default=[])
     ap.add_argument("--bearer", help="token sent as Authorization: Bearer")
+    ap.add_argument("--header", action="append", default=[], help="extra header, `Name: value` (repeatable)")
     ap.add_argument("--show", type=int, default=5, help="differences to print")
     ap.add_argument("--forwarded", action="store_true", help="list the paths rustdusa forwarded")
     a = ap.parse_args()
@@ -59,6 +60,9 @@ def main():
     headers = {"x-publishable-api-key": variables.get("PK", "")}
     if a.bearer:
         headers["authorization"] = f"Bearer {a.bearer}"
+    for h in a.header:
+        name, value = h.split(":", 1)
+        headers[name.strip().lower()] = value.strip()
 
     same = different = served = shown = 0
     for line in open(a.paths):

@@ -130,7 +130,7 @@ fn parse_list(raw: Option<&str>) -> Option<Filter> {
 /// itself is loaded partially) and asks for both the parent and the children in full, Medusa's
 /// read **writes**: every category's `updated_at` is set to now. Forwarding keeps that side
 /// effect Medusa's until the user decides whether rustdusa should have it.
-fn checked(node: &Node, config: &str) -> bool {
+pub(crate) fn checked(node: &Node, config: &str) -> bool {
     let known =
         node.children
             .iter()

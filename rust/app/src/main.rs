@@ -16,6 +16,7 @@
 //! - `COOKIE_SECRET`: Medusa's `http.cookieSecret`, to sign and read session cookies
 
 mod admin;
+mod admin_catalog;
 mod auth;
 mod auth_reset;
 mod auth_routes;
@@ -319,6 +320,68 @@ fn router(state: Shared) -> Router {
             "/store/return-reasons/{id}",
             read(store::return_reasons::retrieve),
         )
+        .route(
+            "/admin/product-tags",
+            read(admin_list(&admin_catalog::PRODUCT_TAGS)),
+        )
+        .route(
+            "/admin/product-tags/{id}",
+            read(admin_one(&admin_catalog::PRODUCT_TAGS)),
+        )
+        .route(
+            "/admin/product-types",
+            read(admin_list(&admin_catalog::PRODUCT_TYPES)),
+        )
+        .route(
+            "/admin/product-types/{id}",
+            read(admin_one(&admin_catalog::PRODUCT_TYPES)),
+        )
+        .route(
+            "/admin/collections",
+            read(admin_list(&admin_catalog::COLLECTIONS)),
+        )
+        .route(
+            "/admin/collections/{id}",
+            read(admin_one(&admin_catalog::COLLECTIONS)),
+        )
+        .route(
+            "/admin/product-categories",
+            read(admin_catalog::categories::list),
+        )
+        .route(
+            "/admin/product-categories/{id}",
+            read(admin_catalog::categories::retrieve),
+        )
+        .route(
+            "/admin/inventory-items",
+            read(admin_catalog::inventory::list),
+        )
+        .route(
+            "/admin/inventory-items/{id}",
+            read(admin_catalog::inventory::retrieve),
+        )
+        .route("/admin/products", read(admin_catalog::products::list))
+        .route(
+            "/admin/products/{id}",
+            read(admin_catalog::products::retrieve),
+        )
+        .route(
+            "/admin/products/{id}/variants",
+            read(admin_catalog::products::product_variants),
+        )
+        .route(
+            "/admin/products/{id}/variants/{variant_id}",
+            read(admin_catalog::products::product_variant),
+        )
+        .route(
+            "/admin/product-variants",
+            read(admin_catalog::products::all_variants),
+        )
+        .route("/admin/price-lists", read(admin_catalog::price_lists::list))
+        .route(
+            "/admin/price-lists/{id}",
+            read(admin_catalog::price_lists::retrieve),
+        )
         .fallback(forward)
         .with_state(state)
 }
@@ -340,6 +403,24 @@ fn simple_one(
 + 'static {
     move |State(state), axum::extract::Path(id), req| {
         Box::pin(store::simple::retrieve(state, id, req, route))
+    }
+}
+
+fn admin_list(
+    route: &'static admin_catalog::Simple,
+) -> impl Fn(State<Shared>, Request<Body>) -> Boxed + Clone + Send + Sync + 'static {
+    move |State(state), req| Box::pin(admin_catalog::simple_list(state, req, route))
+}
+
+fn admin_one(
+    route: &'static admin_catalog::Simple,
+) -> impl Fn(State<Shared>, axum::extract::Path<String>, Request<Body>) -> Boxed
++ Clone
++ Send
++ Sync
++ 'static {
+    move |State(state), axum::extract::Path(id), req| {
+        Box::pin(admin_catalog::simple_one(state, id, req, route))
     }
 }
 
