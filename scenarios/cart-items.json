@@ -1,0 +1,62 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": { "variant_a": "products.0.variants.0.id", "variant_b": "products.1.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_a}", "quantity": 1 },
+      "capture": { "item_a": "cart.items.0.id" }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant_b}", "quantity": 2 },
+      "capture": { "item_b": "cart.items.1.id" }
+    },
+    {
+      "name": "change quantity",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item_a}",
+      "body": { "quantity": 4 }
+    },
+    {
+      "name": "change quantity with fields",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item_b}?fields=id,total,*items",
+      "body": { "quantity": 1 }
+    },
+    {
+      "name": "same quantity",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item_b}",
+      "body": { "quantity": 1 }
+    },
+    {
+      "name": "change missing item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/cali_missing",
+      "body": { "quantity": 2 }
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}?fields=id,total,*items" },
+    { "name": "remove item", "method": "DELETE", "path": "/store/carts/${cart}/line-items/${item_a}" },
+    { "name": "remove item again", "method": "DELETE", "path": "/store/carts/${cart}/line-items/${item_a}" },
+    { "name": "quantity zero", "method": "POST", "path": "/store/carts/${cart}/line-items/${item_b}", "body": { "quantity": 0 } },
+    { "name": "read empty cart", "path": "/store/carts/${cart}" }
+  ]
+}

@@ -229,6 +229,49 @@ pub async fn answer_cart(
     if let Some(response) = cart(&state.db, id.to_owned(), node).await? {
         return Ok(response);
     }
+    Ok(medusa_read(state, id, headers, query).await)
+}
+
+/// Like [`answer_cart`], with the cart placed in the body by `wrap` (a deleted line item's answer
+/// has it as `parent`). When the read is declined here, Medusa's read gives the cart.
+pub async fn answer_cart_as(
+    state: &Shared,
+    id: &str,
+    node: &Node,
+    headers: &HeaderMap,
+    query: Option<&str>,
+    wrap: &(dyn Fn(Value) -> Value + Sync),
+) -> Result<Response, sqlx::Error> {
+    if let Some(response) = cart_as(&state.db, id.to_owned(), node, wrap).await? {
+        return Ok(response);
+    }
+    let read = medusa_read(state, id, headers, query).await;
+    if read.status() != StatusCode::OK {
+        return Ok(read);
+    }
+    let bytes = axum::body::to_bytes(read.into_body(), 64 << 20)
+        .await
+        .unwrap_or_default();
+    let cart = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|mut v| v.get_mut("cart").map(Value::take));
+    Ok(cart
+        .and_then(|cart| reply(StatusCode::OK, wrap(cart)))
+        .unwrap_or_else(|| {
+            medusa_http::json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &json!({ "type": "unknown_error", "message": "An unknown error occurred." }),
+            )
+        }))
+}
+
+/// `GET /store/carts/:id` asked of Medusa, with the write's query and publishable key.
+async fn medusa_read(
+    state: &Shared,
+    id: &str,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> Response {
     let uri = match query {
         Some(q) => format!("/store/carts/{id}?{q}"),
         None => format!("/store/carts/{id}"),
@@ -239,7 +282,7 @@ pub async fn answer_cart(
         read.headers_mut()
             .insert("x-publishable-api-key", key.clone());
     }
-    Ok(state.upstream.forward(read).await)
+    state.upstream.forward(read).await
 }
 
 /// Whether any level asks for a `raw_*` field: the totals' raw twins are not written here.
@@ -249,6 +292,15 @@ pub fn asks_for_raw(node: &Node) -> bool {
 }
 
 async fn cart(db: &PgPool, id: String, node: &Node) -> Result<Option<Response>, sqlx::Error> {
+    cart_as(db, id, node, &|cart| json!({ "cart": cart })).await
+}
+
+async fn cart_as(
+    db: &PgPool,
+    id: String,
+    node: &Node,
+    wrap: &(dyn Fn(Value) -> Value + Sync),
+) -> Result<Option<Response>, sqlx::Error> {
     let found: Option<(String, String)> =
         sqlx::query_as("select id, currency_code from cart where deleted_at is null and id = $1")
             .bind(&id)
@@ -355,7 +407,7 @@ async fn cart(db: &PgPool, id: String, node: &Node) -> Result<Option<Response>, 
     };
     Ok(carts
         .pop()
-        .and_then(|cart| reply(StatusCode::OK, json!({ "cart": cart }))))
+        .and_then(|cart| reply(StatusCode::OK, wrap(cart))))
 }
 
 /// The name of a total's raw decimal (`createRawPropertiesFromBigNumber`).

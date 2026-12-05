@@ -184,3 +184,35 @@ write("writes.jsonl", [
     ("address update", "POST", "/store/customers/me/addresses/${ADDRESS}", AUTH, {"city": "Potsdam"}),
     ("address delete", "DELETE", "/store/customers/me/addresses/${ADDRESS}", AUTH, None),
 ])
+
+# zz-cart-items.jsonl: changing and removing line items. Recorded after the other files (one reset
+# for all), so it sees their writes: the fixture's cart with items then has an email, its T-shirt
+# item is deleted (writes) and its gift wrap item holds 2 (items). Only fixture items are used:
+# an item added during the run has an id no input can name.
+V["ITEM_WRAP"] = first("cart_line_item", f"cart_id = '{V['CART_ITEMS']}' and variant_id = '{V['VARIANT_WRAP']}'")
+V["ITEM_READY"] = first("cart_line_item", f"cart_id = '{V['CART_READY']}'")
+V["ITEM_DONE"] = first("cart_line_item", f"cart_id = '{V['CART_DONE']}'")
+item_path = "/store/carts/${CART_ITEMS}/line-items/${ITEM_WRAP}"
+write("zz-cart-items.jsonl", [
+    ("change quantity", "POST", item_path, KEY, {"quantity": 3}),
+    ("change quantity with fields", "POST", item_path + "?fields=id,total,*items", KEY, {"quantity": 4}),
+    ("same quantity", "POST", item_path, KEY, {"quantity": 4}),
+    ("change raw totals", "POST", item_path + "?fields=id,raw_total", KEY, {"quantity": 5}),
+    ("change with metadata", "POST", item_path, KEY, {"quantity": 6, "metadata": {"gift": True}}),
+    ("change fraction", "POST", item_path, KEY, {"quantity": 1.5}),
+    ("change negative", "POST", item_path, KEY, {"quantity": -1}),
+    ("change without quantity", "POST", item_path, KEY, {}),
+    ("change no key", "POST", item_path, {}, {"quantity": 6}),
+    ("change missing item", "POST", "/store/carts/${CART_ITEMS}/line-items/cali_missing", KEY, {"quantity": 2}),
+    ("change item of other cart", "POST", "/store/carts/${CART_ITEMS}/line-items/${ITEM_READY}", KEY, {"quantity": 2}),
+    ("change deleted item", "POST", "/store/carts/${CART_ITEMS}/line-items/${ITEM}", KEY, {"quantity": 2}),
+    ("change missing cart", "POST", "/store/carts/cart_missing/line-items/${ITEM_WRAP}", KEY, {"quantity": 2}),
+    ("change on cart with address", "POST", "/store/carts/${CART_READY}/line-items/${ITEM_READY}", KEY, {"quantity": 2}),
+    ("change on completed cart", "POST", "/store/carts/${CART_DONE}/line-items/${ITEM_DONE}", KEY, {"quantity": 2}),
+    ("change to zero on cart with address", "POST", "/store/carts/${CART_READY}/line-items/${ITEM_READY}", KEY, {"quantity": 0}),
+    ("remove missing item", "DELETE", "/store/carts/${CART_ITEMS}/line-items/cali_missing", KEY, None),
+    ("remove item of other cart", "DELETE", "/store/carts/${CART_ITEMS}/line-items/${ITEM_DONE}", KEY, None),
+    ("remove item with fields", "DELETE", item_path + "?fields=id,total,*items", KEY, None),
+    ("remove item again", "DELETE", item_path, KEY, None),
+    ("read after remove", "GET", "/store/carts/${CART_ITEMS}?fields=id,total,*items", KEY, None),
+])

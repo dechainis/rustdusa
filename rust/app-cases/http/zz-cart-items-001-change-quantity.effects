@@ -1,0 +1,77 @@
+db
++ Second line with ""quotes"" and ünïcödé.",,Accessory,,gift-wrap,WRAP-WHITE,,White,,t,t,f,,,2.75,"{""value"": ""2.75"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7DD0BGHWFMZWBQD6JN,f,f)
++ Second line with ""quotes"" and ünïcödé.",,Accessory,,gift-wrap,WRAP-WHITE,,White,,t,t,f,,,2.75,"{""value"": ""2.75"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7DD0BGHWFMZWBQD6JN,f,f)
++ Second line with ""quotes"" and ünïcödé.",,Accessory,,gift-wrap,WRAP-WHITE,,White,,t,t,f,,,2.75,"{""value"": ""2.75"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7DD0BGHWFMZWBQD6JN,f,f)
++ auth_identity	(authid_[..],,"[..]+00","[..]+00",)
++ cart	(cart_01M91E1KSC79XXJ2MCT6811K4R,reg_01M91AJXKQWFGN88T26093YWRB,cus_[..],sc_01M91AJXH3YB8SKXKYH28J7ZC4,new@example.com,eur,,,,"[..]+00","[..]+00",,,)
++ cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
++ cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
++ cart_line_item	(cali_01M91E1KXS9XTM4K9AR82T1PTP,cart_01M91E1KSC79XXJ2MCT6811K4R,"Medusa T-Shirt","S / White",https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png,5,variant_01M91AJXTV84Z19WPTV2JKMB5D,prod_01M91AJXRFZXVF0CJKK0N5Y8C6,"Medusa T-Shirt","Reimagine the feeling of a classic T-shirt. With our cotton T-shirts, everyday essentials no longer have to be ordinary.",,Clothing,Summer,t-shirt,SHIRT-S-WHITE,,"S / White",,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00","[..]+00",ptyp_01M91CWE7D4R573Z3HG7GSPY2J,f,f)
++ cart_line_item	(cali_01M91E1M2VPC5TRH7H1RAQY12F,cart_01M91E1KSC79XXJ2MCT6811K4R,"Gift Wrap",White,,3,variant_01M91CWEBV2B3FQY7JX6S2PHYN,prod_01M91CWEACH87TM25WZP1KCFND,"Gift Wrap","No images, no managed stock.
++ cart_line_item	(cali_[..],cart_01M91E1KSC79XXJ2MCT6811K4R,"Medusa Shorts",M,https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png,2,variant_01M91AJXTW9BD5P7DWWD5A4XAD,prod_01M91AJXRFA4RWF0RXFTQ26Q3Q,"Medusa Shorts","Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",,,Basics,shorts,SHORTS-M,,M,,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00",,,f,f)
++ cart_line_item	(cali_[..],cart_01M91E1KN9NF7RH9B1PHC4VJXA,"Gift Wrap",White,,4,variant_01M91CWEBV2B3FQY7JX6S2PHYN,prod_01M91CWEACH87TM25WZP1KCFND,"Gift Wrap","No images, no managed stock.
++ cart_line_item	(cali_[..],cart_01M91E1M79FXATZHQFBFG4Y6X2,"Gift Wrap",White,,1,variant_01M91CWEBV2B3FQY7JX6S2PHYN,prod_01M91CWEACH87TM25WZP1KCFND,"Gift Wrap","No images, no managed stock.
++ cart_line_item	(cali_[..],cart_01M91E1KN9NF7RH9B1PHC4VJXA,"Medusa Shorts",M,https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png,3,variant_01M91AJXTW9BD5P7DWWD5A4XAD,prod_01M91AJXRFA4RWF0RXFTQ26Q3Q,"Medusa Shorts","Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",,,Basics,shorts,SHORTS-M,,M,,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00",,,f,f)
++ cart_line_item	(cali_[..],cart_01M91E1KN9NF7RH9B1PHC4VJXA,"Medusa Shorts",M,https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png,1,variant_01M91AJXTW9BD5P7DWWD5A4XAD,prod_01M91AJXRFA4RWF0RXFTQ26Q3Q,"Medusa Shorts","Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",,,Basics,shorts,SHORTS-M,,M,,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}","{""gift"": true}","[..]+00","[..]+00",,,f,f)
++ cart_line_item	(cali_[..],cart_[..],"Medusa Shorts",M,https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png,2,variant_01M91AJXTW9BD5P7DWWD5A4XAD,prod_01M91AJXRFA4RWF0RXFTQ26Q3Q,"Medusa Shorts","Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",,,Basics,shorts,SHORTS-M,,M,,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00",,,f,f)
++ customer	(cus_01M91E1KFA7PM9ZC9KEV86NZNA,,Ana,Paz,ana@example.com,"+49 30 111111",t,,"[..]+00","[..]+00",,)
++ customer	(cus_[..],,,,new@example.com,,f,,"[..]+00","[..]+00",,)
++ customer_address	(cuaddr_[..],cus_01M91E1KFA7PM9ZC9KEV86NZNA,,f,f,,Ana,Paz,"Weg 3",,Munich,de,,,,,"[..]+00","[..]+00",)
++ product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,0,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR3RM594MCTYDNRBFVS,Pants,"",pants,pcat_01M91AJXR3RM594MCTYDNRBFVS,t,f,2,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR3VXJWZB9TA34X15XQ,Merch,"",merch,pcat_01M91AJXR3VXJWZB9TA34X15XQ,t,f,3,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR3YCJK1893SED2NPQ1,Sweatshirts,"",sweatshirts,pcat_01M91AJXR3YCJK1893SED2NPQ1,t,f,1,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE7WPV45C3WCW600M6NH,Apparel,"",apparel,pcat_01M91CWE7WPV45C3WCW600M6NH,t,f,4,,"[..]+00","[..]+00",,"{""menu"": true}",)
++ product_category	(pcat_01M91CWE839028JHZHB2SMF4TX,Tops,"",tops,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX,t,f,0,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE8A274C465H2KH7AP35,"Long sleeves","",long-sleeves,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35,t,f,0,pcat_01M91CWE839028JHZHB2SMF4TX,"[..]+00","[..]+00",,,)
++ provider_identity	([..]""}","[..]+00","[..]+00",)
+- Second line with ""quotes"" and ünïcödé.",,Accessory,,gift-wrap,WRAP-WHITE,,White,,t,t,f,,,2.75,"{""value"": ""2.75"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7DD0BGHWFMZWBQD6JN,f,f)
+- cart	(cart_01M91E1KSC79XXJ2MCT6811K4R,reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
+- cart_line_item	(cali_01M91E1KXS9XTM4K9AR82T1PTP,cart_01M91E1KSC79XXJ2MCT6811K4R,"Medusa T-Shirt","S / White",https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png,2,variant_01M91AJXTV84Z19WPTV2JKMB5D,prod_01M91AJXRFZXVF0CJKK0N5Y8C6,"Medusa T-Shirt","Reimagine the feeling of a classic T-shirt. With our cotton T-shirts, everyday essentials no longer have to be ordinary.",,Clothing,Summer,t-shirt,SHIRT-S-WHITE,,"S / White",,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7D4R573Z3HG7GSPY2J,f,f)
+- cart_line_item	(cali_01M91E1M2VPC5TRH7H1RAQY12F,cart_01M91E1KSC79XXJ2MCT6811K4R,"Gift Wrap",White,,1,variant_01M91CWEBV2B3FQY7JX6S2PHYN,prod_01M91CWEACH87TM25WZP1KCFND,"Gift Wrap","No images, no managed stock.
+- customer	(cus_01M91E1KFA7PM9ZC9KEV86NZNA,,Ana,Paz,ana@example.com,,t,,"[..]+00","[..]+00",,)
+- customer_address	(cuaddr_01M91E1KKGX4SZ81XMRWT3ZH30,cus_01M91E1KFA7PM9ZC9KEV86NZNA,Home,t,f,,Ana,Paz,"Calle 1",,Berlin,de,,10115,"+49 30 000000",,"[..]+00","[..]+00",)
+- product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,0,,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91AJXR3RM594MCTYDNRBFVS,Pants,"",pants,pcat_01M91AJXR3RM594MCTYDNRBFVS,t,f,2,,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91AJXR3VXJWZB9TA34X15XQ,Merch,"",merch,pcat_01M91AJXR3VXJWZB9TA34X15XQ,t,f,3,,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91AJXR3YCJK1893SED2NPQ1,Sweatshirts,"",sweatshirts,pcat_01M91AJXR3YCJK1893SED2NPQ1,t,f,1,,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91CWE7WPV45C3WCW600M6NH,Apparel,"",apparel,pcat_01M91CWE7WPV45C3WCW600M6NH,t,f,4,,"[..]+00","[..]+00",,"{""menu"": true}",)
+- product_category	(pcat_01M91CWE839028JHZHB2SMF4TX,Tops,"",tops,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX,t,f,0,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91CWE8A274C465H2KH7AP35,"Long sleeves","",long-sleeves,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35,t,f,0,pcat_01M91CWE839028JHZHB2SMF4TX,"[..]+00","[..]+00",,,)
+event {"name":"cart.cart.created","data":{"id":"cart_[..]"}}
+event {"name":"cart.cart.created","data":{"id":"cart_[..]"}}
+event {"name":"cart.cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.created","data":{"id":"cart_[..]"}}
+event {"name":"cart.created","data":{"id":"cart_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.deleted","data":{"id":"cali_01M91E1KXS9XTM4K9AR82T1PTP"}}
+event {"name":"cart.line-item.updated","data":{"id":"cali_01M91E1KXS9XTM4K9AR82T1PTP"}}
+event {"name":"cart.line-item.updated","data":{"id":"cali_01M91E1M2VPC5TRH7H1RAQY12F"}}
+event {"name":"cart.line-item.updated","data":{"id":"cali_01M91E1M2VPC5TRH7H1RAQY12F"}}
+event {"name":"cart.line-item.updated","data":{"id":"cali_[..]"}}
+event {"name":"cart.line-item.updated","data":{"id":"cali_[..]"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1M79FXATZHQFBFG4Y6X2"}}
+event {"name":"customer.customer-address.created","data":{"id":"cuaddr_[..]"}}
+event {"name":"customer.customer-address.deleted","data":{"id":"cuaddr_01M91E1KKGX4SZ81XMRWT3ZH30"}}
+event {"name":"customer.customer-address.updated","data":{"id":"cuaddr_01M91E1KKGX4SZ81XMRWT3ZH30"}}
+event {"name":"customer.customer.created","data":{"id":"cus_[..]"}}
+event {"name":"customer.customer.updated","data":{"id":"cus_01M91E1KFA7PM9ZC9KEV86NZNA"}}
+event {"name":"customer.updated","data":{"id":"cus_01M91E1KFA7PM9ZC9KEV86NZNA"}}

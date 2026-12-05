@@ -212,6 +212,27 @@
     "writes-018-customer-update",
     "writes-019-address-create",
     "writes-020-address-update",
-    "writes-021-address-delete"
+    "writes-021-address-delete",
+    "zz-cart-items-001-change-quantity",
+    "zz-cart-items-002-change-quantity-with-fields",
+    "zz-cart-items-003-same-quantity",
+    "zz-cart-items-004-change-raw-totals",
+    "zz-cart-items-005-change-with-metadata",
+    "zz-cart-items-006-change-fraction",
+    "zz-cart-items-007-change-negative",
+    "zz-cart-items-008-change-without-quantity",
+    "zz-cart-items-009-change-no-key",
+    "zz-cart-items-010-change-missing-item",
+    "zz-cart-items-011-change-item-of-other-cart",
+    "zz-cart-items-012-change-deleted-item",
+    "zz-cart-items-013-change-missing-cart",
+    "zz-cart-items-014-change-on-cart-with-address",
+    "zz-cart-items-015-change-on-completed-cart",
+    "zz-cart-items-016-change-to-zero-on-cart-with-address",
+    "zz-cart-items-017-remove-missing-item",
+    "zz-cart-items-018-remove-item-of-other-cart",
+    "zz-cart-items-019-remove-item-with-fields",
+    "zz-cart-items-020-remove-item-again",
+    "zz-cart-items-021-read-after-remove"
   ]
 }

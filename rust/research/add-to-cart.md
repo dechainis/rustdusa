@@ -47,3 +47,57 @@ Open:
   instant, one in each, are not serialized against each other.
 - Tax lines, promotions, shipping method refresh, payment collection refresh, quantity tiers,
   merging into an existing line item, translations.
+
+# Changing and removing a line item
+
+`POST /store/carts/:id/line-items/:line_id` is `updateLineItemInCartWorkflow`;
+`DELETE /store/carts/:id/line-items/:line_id` is `deleteLineItemsWorkflow`. Ported in
+`rust/app/src/store/cart_items.rs` for the case below; the rest declines.
+
+Sources (under `node_modules/@medusajs/`):
+- `medusa/dist/api/store/carts/[id]/line-items/[line_id]/route.js`, `.../carts/validators.js`
+  (`StoreUpdateCartLineItem`: `quantity >= 0`, optional `metadata`), `.../carts/middlewares.js`
+- `core-flows/dist/cart/workflows/update-line-item-in-cart.js` (`findLineItemToUpdateStep`,
+  `prepareLineItemUpdateStep`), `core-flows/dist/line-item/workflows/delete-line-items.js`,
+  `core-flows/dist/line-item/steps/{delete-line-items,update-line-items,validate-line-items-in-cart}.js`
+- `cart/dist/services/cart-module.js` (`updateLineItems`, `updateLineItemsWithSelector_`)
+
+The update, in order:
+1. Locks the cart and loads it with its items; an item id not among them is
+   `404 Line item with id: <id> was not found`; a completed cart is refused (`validateCartStep`).
+2. `quantity: 0` runs `deleteLineItemsWorkflow` inside the update (then `cart.updated` twice).
+3. Otherwise it prices the item's variant again for the cart (pricing module, new quantity) and
+   confirms inventory for the new quantity (the whole of it, not the difference).
+4. `prepareLineItemUpdateStep`: the update is the body plus `unit_price` (the new calculated
+   amount unless the item has a custom price), `is_tax_inclusive` (the calculated price's) and,
+   when the body has none, `compare_at_unit_price` (the original amount for a sale price list,
+   else `null`). Changing a quantity re-prices the item: a price changed since it was added is
+   written too.
+5. Updates the row (`updateLineItemsStepWithSelector`), refreshes the cart
+   (`refreshCartItemsWorkflow` without items, so no tax line is upserted), publishes
+   `cart.line-item.updated` (the module's) and `cart.updated`.
+
+The delete locks the cart, checks the ids are live items of that cart (the same 404 otherwise),
+soft-deletes them (`softDeleteLineItems`: `deleted_at` and `updated_at`, and the item's tax lines
+and adjustments by cascade), refreshes the cart and publishes `cart.line-item.deleted` and
+`cart.updated`. It does **not** run `validateCartStep`: Medusa deletes an item of a completed
+cart. The answer is `{ id, object: "line-item", deleted: true, parent: <the cart as read> }`.
+
+Seen in the recorded cases and the `cart-items` scenario: on a plain cart a change of quantity
+writes the item's `quantity` and `updated_at` and nothing else; a delete writes `deleted_at` and
+`updated_at` (Medusa sets them up to a millisecond apart, rustdusa to the same instant; both are
+dates written during the run, which the checkers blank). The cart row is not touched.
+
+Ported: on a cart that passes the same checks as an added item (open, no shipping address,
+shipping method, payment collection, promotion or locale; no automatic promotion in the store),
+for a live item of that cart with no tax lines or adjustments:
+- update: a body of exactly `{ quantity }`, a whole number from 1 to a million other than the
+  item's; no custom price and no compare-at price; the variant is live, its product published,
+  and re-pricing gives back exactly the item's `unit_price`, `raw_unit_price` and
+  `is_tax_inclusive` (one plain price); a managed variant has the stock for the new quantity.
+- delete: no body.
+
+Left to Medusa: quantity 0, `metadata` in the body, a re-pricing that changes the price, custom
+or compare-at prices, items with tax lines or adjustments, a completed cart (where Medusa's
+delete goes through), the same quantity (whether Medusa then writes `updated_at` was not
+checked), unknown items (Medusa's 404).

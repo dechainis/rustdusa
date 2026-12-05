@@ -96,6 +96,10 @@ fn router(state: Shared) -> Router {
             "/store/carts/{id}/line-items",
             write("POST", store::cart_items::add),
         )
+        .route(
+            "/store/carts/{id}/line-items/{line_id}",
+            axum::routing::any(store::cart_items::line_item),
+        )
         .route("/store/customers/me", read(store::customers::me))
         .route(
             "/store/customers/me/addresses",
