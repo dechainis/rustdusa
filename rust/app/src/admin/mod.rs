@@ -16,10 +16,13 @@
 //! not installed (`MedusaModule.isInstalled(Modules.RBAC)`): a plain Medusa. With it installed
 //! (its `rbac_role` table exists), every admin route here is forwarded.
 
+pub mod api_key_writes;
 pub mod api_keys;
 pub mod currencies;
+pub mod region_writes;
 pub mod regions;
 pub mod sales_channels;
+pub mod settings_writes;
 pub mod shipping_profiles;
 pub mod stock_locations;
 pub mod stores;
@@ -27,6 +30,7 @@ pub mod tax_regions;
 pub mod tax_writes;
 pub mod taxes;
 pub mod users;
+pub mod writes;
 
 use crate::{
     Shared, auth,
