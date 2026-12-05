@@ -8,9 +8,11 @@ pub mod collections;
 pub mod currencies;
 pub mod customers;
 pub mod orders;
+pub mod payment_providers;
 pub mod products;
 pub mod regions;
 pub mod return_reasons;
+pub mod shipping_options;
 pub mod simple;
 pub mod variants;
 
