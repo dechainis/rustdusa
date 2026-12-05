@@ -190,6 +190,10 @@ fn router(state: Shared) -> Router {
             read_write(store::carts::retrieve, "POST", store::cart_update::update),
         )
         .route(
+            "/store/carts/{id}/customer",
+            write("POST", store::cart_actor::transfer),
+        )
+        .route(
             "/store/carts/{id}/taxes",
             write("POST", store::cart_taxes::calculate),
         )

@@ -17,11 +17,12 @@
 //! `raw_*` totals (the decimal behind each number) go to Medusa.
 //!
 //! Creating a cart is Medusa's `createCartWorkflow`, for the request a storefront starts with: a
-//! body of `{ "region_id": ... }`, optionally with `items` (see `cart_items::create_items`), no
-//! customer. It inserts the cart (the region's currency, the publishable key's sales channel) and
+//! body of `{ "region_id": ... }`, optionally with `items` (see `cart_items::create_items`),
+//! anonymous or with a customer's token (the cart then takes the customer's id and email, see
+//! [`super::cart_actor`]). It inserts the cart (the region's currency, the publishable key's sales channel) and
 //! its items, publishes `cart.cart.created`, a `cart.line-item.created` per item and
 //! `cart.created` on Medusa's bus ([`crate::events`]), and answers the cart as a read would.
-//! Anything more in the body (an email, addresses, promotions), a logged-in customer, a key with
+//! Anything more in the body (an email, addresses, promotions), a customer gone, a key with
 //! several sales channels, or a region with a single country (Medusa then creates a shipping
 //! address) goes to Medusa.
 
@@ -106,10 +107,10 @@ async fn create_cart(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    // What this route understands: an anonymous request with a JSON body of a region and,
-    // optionally, items.
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    // What this route understands: an anonymous request or one with a customer's token
+    // (`customer_id: req.auth_context?.actor_id`), with a JSON body of a region and, optionally,
+    // items.
+    let actor = super::cart_actor::actor(headers, state.jwt_secret.as_deref());
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -129,8 +130,8 @@ async fn create_cart(
         let node = take_fields(&mut q, CONFIG);
         (q.is_empty() && !asks_for_raw(&node)).then_some(node)
     });
-    let (Some(events), Some((region_id, items)), Some(node), true, true) =
-        (state.events.as_ref(), body, node, anonymous, is_json)
+    let (Some(events), Some((region_id, items)), Some(node), Some(actor), true) =
+        (state.events.as_ref(), body, node, actor, is_json)
     else {
         return Ok(None);
     };
@@ -168,6 +169,17 @@ async fn create_cart(
     if countries == 1 {
         return Ok(None);
     }
+    // `findOrCreateCustomerStep` with the token's customer and no email, then
+    // `prepareCartToCreateStep`: the cart takes the customer's id and email.
+    let (customer_id, email) = match actor {
+        super::cart_actor::Actor::Anonymous => (None, None),
+        super::cart_actor::Actor::Customer(id) => {
+            match super::cart_actor::customer_of(db, &id).await? {
+                Some((id, email)) => (Some(id), email),
+                None => return Ok(None),
+            }
+        }
+    };
 
     // `createCartsStep`.
     let id = new_id("cart");
@@ -176,13 +188,15 @@ async fn create_cart(
         now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000));
     let mut tx = db.begin().await?;
     sqlx::query(
-        "insert into cart (id, region_id, sales_channel_id, currency_code, created_at, updated_at) \
-         values ($1, $2, $3, $4, $5, $5)",
+        "insert into cart (id, region_id, sales_channel_id, currency_code, customer_id, email, \
+           created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7)",
     )
     .bind(&id)
     .bind(&region_id)
     .bind(channel)
     .bind(&currency)
+    .bind(&customer_id)
+    .bind(&email)
     .bind(now)
     .execute(&mut *tx)
     .await?;

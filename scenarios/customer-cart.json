@@ -1,0 +1,155 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "opaque_columns": ["provider_identity.provider_metadata.password"],
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=1&region_id=${region}",
+      "capture": { "variant": "products.0.variants.0.id", "variant2": "products.0.variants.1.id" }
+    },
+    {
+      "name": "register identity",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": { "email": "lia@example.com", "password": "seven slow boats" },
+      "capture": { "registration": "token" }
+    },
+    {
+      "name": "create customer",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": { "authorization": "Bearer ${registration}" },
+      "body": { "email": "lia@example.com", "first_name": "Lia" }
+    },
+    {
+      "name": "login",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": { "email": "lia@example.com", "password": "seven slow boats" },
+      "capture": { "token": "token" }
+    },
+    {
+      "name": "create cart logged in",
+      "method": "POST",
+      "path": "/store/carts",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add item logged in",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "variant_id": "${variant}", "quantity": 1 },
+      "capture": { "item": "cart.items.0.id" }
+    },
+    {
+      "name": "change quantity logged in",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item}",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "quantity": 3 }
+    },
+    {
+      "name": "add a second item logged in",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "variant_id": "${variant2}", "quantity": 1 },
+      "capture": { "item2": "cart.items.1.id" }
+    },
+    {
+      "name": "update metadata logged in",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,email,customer_id,metadata,total",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "metadata": { "gift": true } }
+    },
+    {
+      "name": "read logged in",
+      "path": "/store/carts/${cart}?fields=id,email,customer_id,*customer,total",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "create anonymous cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${variant}", "quantity": 2 }] },
+      "capture": { "guest_cart": "cart.id" }
+    },
+    {
+      "name": "anonymous email, a guest customer",
+      "method": "POST",
+      "path": "/store/carts/${guest_cart}",
+      "body": { "email": "guest-lia@example.com" }
+    },
+    {
+      "name": "transfer the anonymous cart",
+      "method": "POST",
+      "path": "/store/carts/${guest_cart}/customer",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {}
+    },
+    {
+      "name": "transfer again, same customer",
+      "method": "POST",
+      "path": "/store/carts/${guest_cart}/customer?fields=id,email,customer_id,*items",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {}
+    },
+    {
+      "name": "add item to the transferred cart",
+      "method": "POST",
+      "path": "/store/carts/${guest_cart}/line-items?fields=id,customer_id,total",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "variant_id": "${variant2}", "quantity": 1 }
+    },
+    {
+      "name": "remove item logged in",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/line-items/${item2}",
+      "headers": { "authorization": "Bearer ${token}" }
+    },
+    {
+      "name": "list options",
+      "path": "/store/shipping-options?cart_id=${cart}",
+      "capture": { "option": "shipping_options.0.id" }
+    },
+    {
+      "name": "choose a method logged in",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": { "option_id": "${option}" }
+    },
+    {
+      "name": "another anonymous cart with a method",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${variant}", "quantity": 1 }] },
+      "capture": { "cart3": "cart.id" }
+    },
+    {
+      "name": "its method",
+      "method": "POST",
+      "path": "/store/carts/${cart3}/shipping-methods",
+      "body": { "option_id": "${option}" }
+    },
+    {
+      "name": "transfer a cart with a method (Medusa)",
+      "method": "POST",
+      "path": "/store/carts/${cart3}/customer?fields=id,customer_id,email,total",
+      "headers": { "authorization": "Bearer ${token}" },
+      "body": {}
+    },
+    {
+      "name": "transfer with no token (Medusa)",
+      "method": "POST",
+      "path": "/store/carts/${cart3}/customer",
+      "body": {}
+    }
+  ]
+}

@@ -88,7 +88,8 @@ fn unreadable() -> Response {
     )
 }
 
-/// What every route here needs of the request: no customer (anonymous), a JSON body when there
+/// What every route here needs of the request: no credentials or a customer's token
+/// ([`super::cart_actor::anonymous_or_customer`]), a JSON body when there
 /// is one, a query of only `fields` (no raw totals), and the bus to publish on. The field tree of
 /// the answer, or `None`.
 pub(super) fn plain_request(
@@ -96,8 +97,8 @@ pub(super) fn plain_request(
     query: Option<&str>,
     has_body: bool,
 ) -> Option<Node> {
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    // These routes never read the actor: a customer's token is answered as no token.
+    let anonymous = super::cart_actor::anonymous_or_customer(headers);
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())

@@ -649,3 +649,46 @@ write("zzzz-payment-refresh.jsonl", [
      "/store/carts/${CART_ITEMS}?fields=id,total,*payment_collection,*payment_collection.payment_sessions",
      KEY, None),
 ])
+
+# The cart of a logged-in customer (rust/app/src/store/cart_actor.rs). Its writes are new carts
+# only, so no other file sees them; the fixture carts are only read, or "transferred" to the
+# customer they already have, which writes nothing. A token is minted for the fixture's guest
+# customers too: Medusa's authenticate middleware does not look the actor up. Transfers that
+# write, and line items, cart updates and shipping methods with a token, are chained in
+# scenarios/customer-cart.json.
+V["CUSTOMER_READY"] = sql(f"select customer_id from cart where id = '{V['CART_READY']}'")
+V["CUSTOMER_DONE"] = sql(f"select customer_id from cart where id = '{V['CART_DONE']}'")
+
+
+def bearer(actor_id):
+    return {**KEY, "authorization": "Bearer " + jwt({
+        "actor_id": actor_id, "actor_type": "customer", "auth_identity_id": "authid_none",
+        "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+        "app_metadata": {"customer_id": actor_id}, "user_metadata": {}, "iat": 1796400000,
+        "exp": 4102444800,
+    })}
+
+
+READY, DONE, MISSING = bearer(V["CUSTOMER_READY"]), bearer(V["CUSTOMER_DONE"]), bearer("cus_missing")
+region = {"region_id": "${REGION}"}
+owner = "?fields=id,email,customer_id"
+write("zz-customer-carts.jsonl", [
+    ("create logged in", "POST", "/store/carts", AUTH, region),
+    ("create logged in with items", "POST", "/store/carts", AUTH, cart(("VARIANT_WRAP", 1))),
+    ("create logged in fields", "POST", "/store/carts?fields=id,email,customer_id,*customer", AUTH, region),
+    ("create guest token", "POST", "/store/carts" + owner, READY, region),
+    ("create logged in with email", "POST", "/store/carts", AUTH, {**region, "email": "zz-cc@example.com"}),
+    ("create missing customer", "POST", "/store/carts", MISSING, region),
+    ("create bad token", "POST", "/store/carts" + owner, {**KEY, "authorization": "Bearer nope"}, region),
+    ("read with token", "GET", "/store/carts/${CART_READY}" + owner, AUTH, None),
+    ("read customer with token", "GET", "/store/carts/${CART_READY}?fields=id,*customer", READY, None),
+    ("transfer same customer", "POST", "/store/carts/${CART_READY}/customer" + owner, READY, {}),
+    ("transfer same customer no body", "POST", "/store/carts/${CART_READY}/customer" + owner, READY, None),
+    ("transfer completed same customer", "POST", "/store/carts/${CART_DONE}/customer" + owner, DONE, {}),
+    ("transfer no token", "POST", "/store/carts/${CART_READY}/customer", KEY, {}),
+    ("transfer additional data", "POST", "/store/carts/${CART_READY}/customer", READY,
+     {"additional_data": {"a": 1}}),
+    ("transfer missing cart", "POST", "/store/carts/cart_missing/customer", AUTH, {}),
+    ("transfer missing customer", "POST", "/store/carts/${CART_READY}/customer", MISSING, {}),
+    ("transfer raw totals", "POST", "/store/carts/${CART_READY}/customer?fields=id,raw_total", READY, {}),
+])

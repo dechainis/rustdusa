@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/store/carts"
+body = '{"region_id": "reg_01M91AJXKQWFGN88T26093YWRB"}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6ImN1c19taXNzaW5nIiwiYWN0b3JfdHlwZSI6ImN1c3RvbWVyIiwiYXV0aF9pZGVudGl0eV9pZCI6ImF1dGhpZF9ub25lIiwiYXV0aF9wcm92aWRlciI6ImVtYWlscGFzcyIsIm1mYV9lbmFibGVkIjpmYWxzZSwibWZhX2NoYWxsZW5nZV9jb21wbGV0ZWRfYXQiOm51bGwsImFwcF9tZXRhZGF0YSI6eyJjdXN0b21lcl9pZCI6ImN1c19taXNzaW5nIn0sInVzZXJfbWV0YWRhdGEiOnt9LCJpYXQiOjE3OTY0MDAwMDAsImV4cCI6NDEwMjQ0NDgwMH0.b32dSsn8GrwVw-wMJeP65JRYOTicsa_Fn4_cb55wiFc"
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
