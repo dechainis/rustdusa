@@ -1,0 +1,822 @@
+{
+  "headers": {
+    "authorization": "Bearer ${admin}"
+  },
+  "opaque_columns": [
+    "api_key.token",
+    "api_key.salt"
+  ],
+  "opaque_patterns": [
+    "\\bpk_[0-9a-f]{64}\\b",
+    "\\bsk_[0-9a-f]{64}\\b",
+    "\\b[ps]k_[0-9a-f]{3}\\*\\*\\*[0-9a-f]{3}\\b"
+  ],
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "headers": {
+        "authorization": null
+      },
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "create sales channel",
+      "method": "POST",
+      "path": "/admin/sales-channels",
+      "body": {
+        "name": "Andes",
+        "description": "Highlands",
+        "metadata": {
+          "tier": 1,
+          "tags": [
+            "a"
+          ]
+        }
+      },
+      "capture": {
+        "sc": "sales_channel.id"
+      }
+    },
+    {
+      "name": "create sales channel, bare",
+      "method": "POST",
+      "path": "/admin/sales-channels",
+      "body": {
+        "name": "Costa"
+      },
+      "capture": {
+        "sc2": "sales_channel.id"
+      }
+    },
+    {
+      "name": "create sales channel, fields",
+      "method": "POST",
+      "path": "/admin/sales-channels?fields=id,name,is_disabled",
+      "body": {
+        "name": "  Selva  ",
+        "is_disabled": true,
+        "metadata": {}
+      },
+      "capture": {
+        "sc3": "sales_channel.id"
+      }
+    },
+    {
+      "name": "create sales channel, unknown key",
+      "method": "POST",
+      "path": "/admin/sales-channels",
+      "body": {
+        "name": "X",
+        "nope": 1
+      }
+    },
+    {
+      "name": "update sales channel",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}",
+      "body": {
+        "name": "Andes Norte",
+        "description": null,
+        "metadata": {
+          "tier": "",
+          "region": "north"
+        }
+      }
+    },
+    {
+      "name": "update sales channel, nothing changes",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}",
+      "body": {
+        "name": "Andes Norte"
+      }
+    },
+    {
+      "name": "update sales channel, disabled",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc2}?fields=id,is_disabled",
+      "body": {
+        "is_disabled": true
+      }
+    },
+    {
+      "name": "update sales channel, metadata null",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc3}",
+      "body": {
+        "metadata": null
+      }
+    },
+    {
+      "name": "update sales channel, missing",
+      "method": "POST",
+      "path": "/admin/sales-channels/sc_missing",
+      "body": {
+        "name": "n"
+      }
+    },
+    {
+      "name": "read sales channel",
+      "method": "GET",
+      "path": "/admin/sales-channels/${sc}"
+    },
+    {
+      "name": "create region",
+      "method": "POST",
+      "path": "/admin/regions",
+      "body": {
+        "name": " Andes ",
+        "currency_code": "PEN",
+        "countries": [
+          "PE",
+          "cl"
+        ],
+        "payment_providers": [
+          "pp_system_default"
+        ],
+        "is_tax_inclusive": true,
+        "automatic_taxes": false,
+        "metadata": {
+          "a": 1
+        }
+      },
+      "capture": {
+        "reg": "region.id"
+      }
+    },
+    {
+      "name": "create region, bare",
+      "method": "POST",
+      "path": "/admin/regions",
+      "body": {
+        "name": "Island",
+        "currency_code": "usd"
+      },
+      "capture": {
+        "reg2": "region.id"
+      }
+    },
+    {
+      "name": "create region, taken country",
+      "method": "POST",
+      "path": "/admin/regions",
+      "body": {
+        "name": "X",
+        "currency_code": "usd",
+        "countries": [
+          "de"
+        ]
+      }
+    },
+    {
+      "name": "create region, unknown country",
+      "method": "POST",
+      "path": "/admin/regions",
+      "body": {
+        "name": "X",
+        "currency_code": "usd",
+        "countries": [
+          "zz"
+        ]
+      }
+    },
+    {
+      "name": "create region, unknown provider",
+      "method": "POST",
+      "path": "/admin/regions",
+      "body": {
+        "name": "X",
+        "currency_code": "usd",
+        "payment_providers": [
+          "pp_nope"
+        ]
+      }
+    },
+    {
+      "name": "update region",
+      "method": "POST",
+      "path": "/admin/regions/${reg}",
+      "body": {
+        "name": " Andes Sur ",
+        "countries": [
+          "pe",
+          "ar"
+        ],
+        "metadata": {
+          "b": 2
+        },
+        "is_tax_inclusive": false,
+        "payment_providers": []
+      }
+    },
+    {
+      "name": "update region, providers and currency",
+      "method": "POST",
+      "path": "/admin/regions/${reg}?fields=id,currency_code,automatic_taxes",
+      "body": {
+        "payment_providers": [
+          "pp_system_default"
+        ],
+        "currency_code": "USD",
+        "automatic_taxes": true
+      }
+    },
+    {
+      "name": "update region, countries only",
+      "method": "POST",
+      "path": "/admin/regions/${reg2}",
+      "body": {
+        "countries": [
+          "mx"
+        ]
+      }
+    },
+    {
+      "name": "update region, nothing",
+      "method": "POST",
+      "path": "/admin/regions/${reg2}",
+      "body": {}
+    },
+    {
+      "name": "update region, same tax",
+      "method": "POST",
+      "path": "/admin/regions/${reg2}",
+      "body": {
+        "is_tax_inclusive": false
+      }
+    },
+    {
+      "name": "update region, missing",
+      "method": "POST",
+      "path": "/admin/regions/reg_missing",
+      "body": {
+        "name": "x"
+      }
+    },
+    {
+      "name": "read region",
+      "method": "GET",
+      "path": "/admin/regions/${reg}"
+    },
+    {
+      "name": "create publishable key",
+      "method": "POST",
+      "path": "/admin/api-keys",
+      "body": {
+        "title": "Andes web",
+        "type": "publishable"
+      },
+      "capture": {
+        "pk": "api_key.id",
+        "pktoken": "api_key.token"
+      }
+    },
+    {
+      "name": "key channels add",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/sales-channels",
+      "body": {
+        "add": [
+          "${sc}",
+          "${sc2}"
+        ]
+      }
+    },
+    {
+      "name": "key channels remove",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/sales-channels",
+      "body": {
+        "remove": [
+          "${sc2}"
+        ]
+      }
+    },
+    {
+      "name": "key channels add existing",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/sales-channels",
+      "body": {
+        "add": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "key channels unknown channel",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/sales-channels",
+      "body": {
+        "add": [
+          "sc_nope"
+        ]
+      }
+    },
+    {
+      "name": "channel products add",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}/products",
+      "body": {
+        "add": [
+          "prod_01M91AJXRFA4RWF0RXFTQ26Q3Q",
+          "prod_01M91AJXRF813D6KR3HCMKBM1F"
+        ]
+      }
+    },
+    {
+      "name": "channel products remove",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}/products",
+      "body": {
+        "remove": [
+          "prod_01M91AJXRF813D6KR3HCMKBM1F"
+        ]
+      }
+    },
+    {
+      "name": "channel products remove unlinked",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}/products?fields=id",
+      "body": {
+        "remove": [
+          "prod_01M91AJXRF813D6KR3HCMKBM1F"
+        ]
+      }
+    },
+    {
+      "name": "channel products nothing",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}/products",
+      "body": {}
+    },
+    {
+      "name": "channel products unknown product",
+      "method": "POST",
+      "path": "/admin/sales-channels/${sc}/products",
+      "body": {
+        "add": [
+          "prod_nope"
+        ]
+      }
+    },
+    {
+      "name": "stock location serves the channel",
+      "method": "POST",
+      "path": "/admin/stock-locations/sloc_01M91AJXMSNCQM8Z4QHEH03AZJ/sales-channels?fields=id",
+      "body": {
+        "add": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "store region with the new key",
+      "method": "GET",
+      "path": "/store/regions/${reg}",
+      "headers": {
+        "x-publishable-api-key": "${pktoken}",
+        "authorization": null
+      }
+    },
+    {
+      "name": "store products with the new key",
+      "method": "GET",
+      "path": "/store/products?fields=id,handle",
+      "headers": {
+        "x-publishable-api-key": "${pktoken}",
+        "authorization": null
+      }
+    },
+    {
+      "name": "store cart in the new region",
+      "method": "POST",
+      "path": "/store/carts",
+      "headers": {
+        "x-publishable-api-key": "${pktoken}",
+        "authorization": null
+      },
+      "body": {
+        "region_id": "${reg}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "store cart item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,sales_channel_id,region_id,currency_code,total,items.quantity",
+      "headers": {
+        "x-publishable-api-key": "${pktoken}",
+        "authorization": null
+      },
+      "body": {
+        "variant_id": "variant_01M91AJXTW9BD5P7DWWD5A4XAD",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "create secret key",
+      "method": "POST",
+      "path": "/admin/api-keys",
+      "body": {
+        "title": "CI",
+        "type": "secret"
+      },
+      "capture": {
+        "sk": "api_key.id",
+        "sktoken": "api_key.token"
+      }
+    },
+    {
+      "name": "secret key works",
+      "method": "GET",
+      "path": "/admin/users/me",
+      "headers": {
+        "authorization": "Basic ${sktoken}"
+      }
+    },
+    {
+      "name": "secret key channels",
+      "method": "POST",
+      "path": "/admin/api-keys/${sk}/sales-channels",
+      "body": {
+        "add": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "update key title",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}",
+      "body": {
+        "title": "Andes store"
+      }
+    },
+    {
+      "name": "update key, same title",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}",
+      "body": {
+        "title": "Andes store"
+      }
+    },
+    {
+      "name": "update key, missing",
+      "method": "POST",
+      "path": "/admin/api-keys/apk_missing",
+      "body": {
+        "title": "x"
+      }
+    },
+    {
+      "name": "revoke secret key",
+      "method": "POST",
+      "path": "/admin/api-keys/${sk}/revoke",
+      "body": {}
+    },
+    {
+      "name": "revoke secret key again",
+      "method": "POST",
+      "path": "/admin/api-keys/${sk}/revoke",
+      "body": {}
+    },
+    {
+      "name": "revoked secret key refused",
+      "method": "GET",
+      "path": "/admin/users/me",
+      "headers": {
+        "authorization": "Basic ${sktoken}"
+      }
+    },
+    {
+      "name": "revoke key, missing",
+      "method": "POST",
+      "path": "/admin/api-keys/apk_missing/revoke",
+      "body": {}
+    },
+    {
+      "name": "delete live key",
+      "method": "DELETE",
+      "path": "/admin/api-keys/${pk}"
+    },
+    {
+      "name": "revoke key later",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/revoke?fields=id,title",
+      "body": {
+        "revoke_in": 3600
+      }
+    },
+    {
+      "name": "delete key revoked later",
+      "method": "DELETE",
+      "path": "/admin/api-keys/${pk}"
+    },
+    {
+      "name": "revoke key now",
+      "method": "POST",
+      "path": "/admin/api-keys/${pk}/revoke",
+      "body": {}
+    },
+    {
+      "name": "store with the revoked key",
+      "method": "GET",
+      "path": "/store/regions",
+      "headers": {
+        "x-publishable-api-key": "${pktoken}",
+        "authorization": null
+      }
+    },
+    {
+      "name": "delete key",
+      "method": "DELETE",
+      "path": "/admin/api-keys/${pk}"
+    },
+    {
+      "name": "delete secret key",
+      "method": "DELETE",
+      "path": "/admin/api-keys/${sk}"
+    },
+    {
+      "name": "delete key, missing",
+      "method": "DELETE",
+      "path": "/admin/api-keys/apk_missing"
+    },
+    {
+      "name": "list keys",
+      "method": "GET",
+      "path": "/admin/api-keys?fields=id,title,type,revoked_at"
+    },
+    {
+      "name": "create shipping profile",
+      "method": "POST",
+      "path": "/admin/shipping-profiles",
+      "body": {
+        "name": "Fragile",
+        "type": "custom",
+        "metadata": {
+          "care": true
+        }
+      },
+      "capture": {
+        "sp": "shipping_profile.id"
+      }
+    },
+    {
+      "name": "create shipping profile, taken name",
+      "method": "POST",
+      "path": "/admin/shipping-profiles",
+      "body": {
+        "name": "Fragile",
+        "type": "custom"
+      }
+    },
+    {
+      "name": "update shipping profile",
+      "method": "POST",
+      "path": "/admin/shipping-profiles/${sp}",
+      "body": {
+        "name": "Fragile goods",
+        "metadata": {
+          "care": "",
+          "x": 1
+        }
+      }
+    },
+    {
+      "name": "update shipping profile, type",
+      "method": "POST",
+      "path": "/admin/shipping-profiles/${sp}?fields=id,type",
+      "body": {
+        "type": "default"
+      }
+    },
+    {
+      "name": "update shipping profile, taken name",
+      "method": "POST",
+      "path": "/admin/shipping-profiles/${sp}",
+      "body": {
+        "name": "Default Shipping Profile"
+      }
+    },
+    {
+      "name": "update shipping profile, missing",
+      "method": "POST",
+      "path": "/admin/shipping-profiles/sp_missing",
+      "body": {
+        "name": "x"
+      }
+    },
+    {
+      "name": "delete shipping profile in use",
+      "method": "DELETE",
+      "path": "/admin/shipping-profiles/sp_01M91AJVVSE6T5EG50MM8YN670"
+    },
+    {
+      "name": "delete shipping profile",
+      "method": "DELETE",
+      "path": "/admin/shipping-profiles/${sp}"
+    },
+    {
+      "name": "delete shipping profile again",
+      "method": "DELETE",
+      "path": "/admin/shipping-profiles/${sp}"
+    },
+    {
+      "name": "list option types",
+      "method": "GET",
+      "path": "/admin/shipping-option-types"
+    },
+    {
+      "name": "create option type",
+      "method": "POST",
+      "path": "/admin/shipping-option-types",
+      "body": {
+        "label": "Pickup",
+        "code": "pickup",
+        "description": "At the store"
+      },
+      "capture": {
+        "sot": "shipping_option_type.id"
+      }
+    },
+    {
+      "name": "create option type, no description",
+      "method": "POST",
+      "path": "/admin/shipping-option-types?fields=id,code",
+      "body": {
+        "label": "Locker",
+        "code": "locker"
+      },
+      "capture": {
+        "sot2": "shipping_option_type.id"
+      }
+    },
+    {
+      "name": "read option type",
+      "method": "GET",
+      "path": "/admin/shipping-option-types/${sot}"
+    },
+    {
+      "name": "update option type",
+      "method": "POST",
+      "path": "/admin/shipping-option-types/${sot}",
+      "body": {
+        "label": "Store pickup",
+        "description": "Same day"
+      }
+    },
+    {
+      "name": "update option type, same",
+      "method": "POST",
+      "path": "/admin/shipping-option-types/${sot}",
+      "body": {
+        "label": "Store pickup"
+      }
+    },
+    {
+      "name": "update option type, missing",
+      "method": "POST",
+      "path": "/admin/shipping-option-types/sotype_missing",
+      "body": {
+        "label": "x"
+      }
+    },
+    {
+      "name": "list option types after",
+      "method": "GET",
+      "path": "/admin/shipping-option-types?fields=id,label,code&limit=3&offset=1"
+    },
+    {
+      "name": "delete option type",
+      "method": "DELETE",
+      "path": "/admin/shipping-option-types/${sot}"
+    },
+    {
+      "name": "delete option type again",
+      "method": "DELETE",
+      "path": "/admin/shipping-option-types/${sot}"
+    },
+    {
+      "name": "delete option type in use",
+      "method": "DELETE",
+      "path": "/admin/shipping-option-types/sotype_01M91AJXPDZ7BJZK0MB4H0MXG7"
+    },
+    {
+      "name": "read deleted option type",
+      "method": "GET",
+      "path": "/admin/shipping-option-types/${sot}"
+    },
+    {
+      "name": "update store",
+      "method": "POST",
+      "path": "/admin/stores/store_01M91AJXHETKR563A56KQV0VK4",
+      "body": {
+        "name": " Andes Store ",
+        "metadata": {
+          "k": "v",
+          "n": 2
+        }
+      }
+    },
+    {
+      "name": "update store, metadata replaced",
+      "method": "POST",
+      "path": "/admin/stores/store_01M91AJXHETKR563A56KQV0VK4?fields=id,name,metadata",
+      "body": {
+        "metadata": {
+          "j": 1
+        }
+      }
+    },
+    {
+      "name": "update store, same name",
+      "method": "POST",
+      "path": "/admin/stores/store_01M91AJXHETKR563A56KQV0VK4?fields=id,name,updated_at",
+      "body": {
+        "name": "Andes Store"
+      }
+    },
+    {
+      "name": "update store, currencies",
+      "method": "POST",
+      "path": "/admin/stores/store_01M91AJXHETKR563A56KQV0VK4",
+      "body": {
+        "supported_currencies": [
+          {
+            "currency_code": "eur",
+            "is_default": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "update store, missing",
+      "method": "POST",
+      "path": "/admin/stores/store_missing",
+      "body": {
+        "name": "x"
+      }
+    },
+    {
+      "name": "delete default sales channel",
+      "method": "DELETE",
+      "path": "/admin/sales-channels/sc_01M91AJXH3YB8SKXKYH28J7ZC4"
+    },
+    {
+      "name": "delete sales channel with links",
+      "method": "DELETE",
+      "path": "/admin/sales-channels/${sc}"
+    },
+    {
+      "name": "delete sales channel",
+      "method": "DELETE",
+      "path": "/admin/sales-channels/${sc2}"
+    },
+    {
+      "name": "delete sales channel again",
+      "method": "DELETE",
+      "path": "/admin/sales-channels/${sc2}"
+    },
+    {
+      "name": "delete sales channel, missing",
+      "method": "DELETE",
+      "path": "/admin/sales-channels/sc_missing"
+    },
+    {
+      "name": "delete region",
+      "method": "DELETE",
+      "path": "/admin/regions/${reg}"
+    },
+    {
+      "name": "delete region again",
+      "method": "DELETE",
+      "path": "/admin/regions/${reg}"
+    },
+    {
+      "name": "delete region, bare",
+      "method": "DELETE",
+      "path": "/admin/regions/${reg2}"
+    },
+    {
+      "name": "delete region, missing",
+      "method": "DELETE",
+      "path": "/admin/regions/reg_missing"
+    },
+    {
+      "name": "list regions",
+      "method": "GET",
+      "path": "/admin/regions?fields=id,name"
+    }
+  ]
+}

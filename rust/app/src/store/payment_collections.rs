@@ -115,7 +115,7 @@ async fn collection(db: &PgPool, id: &str, node: &Node) -> Result<Option<Respons
 
 /// A module's own event, as Medusa's bus stages it: internal, with `source`, `object` and
 /// `action` in its metadata.
-pub(super) fn module_event(
+pub(crate) fn module_event(
     name: &'static str,
     id: &str,
     (source, object, action): (&str, &str, &str),

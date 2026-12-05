@@ -927,3 +927,70 @@ write("zzzz-store-promotions.jsonl", [
     ("remove on missing cart", "DELETE", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
     ("read after promotions", "GET", "/store/carts/${CART_PROMO}", KEY, None),
 ])
+
+# Admin writes of the settings resources (rust/app/src/admin/{settings,api_key,region}_writes.rs):
+# regions, sales channels, shipping profiles and option types, the store, API keys. Named
+# zzzzzz- so it records after every other file: no earlier case sees its writes. The cases only
+# create entities of their own or touch ids that are not there; nothing of the fixture changes
+# (the default channel, the keys and the store are only refused). Chains on entities made during
+# the run (updates, deletions, links, a created key used on the Store API) need ids no input can
+# name, and a created key's token is random: scenarios/admin-settings.json covers them.
+V["SHIPPING_OPTION_TYPE"] = first("shipping_option_type", "code = 'standard'")
+write("zzzzzz-admin-settings.jsonl", [
+    ("create sales channel", "POST", "/admin/sales-channels", ADMIN,
+     {"name": "Andes", "description": "Highlands", "is_disabled": True, "metadata": {"tier": 1}}),
+    ("create sales channel fields", "POST", "/admin/sales-channels?fields=id,name,metadata", ADMIN, {"name": "Costa"}),
+    ("update sales channel missing", "POST", "/admin/sales-channels/sc_missing", ADMIN, {"name": "x"}),
+    ("delete sales channel missing", "DELETE", "/admin/sales-channels/sc_missing", ADMIN, None),
+    ("delete default sales channel", "DELETE", "/admin/sales-channels/${SALES_CHANNEL}", ADMIN, None),
+    ("create region", "POST", "/admin/regions", ADMIN,
+     {"name": " Andes ", "currency_code": "PEN", "countries": ["PE", "cl"], "payment_providers": ["pp_system_default"],
+      "is_tax_inclusive": True, "automatic_taxes": False, "metadata": {"a": 1}}),
+    ("create region bare", "POST", "/admin/regions?fields=id,name,currency_code,automatic_taxes", ADMIN,
+     {"name": "Island", "currency_code": "usd"}),
+    ("update region missing", "POST", "/admin/regions/reg_missing", ADMIN, {"name": "x"}),
+    ("delete region missing", "DELETE", "/admin/regions/reg_missing", ADMIN, None),
+    ("create shipping profile", "POST", "/admin/shipping-profiles", ADMIN,
+     {"name": "Fragile", "type": "custom", "metadata": {"care": True}}),
+    ("update shipping profile missing", "POST", "/admin/shipping-profiles/sp_missing", ADMIN, {"name": "x"}),
+    ("delete shipping profile missing", "DELETE", "/admin/shipping-profiles/sp_missing", ADMIN, None),
+    ("list option types", "GET", "/admin/shipping-option-types", ADMIN, None),
+    ("list option types page", "GET", "/admin/shipping-option-types?fields=id,code&limit=1&offset=1&order=-code",
+     ADMIN, None),
+    ("read option type", "GET", "/admin/shipping-option-types/${SHIPPING_OPTION_TYPE}", ADMIN, None),
+    ("read option type missing", "GET", "/admin/shipping-option-types/sotype_missing", ADMIN, None),
+    ("create option type", "POST", "/admin/shipping-option-types", ADMIN,
+     {"label": "Pickup", "code": "pickup", "description": "At the store"}),
+    ("update option type missing", "POST", "/admin/shipping-option-types/sotype_missing", ADMIN, {"label": "x"}),
+    ("delete option type missing", "DELETE", "/admin/shipping-option-types/sotype_missing", ADMIN, None),
+    ("update api key missing", "POST", "/admin/api-keys/apk_missing", ADMIN, {"title": "x"}),
+    ("revoke api key missing", "POST", "/admin/api-keys/apk_missing/revoke", ADMIN, {}),
+    ("delete api key missing", "DELETE", "/admin/api-keys/apk_missing", ADMIN, None),
+    ("delete live publishable key", "DELETE", "/admin/api-keys/${PUBLISHABLE_KEY}", ADMIN, None),
+    ("delete live secret key", "DELETE", "/admin/api-keys/${SECRET_KEY}", ADMIN, None),
+    ("secret key sales channels", "POST", "/admin/api-keys/${SECRET_KEY}/sales-channels", ADMIN,
+     {"add": ["${SALES_CHANNEL}"]}),
+    ("update store missing", "POST", "/admin/stores/store_missing", ADMIN, {"name": "x"}),
+    # Left to Medusa.
+    ("create sales channel no token", "POST", "/admin/sales-channels", {}, {"name": "x"}),
+    ("create sales channel unknown key", "POST", "/admin/sales-channels", ADMIN, {"name": "x", "nope": 1}),
+    ("create sales channel origin", "POST", "/admin/sales-channels", {**ADMIN, "origin": "http://localhost:9000"},
+     {"name": "Origin"}),
+    ("create region taken country", "POST", "/admin/regions", ADMIN,
+     {"name": "x", "currency_code": "usd", "countries": ["de"]}),
+    ("create region unknown country", "POST", "/admin/regions", ADMIN,
+     {"name": "x", "currency_code": "usd", "countries": ["zz"]}),
+    ("create region unknown provider", "POST", "/admin/regions", ADMIN,
+     {"name": "x", "currency_code": "usd", "payment_providers": ["pp_nope"]}),
+    ("create region name not a string", "POST", "/admin/regions", ADMIN, {"name": 1, "currency_code": "usd"}),
+    ("create shipping profile taken name", "POST", "/admin/shipping-profiles", ADMIN,
+     {"name": "Default Shipping Profile", "type": "default"}),
+    ("delete shipping profile in use", "DELETE", "/admin/shipping-profiles/${SHIPPING_PROFILE}", ADMIN, None),
+    ("delete option type in use", "DELETE", "/admin/shipping-option-types/${SHIPPING_OPTION_TYPE}", ADMIN, None),
+    ("create option type null description", "POST", "/admin/shipping-option-types", ADMIN,
+     {"label": "x", "code": "x", "description": None}),
+    ("revoke api key no token", "POST", "/admin/api-keys/apk_missing/revoke", {}, {}),
+    ("revoke api key fractional", "POST", "/admin/api-keys/apk_missing/revoke", ADMIN, {"revoke_in": 1.5}),
+    ("update store currencies", "POST", "/admin/stores/store_missing", ADMIN,
+     {"supported_currencies": [{"currency_code": "eur"}]}),
+])

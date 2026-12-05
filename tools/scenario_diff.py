@@ -27,6 +27,9 @@ from an earlier answer (a dotted path into the JSON; `items.0.id` indexes a list
 `"direct": true` goes straight to the candidate's Medusa, bypassing rustdusa: it checks that
 Medusa accepts what rustdusa wrote (a token, a password hash). `opaque_columns` names values
 that are random on both sides (a salted hash): only their presence is compared.
+`opaque_patterns` are regular expressions for random values that also travel in answers and
+events (an API key's token, shown once): every match becomes `<opaque N>`, N the pattern's
+position, wherever it appears.
 
 A capture path `header:<name>` takes a response header up to its first `;` (a cookie to send
 back). `capture_event` waits for the last event of that name in the run's event log and takes a
@@ -217,10 +220,11 @@ class Normalizer:
     during the run become <now>. A JWT becomes its header and claims, with `iat` checked to be
     from the run and `exp` written as its distance from `iat`."""
 
-    def __init__(self, since, new_ids=None):
+    def __init__(self, since, new_ids=None, opaque=()):
         self.since = since
         self.new_ids = new_ids  # None: every id looking generated is treated as new
         self.ids = {}
+        self.opaque = [re.compile(p) for p in opaque]
 
     def _generated_during_run(self, ulid):
         """A ULID's first ten characters are its creation time in milliseconds: an id written
@@ -264,6 +268,8 @@ class Normalizer:
         return "<jwt " + json.dumps({"header": header, "claims": self.value(claims)}, ensure_ascii=False) + ">"
 
     def text(self, s):
+        for n, pattern in enumerate(self.opaque, 1):
+            s = pattern.sub(f"<opaque {n}>", s)
         return ISO.sub(self._ts, ID.sub(self._id, JWT.sub(self._jwt, s)))
 
     def value(self, v):
@@ -471,7 +477,7 @@ def main():
                 psql(a.container, db, a.plant_sql)
             changes = raw_changes(a.container, a.template, template_hashes, db)
             created = new_ids(changes, template_id_set(a.container, a.template, changes))
-            norm = Normalizer(since, created)
+            norm = Normalizer(since, created, scenario.get("opaque_patterns", []))
             results[side] = (norm.value(answers), db_changes(changes, norm, scenario.get("opaque_columns", [])),
                              read_events(events, norm))
             for p in procs:

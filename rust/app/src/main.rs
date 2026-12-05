@@ -135,15 +135,24 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/stores/{id}",
-            read(admin::retrieve_route(&admin::stores::STORES)),
+            read_write(
+                admin::retrieve_route(&admin::stores::STORES),
+                "POST",
+                admin::settings_writes::update_store,
+            ),
         )
         .route(
             "/admin/regions",
-            read(admin::list_route(&admin::regions::REGIONS)),
+            read_write(
+                admin::list_route(&admin::regions::REGIONS),
+                "POST",
+                admin::region_writes::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/regions/{id}",
-            read(admin::retrieve_route(&admin::regions::REGIONS)),
+            axum::routing::any(admin::region_writes::region),
         )
         .route(
             "/admin/currencies",
@@ -155,13 +164,20 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/sales-channels",
-            read(admin::list_route(&admin::sales_channels::SALES_CHANNELS)),
+            read_write(
+                admin::list_route(&admin::sales_channels::SALES_CHANNELS),
+                "POST",
+                admin::settings_writes::create_sales_channel,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/sales-channels/{id}",
-            read(admin::retrieve_route(
-                &admin::sales_channels::SALES_CHANNELS,
-            )),
+            axum::routing::any(admin::settings_writes::sales_channel),
+        )
+        .route(
+            "/admin/sales-channels/{id}/products",
+            write("POST", admin::settings_writes::sales_channel_products),
         )
         .route(
             "/admin/stock-locations",
@@ -175,11 +191,24 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/api-keys",
-            read(admin::list_route(&admin::api_keys::API_KEYS)),
+            read_write(
+                admin::list_route(&admin::api_keys::API_KEYS),
+                "POST",
+                admin::api_key_writes::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/api-keys/{id}",
-            read(admin::retrieve_route(&admin::api_keys::API_KEYS)),
+            axum::routing::any(admin::api_key_writes::api_key),
+        )
+        .route(
+            "/admin/api-keys/{id}/revoke",
+            write("POST", admin::api_key_writes::revoke),
+        )
+        .route(
+            "/admin/api-keys/{id}/sales-channels",
+            write("POST", admin::api_key_writes::sales_channels),
         )
         .route(
             "/admin/tax-regions",
@@ -191,15 +220,29 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/shipping-profiles",
-            read(admin::list_route(
-                &admin::shipping_profiles::SHIPPING_PROFILES,
-            )),
+            read_write(
+                admin::list_route(&admin::shipping_profiles::SHIPPING_PROFILES),
+                "POST",
+                admin::settings_writes::create_shipping_profile,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/shipping-profiles/{id}",
-            read(admin::retrieve_route(
-                &admin::shipping_profiles::SHIPPING_PROFILES,
-            )),
+            axum::routing::any(admin::settings_writes::shipping_profile),
+        )
+        .route(
+            "/admin/shipping-option-types",
+            read_write(
+                admin::list_route(&admin::settings_writes::SHIPPING_OPTION_TYPES),
+                "POST",
+                admin::settings_writes::create_shipping_option_type,
+            ),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/shipping-option-types/{id}",
+            axum::routing::any(admin::settings_writes::shipping_option_type),
         )
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
         .route(

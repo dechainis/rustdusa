@@ -186,7 +186,7 @@ fn text(v: &Value) -> Option<Option<String>> {
 /// written as JavaScript writes them. `None` for anything that would come out differently: a
 /// `__proto__` key (zod's copy turns it into the prototype), NUL (Postgres refuses it in `jsonb`),
 /// a number JavaScript prints in another form.
-fn metadata(v: &Value) -> Option<Map<String, Value>> {
+pub(crate) fn metadata(v: &Value) -> Option<Map<String, Value>> {
     fn clean(v: &Value) -> bool {
         match v {
             Value::String(s) => !s.contains('\0'),
