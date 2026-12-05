@@ -1,0 +1,1 @@
+{"payments":[{"id":"pay_01M91E1PDBV3GQCGMRQ3W35JVY","currency_code":"eur","amount":50,"captured_at":null,"payment_collection_id":"pay_col_01M91E1P5HNN6P4SJKBQ54MRPV","payment_session_id":"payses_01M91E1P728690B142N665JWKT","captures":[],"refunds":[]}],"count":1,"offset":0,"limit":20}

@@ -18,13 +18,18 @@
 
 pub mod api_keys;
 pub mod currencies;
+pub mod layouts;
+pub mod locales;
+pub mod payments;
 pub mod regions;
 pub mod sales_channels;
 pub mod shipping_profiles;
 pub mod stock_locations;
 pub mod stores;
 pub mod tax_regions;
+pub mod translations;
 pub mod users;
+pub mod workflow_executions;
 
 use crate::{
     Shared, auth,

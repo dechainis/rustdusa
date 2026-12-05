@@ -1,0 +1,1 @@
+{"payments":[{"id":"pay_01M91E1PDBV3GQCGMRQ3W35JVY","amount":50,"raw_amount":{"value":"50","precision":20},"data":{},"provider_id":"pp_system_default","created_at":"[..]"}],"count":1,"offset":0,"limit":20}
