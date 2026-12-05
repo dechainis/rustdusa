@@ -12,8 +12,8 @@ In the order `analyze` suggests.
 
 | Unit | Status | Lines | Exports | Readiness |
 | --- | --- | ---: | ---: | ---: |
-| `reference/src/subscribers/` | ready | 8 | 0 | 94 |
 | `reference/medusa-config.ts` | ready | 22 | 0 | 89 |
+| `reference/src/subscribers/` | ready | 10 | 0 | 92 |
 | `reference/src/scripts/` | blocked | 1250 | 0 | 9 |
 
 1 of these unit has no port on purpose (1 blocked, 0 kept in the original), so 2 units are left to port:

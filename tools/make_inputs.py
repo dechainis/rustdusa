@@ -344,7 +344,7 @@ cart = lambda *pairs: {"region_id": "${REGION}", "items": items(*pairs)}
 # cart with one variant twice (two items in one millisecond, whose second ULID differs between
 # Medusa runs) is also left to that scenario.
 merge = "/store/carts/${CART_EMPTY}/line-items?fields=id,total"
-write("zz-zcart-merge.jsonl", [
+write("zz-cart-zmerge.jsonl", [
     ("merge unmanaged", "POST", merge, KEY, add("VARIANT_WRAP", 2)),
     ("merge with item subtotal", "POST", merge + ",item_subtotal", KEY, add("VARIANT_WRAP", 1)),
     ("merge beside item with metadata", "POST", merge, KEY, add("VARIANT", 1)),
@@ -379,7 +379,9 @@ taxes = "/store/carts/${CART_READY}/taxes"
 berlin = {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Berlin", "country_code": "de",
           "postal_code": "10115", "phone": "+49 30 000000"}
 paris = {"first_name": "Ana", "address_1": "Rue 1", "city": "Paris", "country_code": "fr", "postal_code": "75001"}
-write("zz-taxes-addresses.jsonl", [
+# CART_EMPTY has several items by now (zz-cart-zmerge): Medusa reads them with no ORDER BY, so
+# their order is not stable between runs, and the cases on it leave the item list out.
+write("zz-store-addresses-taxes.jsonl", [
     ("taxes", "POST", taxes, KEY, None),
     ("taxes with fields", "POST", taxes + "?fields=id,total,tax_total,*items", KEY, None),
     ("taxes empty body", "POST", taxes, KEY, {}),
@@ -391,11 +393,11 @@ write("zz-taxes-addresses.jsonl", [
     ("taxes without address", "POST", "/store/carts/${CART_EMPTY}/taxes", KEY, None),
     ("taxes completed cart", "POST", "/store/carts/${CART_DONE}/taxes", KEY, None),
     ("taxes missing cart", "POST", "/store/carts/cart_missing/taxes", KEY, None),
-    ("shipping address", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": berlin}),
+    ("shipping address", "POST", "/store/carts/${CART_EMPTY}?fields=id,email,metadata,total,item_total,*shipping_address,*billing_address", KEY, {"shipping_address": berlin}),
     ("billing address", "POST", "/store/carts/${CART_EMPTY}?fields=id,*billing_address,*shipping_address", KEY,
      {"billing_address": {**berlin, "country_code": "DE", "company": "", "metadata": {"door": "2B", "n": 3}}}),
-    ("taxes after address", "POST", "/store/carts/${CART_EMPTY}/taxes?fields=id,total,*items", KEY, None),
-    ("same address again", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": berlin}),
+    ("taxes after address", "POST", "/store/carts/${CART_EMPTY}/taxes?fields=id,total,item_total", KEY, None),
+    ("same address again", "POST", "/store/carts/${CART_EMPTY}?fields=id,email,metadata,total,item_total,*shipping_address,*billing_address", KEY, {"shipping_address": berlin}),
     ("both addresses", "POST", "/store/carts/${CART_ITEMS}?fields=id,email,*customer,*shipping_address", KEY,
      {"shipping_address": paris, "billing_address": paris}),
     ("address and metadata", "POST", "/store/carts/${CART_ITEMS}", KEY,
@@ -408,11 +410,11 @@ write("zz-taxes-addresses.jsonl", [
     ("address outside region", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"country_code": "us"}}),
     ("address with id", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"id": "caaddr_missing"}}),
     ("address null", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": None}),
-    ("address unknown key", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"street": "Main 1"}}),
+    ("address unknown key", "POST", "/store/carts/${CART_EMPTY}?fields=id,email,metadata,total,item_total,*shipping_address,*billing_address", KEY, {"shipping_address": {"street": "Main 1"}}),
     ("address null in metadata array", "POST", "/store/carts/${CART_EMPTY}", KEY,
      {"billing_address": {"first_name": "Bo", "metadata": {"tags": ["a", None]}}}),
     ("address missing cart", "POST", "/store/carts/cart_missing", KEY, {"shipping_address": paris}),
-    ("read after addresses", "GET", "/store/carts/${CART_EMPTY}", KEY, None),
+    ("read after addresses", "GET", "/store/carts/${CART_EMPTY}?fields=id,email,metadata,total,item_total,*shipping_address,*billing_address", KEY, None),
 ])
 
 # Choosing a shipping method (POST /store/carts/:id/shipping-methods). Named so it records after
@@ -454,7 +456,7 @@ V["PAYCOL_DONE"] = sql(f"select payment_collection_id from cart_payment_collecti
 pc = "/store/payment-collections"
 ps = pc + "/${PAYCOL_DONE}/payment-sessions"
 system = {"provider_id": "pp_system_default"}
-write("zz-payment-collections.jsonl", [
+write("zzz-zpayment-collections.jsonl", [
     ("collection for cart ready", "POST", pc, KEY, {"cart_id": "${CART_READY}"}),
     ("collection again with fields", "POST", pc + "?fields=id,amount,status,*payment_sessions", KEY,
      {"cart_id": "${CART_READY}"}),

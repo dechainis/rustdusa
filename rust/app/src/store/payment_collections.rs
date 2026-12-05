@@ -310,7 +310,9 @@ async fn new_session(
         }
         match body.get("data") {
             None => Some(Value::Object(Map::new())),
-            Some(Value::Object(m)) if cart_update::plain_object(m) => Some(Value::Object(m.clone())),
+            Some(Value::Object(m)) if cart_update::plain_object(m) => {
+                Some(Value::Object(m.clone()))
+            }
             Some(_) => None,
         }
     });

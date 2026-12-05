@@ -51,3 +51,12 @@ Traps:
 - Variants picked field by field still carry `id`; other relations do not.
 - Rows without ORDER BY come in the plan's order: the statements are written as the ORM writes
   them (keys inlined, the root's pivot queries joined to the root and its to-one relations).
+
+## A null one-to-one left out
+
+An owned one-to-one whose foreign key is not a stored property (`Cart.billing_address`,
+`billing_address_id` with `persist: false`) is left out of the answer when it points at nothing,
+if the level asks for it only as `*billing_address` and does not select the key. Asking for one
+of its fields (`billing_address.id`) or for `billing_address_id`, or a star root, gives `null`; a
+many-to-one (`Product.collection`) always gives `null`. Seen on Medusa 2.23.1 (120 field shapes
+over every cart of the cases database, identical); `omitted_when_null` in `graph.rs`.

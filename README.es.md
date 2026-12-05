@@ -12,13 +12,13 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: Rust responde 29 de los 497 endpoints de Medusa (el catálogo de solo lectura, el
-> perfil del cliente, el login y registro de clientes, las opciones de envío y el carrito:
-> leerlo con sus totales, crearlo, ponerle email, agregar, cambiar y quitar ítems); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
+> **Estado: Rust responde 41 de los 497 endpoints de Medusa (el catálogo de solo lectura, las
+> cuentas de cliente: login, registro, perfil y direcciones; y el checkout de un carrito simple:
+> ítems, email y direcciones, opciones y métodos de envío, el cobro y la sesión de pago); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
 > regiones, monedas, `/store/customers/me` y `/store/carts/:id` se sirven desde Rust y coinciden
-> con Medusa: 344/344
+> con Medusa: 447/447
 > casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
-> 101/101 lecturas con `fields` arbitrarios, cinco escenarios de escritura, y en una tienda real
+> 101/101 lecturas con `fields` arbitrarios, diez escenarios de escritura, y en una tienda real
 > 67/67 casos grabados y 814 pedidos más.
 > Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.
@@ -74,9 +74,12 @@ variantes con opciones e inventario), ✅ `/store/collections`, ✅ `/store/regi
 ✅ `POST /store/carts/:id/line-items` (variante nueva en un carrito simple), ✅ `POST /store/carts/:id`
 (email y metadata), ✅ cambiar y quitar ítems, publicando los eventos de Medusa en su bus de
 Redis; ✅ `/store/products/:id`, ✅ variantes, ✅ motivos de devolución, ✅ opciones de envío
-(precio plano), ✅ proveedores de pago, ✅ login, registro y renovación de token de clientes.
+(precio plano), ✅ proveedores de pago, ✅ login, registro y renovación de token de clientes; ✅ sumar a un ítem existente y crear el
+carrito con ítems, ✅ direcciones del carrito (sin tasas de impuesto todavía), ✅ métodos de
+envío, ✅ cobro y sesión de pago con `pp_system_default`, ✅ crear la cuenta del cliente, su
+perfil y sus direcciones.
 
-**Todavía en Medusa:** el resto del carrito, checkout, pagos, pedidos, sesiones, admin, workflows, suscriptores y
+**Todavía en Medusa:** impuestos con tasas, promociones, completar la orden, pedidos, sesiones, admin, workflows, suscriptores y
 jobs. El plan ([rust/MAP.md](rust/MAP.md)) es portar todo el backend propio de Medusa, por
 fases; el código propio de una tienda (sus rutas, suscriptores, su proveedor de pagos) no es
 parte de rustdusa.

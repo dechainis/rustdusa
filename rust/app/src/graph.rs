@@ -779,6 +779,9 @@ impl<'a> Graph<'a> {
             } else {
                 match (found.and_then(|f| f.first()), child.kind) {
                     (Some(&j), _) => self.serialize(&child.level, j, child_node, Some(under))?,
+                    (None, Kind::Own) if omitted_when_null(entity, name, node, child_node) => {
+                        continue;
+                    }
                     (None, Kind::Own) => Value::Null,
                     // A foreign key that points at nothing was never seen on Medusa.
                     (None, Kind::ForeignKey) if owner.is_some() => return None,
@@ -1170,4 +1173,27 @@ mod tests {
             Value::Null
         );
     }
+}
+
+/// An owned one-to-one whose foreign key is not a stored property (`billing_address` of a cart,
+/// with `billing_address_id` `persist: false`) is left out of the answer when it points at
+/// nothing, if the level asks for it only as `*relation` and does not select the key: the ORM
+/// then never sets the reference. Asking for one of its fields (`billing_address.id`) or for the
+/// key gives `null`, as a many-to-one always does. Seen on Medusa 2.23.1.
+fn omitted_when_null(entity: &model::Entity, name: &str, node: &Node, child: &Node) -> bool {
+    let Some(rel) = entity.properties.iter().find(|p| p.name == name) else {
+        return false;
+    };
+    if rel.kind != "1:1" || rel.mapped_by.is_some() || rel.join_columns.is_empty() {
+        return false;
+    }
+    let Some(key) = entity
+        .properties
+        .iter()
+        .find(|p| p.is_scalar() && p.columns == rel.join_columns && !p.persist)
+    else {
+        return false;
+    };
+    let star_only = child.fields.iter().all(|f| f == "*") && child.children.is_empty();
+    star_only && !node.star() && !node.fields.iter().any(|f| f == &key.name)
 }

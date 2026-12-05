@@ -335,12 +335,12 @@ async fn add_item(
         .collect();
     let (item_id, action) = match matching.as_slice() {
         // `createLineItemsStep`.
-        [] => match insert_item(&mut tx, cart_id, &variant_id, quantity, &currency, &channel)
-            .await?
-        {
-            Some(id) => (id, "created"),
-            None => return Ok(None),
-        },
+        [] => {
+            match insert_item(&mut tx, cart_id, &variant_id, quantity, &currency, &channel).await? {
+                Some(id) => (id, "created"),
+                None => return Ok(None),
+            }
+        }
         // `updateLineItemsStep`.
         [item] => {
             let total = i64::from(item.get::<i32, _>("quantity")) + quantity;
@@ -509,8 +509,7 @@ pub(super) async fn insert_item(
     let Some(variant) = variant.filter(|v| v.get::<String, _>("status") == "published") else {
         return Ok(None);
     };
-    let Some((unit_price, tax_inclusive)) =
-        plain_price(tx, variant_id, currency, quantity).await?
+    let Some((unit_price, tax_inclusive)) = plain_price(tx, variant_id, currency, quantity).await?
     else {
         return Ok(None);
     };

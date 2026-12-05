@@ -55,13 +55,19 @@ impl Upstream {
 
         let mut headers = strip(&parts.headers);
         headers.remove(header::HOST);
-        let upstream = self
-            .client
-            .request(parts.method, url)
-            .headers(headers)
-            .body(body)
-            .send()
-            .await?;
+        // A request that came without a body goes on without one: Medusa's body parser answers
+        // differently to `content-length: 0` (an empty body) and to no body at all.
+        let bodyless = body.is_empty()
+            && !parts.headers.contains_key(header::CONTENT_LENGTH)
+            && !parts.headers.contains_key(header::TRANSFER_ENCODING);
+        let mut request = self.client.request(parts.method, url).headers(headers);
+        if !bodyless {
+            if let Some(len) = parts.headers.get(header::CONTENT_LENGTH) {
+                request = request.header(header::CONTENT_LENGTH, len);
+            }
+            request = request.body(body);
+        }
+        let upstream = request.send().await?;
 
         let status = upstream.status();
         let headers = strip(upstream.headers());

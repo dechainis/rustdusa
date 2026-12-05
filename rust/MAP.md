@@ -51,17 +51,17 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-29 of 497 endpoints answered by rustdusa (5.8%).
+41 of 497 endpoints answered by rustdusa (8.2%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | partial | 2/12 | session 2026-12-04 | done on a plain cart: read, create (region only), update (email, metadata), add/change/remove line items. Next: merge into an existing item, addresses and taxes, shipping methods, promotions, payment collection, complete |
+| `store/carts` | partial | 8/12 | session 2026-12-04 | done on a plain cart: read, create (empty or with items), update (email, metadata, addresses), add/merge/change/remove line items, shipping methods, taxes without a rate. Next: tax rates (needs them in the fixture), promotions, complete |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
-| `store/customers` | partial | 3/8 |  |  |
+| `store/customers` | partial | 7/8 |  |  |
 | `store/locales` | open | 0/1 |  |  |
 | `store/orders` | partial | 1/6 |  |  |
-| `store/payment-collections` | open | 0/3 |  |  |
+| `store/payment-collections` | partial | 2/3 |  |  |
 | `store/payment-providers` | done | 1/1 |  |  |
 | `store/product-categories` | done | 2/2 |  |  |
 | `store/product-options` | done | 2/2 |  |  |
@@ -153,6 +153,9 @@ Foundations first, then by what a storefront uses, then the admin:
 6. Auth settings live in `medusa-config` (token lifetime, hash parameters, methods per actor),
    which rustdusa cannot read; it assumes Medusa's defaults. Add a switch that forwards only
    `auth` (recommended), or keep the global `RUSTDUSA_PORTED=off`?
+7. The fixture has no tax rate, so no tax line written by a rate can be checked. Add rates to
+   `seed-extra.ts` (a default rate, a product-type rule, a combinable province region) and
+   re-record every case (recommended: it unblocks taxes, then complete)?
 
 ## Out of scope
 

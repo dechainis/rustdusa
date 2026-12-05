@@ -117,6 +117,7 @@ fn router(state: Shared) -> Router {
             "/store/carts/{id}/shipping-methods",
             write("POST", store::cart_shipping::add),
         )
+        // ported: POST, DELETE
         .route(
             "/store/carts/{id}/line-items/{line_id}",
             axum::routing::any(store::cart_items::line_item),
@@ -141,6 +142,7 @@ fn router(state: Shared) -> Router {
                 store::customer_writes::create_address,
             ),
         )
+        // ported: POST, DELETE
         .route(
             "/store/customers/me/addresses/{id}",
             axum::routing::any(store::customer_writes::address),

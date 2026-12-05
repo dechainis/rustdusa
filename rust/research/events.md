@@ -36,3 +36,10 @@ Differences that do not reach a subscriber:
 The script is dumped from the BullMQ version Medusa uses
 (`reference/src/scripts/dump-bullmq.js` → `rust/app/bullmq/add-prioritized-job.lua`); the
 msgpack is written by hand in `events.rs` and tested against the bytes Medusa sent.
+
+Event metadata, checked since 2026-12-04: a module event's `object` is the model's class name in
+snake case (`line_item`, `shipping_method`, `payment_collection`), while its name is kebab case
+(`cart.line-item.created`): `camelToSnakeCase(className)` in `@medusajs/utils`
+`medusa-service.js`. The scenario event log (`reference/src/subscribers/record-events.ts`) writes
+each event's `source`, `object`, `action` and whether it was grouped, so the recorded cases and
+the scenarios compare them.

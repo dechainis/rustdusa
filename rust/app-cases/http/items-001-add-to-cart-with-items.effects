@@ -1,4 +1,4 @@
 db
 + cart_line_item	(cali_[..],cart_01M91E1KSC79XXJ2MCT6811K4R,"Medusa Shorts",M,https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png,2,variant_01M91AJXTW9BD5P7DWWD5A4XAD,prod_01M91AJXRFA4RWF0RXFTQ26Q3Q,"Medusa Shorts","Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",,,Basics,shorts,SHORTS-M,,M,,t,t,f,,,10,"{""value"": ""10"", ""precision"": 20}",{},"[..]+00","[..]+00",,,f,f)
-event {"name":"cart.line-item.created","data":{"id":"cali_[..]"}}
-event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"}}
+event {"name":"cart.line-item.created","data":{"id":"cali_[..]"},"metadata":{"source":"cart","object":"line_item","action":"created","grouped":true}}
+event {"name":"cart.updated","data":{"id":"cart_01M91E1KSC79XXJ2MCT6811K4R"},"metadata":{"grouped":true}}

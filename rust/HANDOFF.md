@@ -5,31 +5,44 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints answered by rustdusa: 29 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-- Recorded cases: 344, replay 344/344 against the front door, fallback rate 27.3% (94/344)
-  ([app-cases/replay-report.md](app-cases/replay-report.md)). Most new cases are requests
-  rustdusa must leave to Medusa (errors, unsupported shapes), so the rate rises as cases are
-  added. Dates are normalized ([ADR-015](DECISIONS.md)).
-- Scenarios (`tools/check.sh`), all with the same answers, rows and events: `auth` (15 of 27
-  steps in Rust), `cart-basic` (9 of 10), `cart-items` (10 of 14), `cart-update` (10 of 14),
-  `customer-account` (12 of 20).
+- Endpoints answered by rustdusa: 41 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+  `map.py` now counts `read_write(...)` routes and `any(...)` routes with a `// ported:` comment;
+  before, three ported endpoints were missing from the count.
+- Recorded cases: 447, replay 447/447 against the front door, fallback rate 33.1% (148/447)
+  ([app-cases/replay-report.md](app-cases/replay-report.md)). The rate rises with each batch:
+  most new cases are requests rustdusa must leave to Medusa. Each case's events now include their
+  metadata (`source`, `object`, `action`, grouped or not); dates are normalized
+  ([ADR-015](DECISIONS.md)).
+- Ten scenarios (`tools/check.sh`), all with the same answers, rows and events (event metadata
+  included): `auth`, `cart-address`, `cart-basic`, `cart-items`, `cart-merge`, `cart-payment`,
+  `cart-shipping`, `cart-update`, `customer-account`, `customer-writes`.
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
-- Batch of 2026-12-04: five units ported in parallel worktrees (`RUSTDUSA_SLOT`), merged and
-  re-recorded together. Inputs of each unit live in `rust/inputs/zz-<unit>.jsonl`: recording
-  replays all files in name order on one reset, so new files go last.
+- Two batches of five units on 2026-12-04, each in its own worktree (`RUSTDUSA_SLOT`), merged and
+  re-recorded together.
+
+## Recording order (read before adding inputs)
+
+`tools/record.sh` replays every `rust/inputs/*.jsonl` in name order on one database reset, so a
+file sees what the files before it wrote. The fixture's carts (`CART_EMPTY`, `CART_ITEMS`,
+`CART_READY`) are shared, so the order decides which cases Rust can answer: the address cases
+must run before the shipping methods (a method makes the cart decline addresses), the merge cases
+before the addresses, the payment cases last (a collection makes most cart routes decline). Name
+a new file to land where its cases expect the carts, or better, create its own cart. Medusa reads
+a cart's items with no ORDER BY: once a cart has several items rewritten many times their order
+is not stable between runs, so cases on those carts leave the item list out.
 
 ## Next unit
 
-`store/carts` is still partial. Next, in this order:
+`store/carts` is partial (8 of 12). Next, in this order:
 
-1. Adding a variant already in the cart (the merge in `getLineItemActionsStep`).
-2. Addresses on `POST /store/carts/:id` and tax lines (the tax module), then shipping methods
-   (`POST /store/carts/:id/shipping-methods`).
-3. Payment collections and sessions with the system provider, then `POST /store/carts/:id/complete`
-   (the order module) and `GET /store/orders/:id`.
-4. The lock shared with Medusa (its locking module), so a write in each server on one cart is
-   serialized.
-5. Sessions (`/auth/session`) and the rest of `store/customers` (create, update, addresses).
+1. Tax rates in the fixture (open question 7 in [MAP.md](MAP.md)), then tax lines for items and
+   shipping methods with rates; one tax module port shared by `cart_update.rs`, `cart_taxes.rs`
+   and `cart_shipping.rs` (today `cart_shipping.rs` has its own minimal copy).
+2. The payment collection refresh, so the cart routes stop declining a cart with a collection.
+3. `POST /store/carts/:id/complete` with the system provider (authorize, the order module) and
+   `GET /store/orders/:id`.
+4. Promotions (`POST/DELETE /store/carts/:id/promotions`) and the promotion module.
+5. The lock shared with Medusa, sessions (`/auth/session`), and the auth switch (question 6).
 
 ## In progress or broken
 

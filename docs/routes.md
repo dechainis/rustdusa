@@ -341,6 +341,139 @@ Checked by 16 recorded cases (`zz-auth`) and `scenarios/auth.json` (27 steps, 15
 rustdusa): Medusa logs in with the hashes rustdusa writes and accepts the tokens it signs, and
 rustdusa logs in with the hashes Medusa writes and refreshes the tokens it signs.
 
+## Adding a variant already in the cart, and `POST /store/carts` with `items`
+
+Code: [`store/cart_items.rs`](../rust/app/src/store/cart_items.rs),
+[`store/carts.rs`](../rust/app/src/store/carts.rs) ([research](../rust/research/add-to-cart.md)).
+
+`POST /store/carts/:id/line-items` with a body of exactly `{ variant_id, quantity }` on a plain cart
+merges into the one live item of that variant that `findMatchingLineItem` picks (no metadata, where
+`null` and `{}` both count as absent, and no custom price), when the variant's one plain price for
+the summed quantity equals the item's price, the item has no compare-at price, tax lines or
+adjustments, the summed quantity is at most a million, and a managed variant has the stock for the
+whole summed quantity. It writes the item's `quantity` and `updated_at`, and publishes
+`cart.line-item.updated` and `cart.updated`. With no matching item it creates one, as for a new
+variant.
+
+`POST /store/carts` with `items` (1 to 20 `{ variant_id, quantity }`, each of a different variant,
+no automatic promotion in the store) inserts the cart and one line item per entry in body order,
+without merging, each priced and stock-checked for its own quantity, and publishes
+`cart.cart.created`, one `cart.line-item.created` per item, and `cart.created`.
+
+**Sent to Medusa:** two or more matching items (Medusa takes the first in unordered row order), a
+price that changed since the item was added, metadata in the body or on a created item, an empty
+`items` list, one variant twice in `items`. **Quirk kept (in Medusa):** in a new cart, two items of
+one variant are stock-checked separately, so together they may exceed the stock. The Store API has
+no batch line-item route in 2.23.
+
+Checked by 20 recorded cases (`zz-cart-zmerge`) and `scenarios/cart-merge.json`.
+
+## `POST /store/carts/:id/taxes`, and addresses on `POST /store/carts/:id`
+
+Code: [`store/cart_taxes.rs`](../rust/app/src/store/cart_taxes.rs),
+[`store/cart_update.rs`](../rust/app/src/store/cart_update.rs). Medusa's `updateTaxLinesWorkflow`
+and `updateCartWorkflow` ([taxes](../rust/research/taxes.md),
+[cart update](../rust/research/cart-update.md)), for the case where the tax module gives no line.
+
+**Answered in Rust when** the request is anonymous and the cart is open, has no locale, shipping
+method (for the update), payment collection, promotion or tax line, and the shipping country has no
+live tax rate in any of its tax regions (its region without a province, if any, using `tp_system`):
+- taxes: no body or `{}`, a shipping address with a country;
+- update: a body of `email`, `metadata`, `shipping_address`, `billing_address` (addresses without
+  `id`, string or null fields, a plain metadata, a shipping country of the region as given); the
+  cart's customer is kept (none, registered, or a guest with the cart's email); a shipping address
+  that forces the refresh needs every item to price back exactly as it is.
+
+**What it does, as Medusa does:** taxes writes nothing and answers the cart. The update inserts one
+`cart_address` row per address (the old row stays, unlinked), updates the cart, and publishes
+`customer.customer.created` (new email), `cart.address.created` (billing, then shipping),
+`cart.cart.updated`, `cart.updated`.
+
+**Sent to Medusa:** any applicable tax rate (the fixture has none yet, so the rated case cannot be
+checked), existing tax lines, addresses with `id`, `null` addresses, upper-case or foreign shipping
+countries (Medusa's 400), carts without a country (taxes: 400), completed or unknown carts, a body
+with `fields` on taxes, items the re-pricing would change.
+
+**Quirks kept (in Medusa):** the shipping country is compared case-sensitively (`DE` is a 400) while
+the billing address is stored unchecked; unknown keys inside an address are stripped, not refused (an
+empty address row is created); a `null` directly inside an array in any metadata is a 500 (refused
+by the port); tax lines are always recreated with new ids, never updated.
+
+Checked by 28 recorded cases (`zz-store-addresses-taxes`) and `scenarios/cart-address.json`.
+
+## `POST /store/carts/:id/shipping-methods`
+
+Code: [`store/cart_shipping.rs`](../rust/app/src/store/cart_shipping.rs)
+([research](../rust/research/shipping-methods.md)). Medusa's `addShippingMethodToCartWorkflow`.
+
+**Answered in Rust when** the request is anonymous with a JSON body of exactly `{ option_id }` on an
+open cart with no locale, payment collection, promotion or item adjustment, in a store without
+automatic promotions, the option is listed for the cart by the `GET /store/shipping-options` code
+with a flat price and the manual provider, and the cart's earlier method (at most one) is replaced
+(same or no profile, no adjustments). Taxes are answered when none apply, when the country has no
+tax region, or with one system-provider region with no rate or a single default rate without rules
+(one `cart_shipping_method_tax_line`, provider `system`).
+
+**What it does, as Medusa does:** writes the method (`data` `{}`), soft-deletes the replaced one (its
+tax lines stay live, as in Medusa), publishes `cart.shipping-method.created`, `.deleted`,
+`cart.shipping-method-tax-line.created` and `cart.updated`, and answers the cart as a read.
+
+**Sent to Medusa:** arrays, `data`, `additional_data`, errors, calculated options, other providers,
+other tax setups, promotions, payment collections, methods of other profiles kept beside the new one.
+
+Checked by 14 recorded cases (`zz-store-shipping-methods`) and `scenarios/cart-shipping.json`.
+
+## `POST /store/payment-collections`, `POST /store/payment-collections/:id/payment-sessions`
+
+Code: [`store/payment_collections.rs`](../rust/app/src/store/payment_collections.rs)
+([research](../rust/research/payments.md)). Medusa's `createPaymentCollectionForCartWorkflow` and
+`createPaymentSessionsWorkflow` with its system provider, `pp_system_default`.
+
+**Answered in Rust when** the request is anonymous, its JSON body is exactly `{"cart_id"}` or
+`{"provider_id": "pp_system_default"}` (with an optional plain `data` object), and the query has only
+`fields`; for the collection, the cart already has one linked collection (answered as it is, no
+write, as Medusa does whatever the cart's state), or it is open with no tax lines, adjustments or
+credit lines and a total a JavaScript number holds exactly; for the session, the collection is
+`not_paid`, linked to one open cart whose region has the provider (linked and enabled), and has at
+most one previous session, of the system provider, not authorized and without a payment.
+
+**What it does, as Medusa does:** the collection is a `payment_collection` row (the cart's currency,
+its total as `amount` and `raw_amount`, `not_paid`) and the `cart_payment_collection` link, with
+`payment.payment-collection.created` and `LinkCartPaymentCollection.attached`; the session
+hard-deletes the previous one and inserts the new (`pending`, the collection's amount, `data` as sent
+or `{}`, `context` and `metadata` `{}`), with `payment.payment-session.deleted` and
+`payment.payment-session.created`. Both answer `{ payment_collection }` with the request's `fields`.
+
+**Sent to Medusa:** a logged-in customer, any other provider, several previous sessions, a collection
+with no cart, carts with tax lines, adjustments or credit lines, and every error. **Quirks kept (in
+Medusa):** fields outside the route's allowed list are dropped silently; an unknown collection
+answers 500 `unknown_error`; the region check ignores `is_enabled`. The cart routes ported earlier
+decline a cart with a payment collection (Medusa then refreshes it: see the research note).
+
+Checked by 18 recorded cases (`zzz-zpayment-collections`) and `scenarios/cart-payment.json`.
+
+## `POST /store/customers`, `POST /store/customers/me`, and the customer's addresses
+
+Code: [`store/customer_writes.rs`](../rust/app/src/store/customer_writes.rs)
+([research](../rust/research/customer-writes.md)). `POST /store/customers`
+(`createCustomerAccountWorkflow` with an actorless registration token), `POST /store/customers/me`
+(`updateCustomersWorkflow`), and `POST /store/customers/me/addresses`,
+`POST|DELETE /store/customers/me/addresses/:id` (the address workflows), answered with Medusa's rows
+and events and the customer read again with the request's `fields`.
+
+**Quirks kept:** a guest customer with the same email does not stop an account (a second customer
+row is created); setting `is_default_shipping`/`is_default_billing` first clears it on every address
+of the customer, the updated one included, so re-setting a default writes the address twice (two
+`customer.customer-address.updated`); deleting an address is a hard `DELETE`, and its answer's `id`
+is the customer's id.
+
+**Sent to Medusa:** workflow errors (except the address 404), `null` on creation, `{}`/`null`
+metadata on updates, no-op updates (`customer.updated` is published even then), `orders` in
+`fields`, cookies, MFA, soft-deleted addresses.
+
+Checked by 23 recorded cases (`zzz-customer-writes`; creating a customer needs a token made during
+the run, so it is covered by the scenario) and `scenarios/customer-writes.json`.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

@@ -27,8 +27,17 @@ def main():
     router = open(f"{ROOT}/rust/app/src/main.rs").read()
     # `.route("/path", read(...))` is a GET; `.route("/path", write(METHOD, ...))` names its method.
     ported = set()
+    # `read_write(get, METHOD, ...)` is a GET and that method; a route with a `// ported: POST,
+    # DELETE` comment right above it (an `any(...)` handler) has the methods it names.
+    for comment, path in re.findall(r'(?:// ported: ([A-Z, ]+)\n\s*)?\.route\(\s*"([^"]+)"', router):
+        if comment:
+            for method in re.findall(r"[A-Z]+", comment):
+                ported.add(f"{method} {shape(path)}")
     for path, kind in re.findall(r'\.route\(\s*"([^"]+)",\s*(\w+)\(', router):
         methods = {"read": ["GET"]}.get(kind)
+        if kind == "read_write":
+            m = re.search(re.escape(f'"{path}"') + r',\s*read_write\([^"]*"([A-Z]+)"', router)
+            methods = ["GET"] + ([m.group(1)] if m else [])
         if methods is None:
             m = re.search(re.escape(f'"{path}"') + r',\s*\w+\(\s*&?\[?([A-Z, "]+)', router)
             methods = re.findall(r"[A-Z]+", m.group(1)) if m else []
