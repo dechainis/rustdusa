@@ -15,6 +15,8 @@
 //! - `RUSTDUSA_AUTH=off`: forward every `/auth` route to Medusa (the rest stays ported)
 //! - `COOKIE_SECRET`: Medusa's `http.cookieSecret`, to sign and read session cookies
 //! - `RUSTDUSA_WORKER=on`: also consume Medusa's event bus queue (see [`worker`]); off by default
+//! - `RUSTDUSA_STORE_SEARCH=off`: forward `POST /store/search`, for a store that exposes search
+//!   indexes (see [`store::search`])
 
 mod admin;
 mod admin_catalog;
@@ -119,6 +121,18 @@ fn router(state: Shared) -> Router {
         .route(
             "/auth/user/emailpass",
             write("POST", auth_routes::login_user),
+        )
+        .route(
+            "/auth/user/emailpass/register",
+            write("POST", auth_routes::register_user),
+        )
+        .route(
+            "/auth/user/emailpass/reset-password",
+            write("POST", auth_reset::reset_password_user),
+        )
+        .route(
+            "/auth/user/emailpass/update",
+            write("POST", auth_reset::update_user),
         )
         .route("/admin/users/me", read(admin::users::me))
         .route(
@@ -272,7 +286,7 @@ fn router(state: Shared) -> Router {
                 store::customer_writes::create_address,
             ),
         )
-        // ported: POST, DELETE
+        // ported: GET, POST, DELETE
         .route(
             "/store/customers/me/addresses/{id}",
             axum::routing::any(store::customer_writes::address),
@@ -295,6 +309,17 @@ fn router(state: Shared) -> Router {
             "/store/payment-collections/{id}/payment-sessions",
             write("POST", store::payment_collections::create_session),
         )
+        .route(
+            "/store/payment-collections/{id}/payment-sessions/{session_id}",
+            write("POST", store::payment_session_update::update),
+        )
+        .route(
+            "/store/shipping-options/{id}/calculate",
+            write("POST", store::shipping_calculate::calculate),
+        )
+        .route("/store/returns", write("POST", store::returns::create))
+        .route("/store/locales", read(store::locales::list))
+        .route("/store/search", write("POST", store::search::search))
         .route("/store/products", read(store::products::list))
         .route("/store/products/{id}", read(store::products::retrieve))
         .route("/store/product-variants", read(store::variants::list))

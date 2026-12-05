@@ -1,13 +1,18 @@
-//! Customer and admin user login, customer registration and token refresh, as Medusa 2.23
+//! Customer and admin user login, registration and token refresh, as Medusa 2.23
 //! answers them (`@medusajs/medusa/dist/api/auth`, the auth module and its `emailpass` provider,
 //! `@medusajs/auth-emailpass`):
 //!
 //! - `POST /auth/customer/emailpass` and `POST /auth/user/emailpass`: checks the password against
 //!   the provider identity's scrypt hash and answers `{ token }` for that actor, or
 //!   `401 Invalid email or password`;
-//! - `POST /auth/customer/emailpass/register`: creates the auth identity and its provider
-//!   identity with a scrypt hash Medusa accepts, and answers the actorless `{ token }`;
-//! - `POST /auth/token/refresh`: a new token for a valid bearer token of a registered actor.
+//! - `POST /auth/customer/emailpass/register` and `POST /auth/user/emailpass/register`: creates
+//!   the auth identity and its provider identity with a scrypt hash Medusa accepts, and answers
+//!   the actorless `{ token }` for that actor;
+//! - `POST /auth/token/refresh`: a new token for a valid bearer token of a registered actor, of
+//!   any actor type (customer or user).
+//!
+//! The OAuth routes (`GET /auth/:actor/:provider`, `/callback`) and the other providers are
+//! Medusa's: only `emailpass` keeps its state in Postgres.
 //!
 //! The token is what `generateJwtTokenForAuthIdentity` signs with `jsonwebtoken`: HS256 with
 //! `JWT_SECRET`, the claims in Medusa's order, `iat` now and `exp` one day later (the default
@@ -66,11 +71,22 @@ async fn login_as(state: Shared, req: Request<Body>, actor: &'static str) -> Res
 }
 
 pub async fn register(State(state): State<Shared>, req: Request<Body>) -> Response {
-    with_body(state, req, "register", |state, parts, body| async move {
+    register_as(state, req, ACTOR).await
+}
+
+/// `POST /auth/user/emailpass/register`: the admin user's registration (what an invited user
+/// does before accepting the invite). The identity rules are the customer's; only the token's
+/// `actor_type` differs.
+pub async fn register_user(State(state): State<Shared>, req: Request<Body>) -> Response {
+    register_as(state, req, "user").await
+}
+
+async fn register_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
+    with_body(state, req, "register", move |state, parts, body| async move {
         let Some((email, password)) = credentials(&state, &parts, &body) else {
             return Ok(None);
         };
-        register_identity(&state, &email, password).await
+        register_identity(&state, &email, password, actor).await
     })
     .await
 }
@@ -288,11 +304,13 @@ async fn authenticate(
 }
 
 /// The registration route with the `emailpass` provider: a new identity, or the same identity
-/// again when it has no actor yet and the password matches; then the actorless token.
+/// again when it has no actor yet and the password matches; then the actorless token for
+/// `actor`.
 async fn register_identity(
     state: &Shared,
     email: &str,
     password: String,
+    actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
     let identity = match find_identity(&state.db, email).await? {
         Err(()) => return Ok(None),
@@ -321,7 +339,7 @@ async fn register_identity(
     };
     let claims = claims(
         &identity.id,
-        ACTOR,
+        actor,
         &identity.app_metadata,
         &identity.user_metadata,
         auth::now(),

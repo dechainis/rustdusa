@@ -927,3 +927,98 @@ write("zzzz-store-promotions.jsonl", [
     ("remove on missing cart", "DELETE", "/store/carts/cart_missing/promotions", KEY, codes("PCT10")),
     ("read after promotions", "GET", "/store/carts/${CART_PROMO}", KEY, None),
 ])
+
+# The rest of the Store API and the admin user's auth (rust/app/src/store/returns.rs, locales.rs,
+# search.rs, shipping_calculate.rs, payment_session_update.rs; auth_routes.rs and auth_reset.rs
+# for the `user` actor). Named zzzzzz- to record after every other file: nothing here writes to a
+# row another file reads (the identities are new, the reset tokens its own). A return Medusa
+# accepts changes the fixture's order and writes rows at one millisecond, so the returns here
+# are only the refusals that come before any write; the return itself, and a session update
+# that writes, are in scenarios/returns.json and scenarios/payment-session-update.json.
+V["ORDER_ITEM"] = sql(f"select item_id from order_item where order_id = '{V['ORDER']}' order by item_id limit 1")
+V["SESSION_DONE"] = sql("select id from payment_session where status = 'authorized' order by id limit 1")
+V["SESSION_COLLECTION"] = sql(f"select payment_collection_id from payment_session where id = '{V['SESSION_DONE']}'")
+V["SHOPPER_EMAIL"] = sql(f"select email from customer where id = '{V['CUSTOMER']}'")
+V["ADMIN_USER"] = first('"user"')
+V["ADMIN_IDENTITY"] = sql(f"select id from auth_identity where app_metadata->>'user_id' = '{V['ADMIN_USER']}'")
+returns = "/store/returns"
+
+
+def return_body(*items, **extra):
+    return {"order_id": "${ORDER}", "items": list(items), "return_shipping": {"option_id": "${SO_STANDARD}"},
+            **extra}
+
+
+admin_token = bearer({
+    "actor_id": V["ADMIN_USER"], "actor_type": "user", "auth_identity_id": V["ADMIN_IDENTITY"],
+    "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+    "app_metadata": {"user_id": V["ADMIN_USER"]}, "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+})
+
+
+def user_reset(**claims):
+    return bearer({"entity_id": "zzzzzz-user-1@example.com", "provider": "emailpass", "actor_type": "user",
+                   "purpose": "reset", "iat": 1796400000, "exp": 4102444800,
+                   "jti": "00000000-0000-4000-8000-000000000001", **claims})
+
+
+session_update = "/store/payment-collections/%s/payment-sessions/%s"
+search = "/store/search"
+calc = "/store/shipping-options/%s/calculate"
+write("zzzzzz-store-rest.jsonl", [
+    ("return order missing", "POST", returns, KEY,
+     {**return_body({"id": "${ORDER_ITEM}", "quantity": 1}), "order_id": "order_missing"}),
+    ("return items not in order", "POST", returns, KEY,
+     return_body({"id": "x", "quantity": 1}, {"id": "${ORDER_ITEM}", "quantity": 1}, {"id": "y", "quantity": 1},
+                 {"id": "x", "quantity": 2})),
+    ("return reason missing", "POST", returns, KEY,
+     return_body({"id": "${ORDER_ITEM}", "quantity": 1, "reason_id": "rr_missing", "note": "n"}, note="late")),
+    ("return logged in", "POST", returns, AUTH, return_body({"id": "nope", "quantity": 1})),
+    ("return unknown key", "POST", returns, KEY, return_body({"id": "nope", "quantity": 1}, refund_amount=1)),
+    ("return quantity zero", "POST", returns, KEY, return_body({"id": "nope", "quantity": 0})),
+    ("return with query", "POST", returns + "?fields=id", KEY, return_body({"id": "nope", "quantity": 1})),
+    ("return no key", "POST", returns, {}, return_body({"id": "nope", "quantity": 1})),
+    ("locales", "GET", "/store/locales", KEY, None),
+    ("locales with query", "GET", "/store/locales?locale=en-US", KEY, None),
+    ("locales no key", "GET", "/store/locales", {}, None),
+    ("search one query", "POST", search, KEY, {"entity": "product", "fields": ["id"]}),
+    ("search batch", "POST", search, AUTH,
+     {"queries": [{"entity": "product", "filters": {"q": "shirt", "status": {"$in": ["published"]}},
+                   "pagination": {"take": 20, "order": {"title": "asc"}}}, {"entity": "category"}]}),
+    ("search free text key", "POST", search, KEY, {"entity": "product", "q": "shirt"}),
+    ("search empty body", "POST", search, KEY, {}),
+    ("search too many", "POST", search, KEY, {"entity": "product", "pagination": {"take": 101}}),
+    ("calculate manual option", "POST", calc % "${SO_STANDARD}", KEY, {"cart_id": "${CART_EMPTY}"}),
+    ("calculate unknown option", "POST", calc % "so_missing", KEY, {"cart_id": "${CART_EMPTY}", "data": {"a": 1}}),
+    ("calculate unknown key", "POST", calc % "${SO_STANDARD}", KEY, {"cart_id": "${CART_EMPTY}", "extra": 1}),
+    ("calculate with fields", "POST", calc % "${SO_STANDARD}" + "?fields=id", KEY, {"cart_id": "${CART_EMPTY}"}),
+    ("session update authorized", "POST", session_update % ("${SESSION_COLLECTION}", "${SESSION_DONE}"), KEY,
+     {"client_data": {"card": "x"}}),
+    ("session update other collection", "POST", session_update % ("pay_col_missing", "${SESSION_DONE}"), KEY,
+     {"client_data": {}}),
+    ("session update unknown session", "POST", session_update % ("${SESSION_COLLECTION}", "payses_missing"), KEY,
+     {"client_data": {}}),
+    ("session update bad body", "POST", session_update % ("${SESSION_COLLECTION}", "${SESSION_DONE}"), KEY,
+     {"client_data": "x"}),
+    ("session update logged in", "POST", session_update % ("${SESSION_COLLECTION}", "${SESSION_DONE}"), AUTH,
+     {"client_data": {}}),
+    ("user register", "POST", "/auth/user/emailpass/register", KEY,
+     creds("zzzzzz-user-1@example.com", "ten blue owls")),
+    ("user register again", "POST", "/auth/user/emailpass/register", KEY,
+     creds("zzzzzz-user-1@example.com", "ten blue owls")),
+    ("user register customer email", "POST", "/auth/user/emailpass/register", KEY,
+     creds("${SHOPPER_EMAIL}", "ten blue owls")),
+    ("user register with query", "POST", "/auth/user/emailpass/register?x=1", KEY,
+     creds("zzzzzz-user-2@example.com", "ten blue owls")),
+    ("user login unregistered", "POST", "/auth/user/emailpass", KEY,
+     creds("zzzzzz-user-1@example.com", "ten blue owls")),
+    ("user reset", "POST", "/auth/user/emailpass/reset-password", KEY, {"identifier": "zzzzzz-user-1@example.com"}),
+    ("user reset unknown", "POST", "/auth/user/emailpass/reset-password", KEY,
+     {"identifier": "zzzzzz-user-0@example.com"}),
+    ("user update unknown reset token", "POST", "/auth/user/emailpass/update", user_reset(),
+     {"password": "eleven blue owls"}),
+    ("user update customer reset token", "POST", "/auth/user/emailpass/update", user_reset(actor_type="customer"),
+     {"password": "eleven blue owls"}),
+    ("user refresh", "POST", "/auth/token/refresh", admin_token, None),
+    ("user session", "POST", "/auth/session", admin_token, None),
+])

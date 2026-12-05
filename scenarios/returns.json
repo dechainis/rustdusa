@@ -1,0 +1,144 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "the fixture's order and its items",
+      "path": "/admin/orders?fields=id,status,version,items.id&order=created_at",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "order": "orders.0.id", "item_a": "orders.0.items.0.id", "item_b": "orders.0.items.1.id" }
+    },
+    {
+      "name": "a shipping option with a stock location",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "option": "shipping_options.0.id" }
+    },
+    {
+      "name": "return of a missing order",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "order_missing", "items": [{ "id": "${item_a}", "quantity": 1 }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "return of items not in the order",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}",
+                "items": [{ "id": "nope", "quantity": 1 }, { "id": "${item_a}", "quantity": 1 },
+                          { "id": "nope", "quantity": 2 }, { "id": "other", "quantity": 1 }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "return with an unknown reason",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_a}", "quantity": 1, "reason_id": "rr_nope" }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "a parent return reason",
+      "method": "POST",
+      "path": "/admin/return-reasons",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "value": "fit", "label": "Fit" },
+      "capture": { "parent": "return_reason.id" }
+    },
+    {
+      "name": "a child return reason",
+      "method": "POST",
+      "path": "/admin/return-reasons",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "value": "too-big", "label": "Too big", "parent_return_reason_id": "${parent}" },
+      "capture": { "child": "return_reason.id" }
+    },
+    {
+      "name": "return with the parent reason",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_b}", "quantity": 1, "reason_id": "${parent}" }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "return with the parent and an unknown reason",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}",
+                "items": [{ "id": "${item_a}", "quantity": 1, "reason_id": "rr_nope" },
+                          { "id": "${item_b}", "quantity": 1, "reason_id": "${parent}" }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "return of an item not fulfilled yet: Medusa refuses after writing",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_b}", "quantity": 1, "reason_id": "${child}" }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "fulfill the order",
+      "method": "POST",
+      "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "items": [{ "id": "${item_a}", "quantity": 1 }, { "id": "${item_b}", "quantity": 1 }] }
+    },
+    {
+      "name": "a return Medusa accepts",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_b}", "quantity": 1, "reason_id": "${child}",
+                                                    "note": "too big" }],
+                "return_shipping": { "option_id": "${option}" }, "note": "thanks" }
+    },
+    {
+      "name": "items not in the order, on its new version",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_a}", "quantity": 1 }, { "id": "gone", "quantity": 1 }],
+                "return_shipping": { "option_id": "${option}" } }
+    },
+    {
+      "name": "receive now: Medusa receives every item of the order",
+      "method": "POST",
+      "path": "/store/returns",
+      "body": { "order_id": "${order}", "items": [{ "id": "${item_a}", "quantity": 1 }],
+                "return_shipping": { "option_id": "${option}", "price": 0 }, "receive_now": true }
+    },
+    {
+      "name": "the order after the returns",
+      "path": "/admin/orders/${order}?fields=id,version,status,items.id,items.detail.return_requested_quantity",
+      "headers": { "authorization": "Bearer ${admin}" }
+    },
+    { "name": "locales: none", "path": "/store/locales" },
+    {
+      "name": "the store",
+      "path": "/admin/stores?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "store": "stores.0.id" }
+    },
+    {
+      "name": "one supported locale",
+      "method": "POST",
+      "path": "/admin/stores/${store}?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "supported_locales": [{ "locale_code": "en-US" }] }
+    },
+    { "name": "locales: one", "path": "/store/locales" },
+    {
+      "name": "two supported locales",
+      "method": "POST",
+      "path": "/admin/stores/${store}?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "supported_locales": [{ "locale_code": "en-US" }, { "locale_code": "de-DE" }] }
+    },
+    { "name": "locales: two, left to Medusa", "path": "/store/locales" }
+  ]
+}

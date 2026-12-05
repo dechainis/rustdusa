@@ -85,7 +85,7 @@ fn unreadable() -> Response {
 
 /// What both routes need of the request: no customer (anonymous), a JSON body, a query of only
 /// `fields`, and the bus to publish on. The field tree of the answer, or `None`.
-fn plain_request(state: &Shared, headers: &HeaderMap, query: Option<&str>) -> Option<Node> {
+pub(super) fn plain_request(state: &Shared, headers: &HeaderMap, query: Option<&str>) -> Option<Node> {
     let anonymous =
         !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
     let is_json = headers
@@ -101,7 +101,7 @@ fn plain_request(state: &Shared, headers: &HeaderMap, query: Option<&str>) -> Op
 
 /// The payment collection as Medusa's routes answer it (`{ payment_collection }`), or `None`
 /// when the reader declines.
-async fn collection(db: &PgPool, id: &str, node: &Node) -> Result<Option<Response>, sqlx::Error> {
+pub(super) async fn collection(db: &PgPool, id: &str, node: &Node) -> Result<Option<Response>, sqlx::Error> {
     let Some(mut found) = Graph::new(db, "payment")
         .fetch("PaymentCollection", &[id.to_owned()], node)
         .await?
@@ -138,7 +138,7 @@ pub(super) fn module_event(
     }
 }
 
-async fn publish(state: &Shared, events: Vec<Event>, what: &str) {
+pub(super) async fn publish(state: &Shared, events: Vec<Event>, what: &str) {
     let Some(bus) = state.events.as_ref() else {
         return;
     };
@@ -148,7 +148,7 @@ async fn publish(state: &Shared, events: Vec<Event>, what: &str) {
 }
 
 /// Now, as Medusa writes it: JavaScript dates hold milliseconds.
-fn now() -> chrono::DateTime<chrono::Utc> {
+pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
     let now = chrono::Utc::now();
     now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
 }
@@ -160,7 +160,7 @@ pub(super) fn exact_amount(raw: &str) -> Option<String> {
 }
 
 /// Whether the Postgres number `text` goes through a JavaScript number and prints as `expected`.
-fn prints_as(text: &str, expected: &str) -> bool {
+pub(super) fn prints_as(text: &str, expected: &str) -> bool {
     let printed = js_number(text).map(|n| n.to_string());
     printed.as_deref() == Some(expected)
 }

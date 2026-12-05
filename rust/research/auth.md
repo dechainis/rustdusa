@@ -223,6 +223,40 @@ Assumed for sessions: no `sessionOptions` (name, ttl, secret, store), `cookieOpt
 `redisPrefix`; Medusa's session store is the Redis of `REDIS_URL`. A store that sets any of them
 must switch auth off (`RUSTDUSA_AUTH=off`).
 
-Open: secret API keys, MFA, verification, the `user` actor, sessions in production mode (a
+## The `user` actor (admin users)
+
+The `/auth/:actor_type/:auth_provider/...` routes take the actor from the path; for `emailpass`
+nothing in them depends on it but `validateScopeProviderAssociation` and the token:
+
+- `authMethodsPerActor.user` defaults to `["emailpass"]` (`defineConfig`: `DEFAULT_USER_AUTH_METHODS`,
+  plus `cloud` on Medusa Cloud with OAuth set up); `customer` has no list, so every provider is
+  allowed. emailpass passes for both.
+- Registration (`POST /auth/user/emailpass/register`) runs the same provider `register`: the
+  identity is found by email whatever actor it belongs to, so an email that already has any actor
+  (`app_metadata` present, e.g. a customer's) answers `401 Identity with email already exists`, and
+  a new one gets the actorless token with `actor_type: "user"`. An admin user is then created by
+  accepting an invite with that token (`POST /admin/invites/accept`, left to Medusa).
+- Password reset and update (`/auth/user/emailpass/reset-password`, `/update`): the same workflow
+  and provider; `actor_type` goes into the reset token and the `auth.password_reset` event, and the
+  update's `validateToken` verifies the bearer token for the route's actor (a customer's reset
+  token on the user route is `Invalid token`, and the other way round).
+- `POST /auth/token/refresh` and the sessions use `authenticate("*", ...)`: any actor, the token's
+  own `actor_type`. They were already written for any actor; the cases now include a user's token.
+- `authenticate` hard-codes `user` only for secret API keys (HTTP Basic on admin routes).
+
+Ported (`auth_routes.rs`, `auth_reset.rs`): register, reset-password and update under
+`/auth/user/emailpass`, with the customer routes' request rules; refresh and sessions answer a
+user's token as a customer's.
+
+## Other providers and OAuth
+
+`GET /auth/:actor_type/:auth_provider` (start an OAuth login: a redirect to the provider),
+`GET|POST /auth/:actor_type/:auth_provider/callback` (`validateAuthCallbackWorkflow`, the
+provider's `validateCallback`, then the token), `GET /auth/:actor_type/providers`,
+`POST /auth/:auth_provider/user` and the MFA and verification routes are forwarded: their state
+lives in the provider (Google, GitHub, a store's own) or in Medusa's cache and locking modules,
+and `emailpass` is not an OAuth provider.
+
+Open: secret API keys, MFA, verification, sessions in production mode (a
 `Secure`, `SameSite=Lax` cookie set only over HTTPS), and session authentication on the other
 ported routes (they would have to resave the session as express-session does).
