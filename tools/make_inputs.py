@@ -930,11 +930,13 @@ write("zzzz-store-promotions.jsonl", [
 
 # The rest of the Store API and the admin user's auth (rust/app/src/store/returns.rs, locales.rs,
 # search.rs, shipping_calculate.rs, payment_session_update.rs; auth_routes.rs and auth_reset.rs
-# for the `user` actor). Named zzzzzz- to record after every other file: nothing here writes to a
-# row another file reads (the identities are new, the reset tokens its own). A return Medusa
-# accepts changes the fixture's order and writes rows at one millisecond, so the returns here
-# are only the refusals that come before any write; the return itself, and a session update
-# that writes, are in scenarios/returns.json and scenarios/payment-session-update.json.
+# for the `user` actor). Nothing here writes a row or publishes an event (refusals, reads, a
+# session in Redis), so the file records early, right after account.jsonl, where the effects
+# since the reset are empty: recorded last, every case carried the item rows of the carts merged
+# by zz-cart-zmerge, whose order (ULIDs made in one millisecond) did not hold between the
+# recording and the replay. The writes are in scenarios/returns.json (a return Medusa accepts,
+# the refusals Medusa leaves rows behind for) and scenarios/store-rest.json (a session update,
+# a user's registration, password reset and update).
 V["ORDER_ITEM"] = sql(f"select item_id from order_item where order_id = '{V['ORDER']}' order by item_id limit 1")
 V["SESSION_DONE"] = sql("select id from payment_session where status = 'authorized' order by id limit 1")
 V["SESSION_COLLECTION"] = sql(f"select payment_collection_id from payment_session where id = '{V['SESSION_DONE']}'")
@@ -965,7 +967,7 @@ def user_reset(**claims):
 session_update = "/store/payment-collections/%s/payment-sessions/%s"
 search = "/store/search"
 calc = "/store/shipping-options/%s/calculate"
-write("zzzzzz-store-rest.jsonl", [
+write("account-store-rest.jsonl", [
     ("return order missing", "POST", returns, KEY,
      {**return_body({"id": "${ORDER_ITEM}", "quantity": 1}), "order_id": "order_missing"}),
     ("return items not in order", "POST", returns, KEY,
@@ -1002,17 +1004,11 @@ write("zzzzzz-store-rest.jsonl", [
      {"client_data": "x"}),
     ("session update logged in", "POST", session_update % ("${SESSION_COLLECTION}", "${SESSION_DONE}"), AUTH,
      {"client_data": {}}),
-    ("user register", "POST", "/auth/user/emailpass/register", KEY,
-     creds("zzzzzz-user-1@example.com", "ten blue owls")),
-    ("user register again", "POST", "/auth/user/emailpass/register", KEY,
-     creds("zzzzzz-user-1@example.com", "ten blue owls")),
     ("user register customer email", "POST", "/auth/user/emailpass/register", KEY,
      creds("${SHOPPER_EMAIL}", "ten blue owls")),
-    ("user register with query", "POST", "/auth/user/emailpass/register?x=1", KEY,
-     creds("zzzzzz-user-2@example.com", "ten blue owls")),
-    ("user login unregistered", "POST", "/auth/user/emailpass", KEY,
-     creds("zzzzzz-user-1@example.com", "ten blue owls")),
-    ("user reset", "POST", "/auth/user/emailpass/reset-password", KEY, {"identifier": "zzzzzz-user-1@example.com"}),
+    ("user register admin email wrong password", "POST", "/auth/user/emailpass/register", KEY,
+     creds("admin@example.com", "ten blue owls")),
+    ("user register no password", "POST", "/auth/user/emailpass/register", KEY, {"email": "zzzzzz-user-1@example.com"}),
     ("user reset unknown", "POST", "/auth/user/emailpass/reset-password", KEY,
      {"identifier": "zzzzzz-user-0@example.com"}),
     ("user update unknown reset token", "POST", "/auth/user/emailpass/update", user_reset(),

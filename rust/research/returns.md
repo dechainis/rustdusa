@@ -4,7 +4,7 @@ How Medusa 2.23.1 answers `POST /store/returns`, `GET /store/locales`, `POST /st
 `POST /store/shipping-options/:id/calculate` and
 `POST /store/payment-collections/:id/payment-sessions/:session_id`, and what rustdusa ports.
 Ported in `rust/app/src/store/returns.rs`, `locales.rs`, `search.rs`, `shipping_calculate.rs`,
-`payment_session_update.rs`; checked by the recorded cases `zzzzzz-store-rest` and the
+`payment_session_update.rs`; checked by the recorded cases `account-store-rest` and the
 scenarios `returns.json` and `store-rest.json`.
 
 Sources (under `node_modules/@medusajs/`):
