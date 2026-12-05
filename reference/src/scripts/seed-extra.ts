@@ -8,11 +8,13 @@ import {
   createProductsWorkflow,
   updateProductsWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { seedPromotions } from "./seed-promotions"
 
 // More data on top of the starter's seed, so every branch rustdusa ports is checked against
 // something: tags, types and collections on products, categories three levels deep (one of them
 // inactive, one internal), a draft product, a product without variants options or images, and
-// metadata with numbers JavaScript and Postgres write differently.
+// metadata with numbers JavaScript and Postgres write differently, and promotions with a code
+// (seed-promotions.ts).
 //
 //   npx medusa exec ./src/scripts/seed-extra.ts
 export default async function seedExtra({ container }: ExecArgs) {
@@ -128,5 +130,6 @@ export default async function seedExtra({ container }: ExecArgs) {
       ],
     },
   })
+  await seedPromotions(container)
   console.log("extra seed done")
 }

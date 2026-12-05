@@ -3213,6 +3213,7 @@ cart_01M91E1KSC79XXJ2MCT6811K4R	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3Y
 cart_01M91E1M79FXATZHQFBFG4Y6X2	reg_01M91AJXKQWFGN88T26093YWRB	cus_01M91E1MKV9PN51TFQ76YV5ACZ	sc_01M91AJXH3YB8SKXKYH28J7ZC4	shopper@example.com	eur	caaddr_01M91E1MM7SZBB20HFE7WVR3WQ	caaddr_01M91E1MM7VFK3SHNVJNJFDEGA	\N	2026-12-04 21:05:59.529+00	2026-12-04 21:05:59.943+00	\N	\N	\N
 cart_01M91E1N9QRG7EDGBVMA38PSM1	reg_01M91AJXKQWFGN88T26093YWRB	cus_01M91E1NN5WZDYCE99YDNVCGEK	sc_01M91AJXH3YB8SKXKYH28J7ZC4	buyer@example.com	eur	caaddr_01M91E1NNF3WHA2PWEHQ81130D	caaddr_01M91E1NNF1TF00XBVWWHHK743	\N	2026-12-04 21:06:00.631+00	2026-12-04 21:06:01.748+00	\N	2026-12-04 21:06:01.737+00	\N
 cart_01M9288E77MDW18DWQ8K5ME63J	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3YB8SKXKYH28J7ZC4	\N	eur	\N	\N	{"fixture": "taxes"}	2026-12-05 04:44:05.737+00	2026-12-05 04:44:05.737+00	\N	\N	\N
+cart_01M928BJJTR676VTJ9F7PAMQF6	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3YB8SKXKYH28J7ZC4	\N	eur	\N	\N	{"fixture": "promotions"}	2026-12-05 04:45:48.51+00	2026-12-05 04:45:48.51+00	\N	\N	\N
 \.
 
 
@@ -3240,6 +3241,7 @@ cali_01M91E1MG4ZW25N6PF0V8EVCSY	cart_01M91E1M79FXATZHQFBFG4Y6X2	Medusa Shorts	M	
 cali_01M91E1NCXWE1WQS9TMG9JWY66	cart_01M91E1N9QRG7EDGBVMA38PSM1	Medusa Sweatshirt	XL	https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatshirt-vintage-front.png	1	variant_01M91AJXTW3V58D1V3DFD1CX03	prod_01M91AJXRFKPMX1J7WENXW75SH	Medusa Sweatshirt	Reimagine the feeling of a classic sweatshirt. With our cotton sweatshirt, everyday essentials no longer have to be ordinary.	\N	Clothing	Summer	sweatshirt	SWEATSHIRT-XL	\N	XL	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-04 21:06:00.733+00	2026-12-04 21:06:00.733+00	\N	ptyp_01M91CWE7D4R573Z3HG7GSPY2J	f	f
 cali_01M91E1NHNA5VPEZYYRJE9AHW2	cart_01M91E1N9QRG7EDGBVMA38PSM1	Medusa Shorts	M	https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png	3	variant_01M91AJXTW9BD5P7DWWD5A4XAD	prod_01M91AJXRFA4RWF0RXFTQ26Q3Q	Medusa Shorts	Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.	\N	\N	Basics	shorts	SHORTS-M	\N	M	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-04 21:06:00.885+00	2026-12-04 21:06:00.885+00	\N	\N	f	f
 cali_01M9288E78N5Y2MTS2B8PAC2CE	cart_01M9288E77MDW18DWQ8K5ME63J	Medusa T-Shirt	S / White	https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png	2	variant_01M91AJXTV84Z19WPTV2JKMB5D	prod_01M91AJXRFZXVF0CJKK0N5Y8C6	Medusa T-Shirt	Reimagine the feeling of a classic T-shirt. With our cotton T-shirts, everyday essentials no longer have to be ordinary.	\N	Clothing	Summer	t-shirt	SHIRT-S-WHITE	\N	S / White	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-05 04:44:05.737+00	2026-12-05 04:44:05.737+00	\N	ptyp_01M91CWE7D4R573Z3HG7GSPY2J	f	f
+cali_01M928BJJY9H4DMTKHJPBK0RB6	cart_01M928BJJTR676VTJ9F7PAMQF6	Gift Wrap	Kraft	\N	4	variant_01M91CWEBVYWGRV26RTYB8T7KT	prod_01M91CWEACH87TM25WZP1KCFND	Gift Wrap	No images, no managed stock.\nSecond line with "quotes" and ünïcödé.	\N	Accessory	\N	gift-wrap	WRAP-KRAFT	\N	Kraft	\N	t	t	f	\N	\N	2.5	{"value": "2.5", "precision": 20}	{}	2026-12-05 04:45:48.511+00	2026-12-05 04:45:48.511+00	\N	ptyp_01M91CWE7DD0BGHWFMZWBQD6JN	f	f
 \.
 
 
@@ -4709,6 +4711,11 @@ COPY public.product_variant_product_image (id, variant_id, image_id, created_at,
 --
 
 COPY public.promotion (id, code, campaign_id, is_automatic, type, created_at, updated_at, deleted_at, status, is_tax_inclusive, "limit", used, metadata) FROM stdin;
+promo_01M925J7H0KW31AF90V4AYF88V	PCT10	\N	f	standard	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	active	f	\N	0	\N
+promo_01M925J7H05366BV6FXARE38BD	FIX5EACH	\N	f	standard	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	active	f	\N	0	\N
+promo_01M925J7H05V35KFP09C239AD8	ORDER15	\N	f	standard	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	active	f	\N	0	\N
+promo_01M925J7H0EX2J4MMCXTJZRZ67	SHIPFREE	\N	f	standard	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	active	f	\N	0	\N
+promo_01M925J7H0S8M26N103BX08ASK	DRAFT20	\N	f	standard	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	draft	f	\N	0	\N
 \.
 
 
@@ -4717,6 +4724,11 @@ COPY public.promotion (id, code, campaign_id, is_automatic, type, created_at, up
 --
 
 COPY public.promotion_application_method (id, value, raw_value, max_quantity, apply_to_quantity, buy_rules_min_quantity, type, target_type, allocation, promotion_id, created_at, updated_at, deleted_at, currency_code, target_selection_strategy) FROM stdin;
+proappmet_01M925J7H19FYX40AD5M2P3RRD	10	{"value": "10", "precision": 20}	\N	\N	\N	percentage	items	across	promo_01M925J7H0KW31AF90V4AYF88V	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	\N	most_expensive_first
+proappmet_01M925J7H1GVCQN0CE5XD9M73W	5	{"value": "5", "precision": 20}	2	\N	\N	fixed	items	each	promo_01M925J7H05366BV6FXARE38BD	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	eur	most_expensive_first
+proappmet_01M925J7H1X41MYFJ3DH151D47	15	{"value": "15", "precision": 20}	\N	\N	\N	fixed	order	across	promo_01M925J7H05V35KFP09C239AD8	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	eur	most_expensive_first
+proappmet_01M925J7H1JDHWN6P6MHXYDJV8	100	{"value": "100", "precision": 20}	\N	\N	\N	percentage	shipping_methods	across	promo_01M925J7H0EX2J4MMCXTJZRZ67	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	\N	most_expensive_first
+proappmet_01M925J7H15H8GTSF676WT8YNR	20	{"value": "20", "precision": 20}	\N	\N	\N	percentage	items	across	promo_01M925J7H0S8M26N103BX08ASK	2026-12-05 03:57:00.834+00	2026-12-05 03:57:00.834+00	\N	\N	most_expensive_first
 \.
 
 

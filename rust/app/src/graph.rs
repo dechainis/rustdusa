@@ -64,12 +64,14 @@ const RELATION_ORDER: [(&str, &str, &str); 1] = [("Product", "images", "rank asc
 
 /// Entities whose nested levels always carry their primary key, after the fields asked for.
 /// Cause, found in `@medusajs/query`'s `compile.js` (`injectJoinKeys`): a relation named like
-/// one of its module's joiner aliases (`shipping_methods`, `service_zone`, `fulfillment_set`)
-/// is joined as `{ foreignKey: "<alias>_id", primaryKey: "id" }`, which adds `id` to the child.
-const ALWAYS_KEYED: [(&str, &str); 3] = [
+/// one of its module's joiner aliases (`shipping_methods`, `service_zone`, `fulfillment_set`,
+/// `application_method`) is joined as `{ foreignKey: "<alias>_id", primaryKey: "id" }`, which
+/// adds `id` to the child.
+const ALWAYS_KEYED: [(&str, &str); 4] = [
     ("cart", "ShippingMethod"),
     ("fulfillment", "ServiceZone"),
     ("fulfillment", "FulfillmentSet"),
+    ("promotion", "ApplicationMethod"),
 ];
 
 /// One entity's rows at a level of the tree, with the relations loaded under them.

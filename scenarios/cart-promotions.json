@@ -1,0 +1,116 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&region_id=${region}",
+      "capture": { "shorts": "products.0.variants.0.id" }
+    },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&region_id=${region}",
+      "capture": { "wrap": "products.0.variants.0.id", "wrap2": "products.0.variants.1.id" }
+    },
+    {
+      "name": "create cart with items",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "items": [
+          { "variant_id": "${shorts}", "quantity": 2 },
+          { "variant_id": "${wrap}", "quantity": 3 },
+          { "variant_id": "${wrap2}", "quantity": 1 }
+        ]
+      },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add percentage across",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["PCT10"] }
+    },
+    {
+      "name": "remove it",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["PCT10"] }
+    },
+    {
+      "name": "add fixed each",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions?fields=id,total,discount_total,item_discount_total,*promotions",
+      "body": { "promo_codes": ["FIX5EACH"] }
+    },
+    {
+      "name": "replace with nothing",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": [] }
+    },
+    {
+      "name": "add fixed across the order",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["ORDER15"] }
+    },
+    {
+      "name": "read with item totals",
+      "path": "/store/carts/${cart}?fields=id,total,discount_total,items.id,items.total,items.discount_total,items.adjustments.amount,items.adjustments.code"
+    },
+    {
+      "name": "add the same code again",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["ORDER15"] }
+    },
+    {
+      "name": "add a second code",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["PCT10"] }
+    },
+    {
+      "name": "remove both",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["ORDER15", "PCT10"] }
+    },
+    {
+      "name": "remove again",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["ORDER15"] }
+    },
+    {
+      "name": "add after removing",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["PCT10"] }
+    },
+    {
+      "name": "one item cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${wrap}", "quantity": 1 }] },
+      "capture": { "cart2": "cart.id" }
+    },
+    {
+      "name": "fixed each on one unit",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/promotions",
+      "body": { "promo_codes": ["FIX5EACH"] }
+    },
+    {
+      "name": "unknown code",
+      "method": "POST",
+      "path": "/store/carts/${cart2}/promotions",
+      "body": { "promo_codes": ["NOPE"] }
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    { "name": "read second cart", "path": "/store/carts/${cart2}" }
+  ]
+}
