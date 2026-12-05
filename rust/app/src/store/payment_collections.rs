@@ -50,7 +50,9 @@ pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response
     let Ok(bytes) = axum::body::to_bytes(body, 2 << 20).await else {
         return unreadable();
     };
-    let answer = create_collection(&state, &parts.headers, parts.uri.query(), &bytes).await;
+    let work = create_collection(&state, &parts.headers, parts.uri.query(), &bytes);
+    let answer =
+        crate::locking::hold_body_cart(&state.locking, &bytes, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
     or_forward(&state, req, "create payment collection", answer).await
 }

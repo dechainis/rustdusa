@@ -62,7 +62,14 @@ pub async fn complete(
         );
     };
     let answer = if bytes.is_empty() {
-        complete_cart(&state, &cart_id, &parts.headers, parts.uri.query()).await
+        let work = complete_cart(&state, &cart_id, &parts.headers, parts.uri.query());
+        crate::locking::hold(
+            &state.locking,
+            &cart_id,
+            crate::locking::COMPLETE_CART,
+            work,
+        )
+        .await
     } else {
         Ok(None)
     };

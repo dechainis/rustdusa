@@ -42,8 +42,9 @@ currency, and a managed variant has the stock. Everything else is Medusa's.
 
 Open:
 - The lock. Medusa locks the cart in its locking module (in memory by default, Redis when
-  configured); rustdusa locks the cart row in Postgres. Two writes on the same cart at the same
-  instant, one in each, are not serialized against each other.
+  configured); rustdusa locks the cart row in Postgres, and with `RUSTDUSA_LOCKING=redis` also
+  takes Medusa's Redis lock ([locking.md](locking.md)). With the in-memory default, two writes on
+  the same cart at the same instant, one in each server, are not serialized against each other.
 - Tax lines, promotions, shipping method refresh, payment collection refresh, quantity tiers,
   translations.
 

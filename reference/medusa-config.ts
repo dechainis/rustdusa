@@ -3,6 +3,9 @@ import { defineConfig } from "@medusajs/framework/utils"
 // A plain Medusa: no custom modules, routes, workflows or links. With REDIS_URL it uses the Redis
 // event bus and workflow engine, as a deployed Medusa does; rustdusa publishes its events there.
 const REDIS_URL = process.env.REDIS_URL
+// Optional, for tools/locking-check.sh: with LOCKING_REDIS_URL the locking module uses the Redis
+// provider (`@medusajs/locking-redis`) instead of the in-memory default.
+const LOCKING_REDIS_URL = process.env.LOCKING_REDIS_URL
 
 module.exports = defineConfig({
   projectConfig: {
@@ -17,10 +20,29 @@ module.exports = defineConfig({
     },
   },
   admin: { disable: true },
-  modules: REDIS_URL
-    ? [
-        { resolve: "@medusajs/medusa/event-bus-redis", options: { redisUrl: REDIS_URL } },
-        { resolve: "@medusajs/medusa/workflow-engine-redis", options: { redis: { redisUrl: REDIS_URL } } },
-      ]
-    : [],
+  modules: [
+    ...(REDIS_URL
+      ? [
+          { resolve: "@medusajs/medusa/event-bus-redis", options: { redisUrl: REDIS_URL } },
+          { resolve: "@medusajs/medusa/workflow-engine-redis", options: { redis: { redisUrl: REDIS_URL } } },
+        ]
+      : []),
+    ...(LOCKING_REDIS_URL
+      ? [
+          {
+            resolve: "@medusajs/medusa/locking",
+            options: {
+              providers: [
+                {
+                  resolve: "@medusajs/medusa/locking-redis",
+                  id: "locking-redis",
+                  is_default: true,
+                  options: { redisUrl: LOCKING_REDIS_URL },
+                },
+              ],
+            },
+          },
+        ]
+      : []),
+  ],
 })
