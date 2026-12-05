@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuilds rust/fixtures/medusa_plain.sql from nothing: a migrated database, the starter's seed,
-# seed-extra.ts, then the rows tools/fixture_steps.py adds through Medusa's own API. Every id
-# changes, so afterwards: tools/db.py load, tools/make_inputs.py, tools/record.sh.
+# seed-extra.ts, the admin user (`medusa user`), then the rows tools/fixture_steps.py adds through
+# Medusa's own API. Every id changes, so afterwards: tools/db.py load, tools/make_inputs.py, tools/record.sh.
 # Environment as tools/check.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,7 +14,8 @@ DB=rustdusa_build
 export DATABASE_URL=${PG_URL/\{db\}/$DB}
 docker exec "$PG" psql -U postgres -c "drop database if exists $DB with (force)" -c "create database $DB"
 (cd reference && node_modules/.bin/medusa db:migrate && node_modules/.bin/medusa exec ./src/scripts/seed.ts \
-  && node_modules/.bin/medusa exec ./src/scripts/seed-extra.ts)
+  && node_modules/.bin/medusa exec ./src/scripts/seed-extra.ts \
+  && node_modules/.bin/medusa user -e admin@example.com -p 'admin password 1')
 tools/ref-medusa.sh 9390 "$DATABASE_URL" "${REDIS_URL/\{n\}/4}" &
 MEDUSA=$!
 trap 'kill $MEDUSA 2>/dev/null || true' EXIT

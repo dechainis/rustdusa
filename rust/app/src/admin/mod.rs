@@ -1,0 +1,300 @@
+//! Ported Admin API routes: the first reads (`@medusajs/medusa/dist/api/admin`).
+//!
+//! Medusa authenticates every `/admin` route with `authenticate("user", ["bearer", "session",
+//! "api-key"])` (`framework/dist/http/router.js`): a session cookie, a bearer JWT of a `user`
+//! actor, or a secret API key sent as HTTP Basic. Here only the plain bearer JWT is recognized
+//! ([`crate::auth::bearer`]: no cookie, HS256 with `JWT_SECRET`, an actor id, no MFA); anything
+//! else, a missing credential included, goes to Medusa, which owns its 401s and the API key path
+//! (its actor is the key, which `/admin/users/me` and the routes that record who acted read).
+//!
+//! The routes here are Medusa's plain list and retrieve routes on one entity: `remoteQuery` on
+//! the entity, not deleted, ordered by its key (or by `order`), with `limit`, `offset` and any
+//! `fields` (the admin query configs have no allowlist), through the generic reader
+//! ([`crate::graph`]). Filters, `q` and `with_deleted` go to Medusa.
+//!
+//! The routes carry `authorize(...)` RBAC policies, which are a no-op when the RBAC module is
+//! not installed (`MedusaModule.isInstalled(Modules.RBAC)`): a plain Medusa. With it installed
+//! (its `rbac_role` table exists), every admin route here is forwarded.
+
+pub mod api_keys;
+pub mod currencies;
+pub mod regions;
+pub mod sales_channels;
+pub mod shipping_profiles;
+pub mod stock_locations;
+pub mod stores;
+pub mod tax_regions;
+pub mod users;
+
+use crate::{
+    Shared, auth,
+    fields::Node,
+    graph::Graph,
+    medusa_http, model,
+    store::{or_forward, plain_query, reply, take_fields, take_page},
+};
+use axum::{
+    body::Body,
+    extract::{Path, Request, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// The user a request is authenticated as, when a ported admin route may answer it: ported routes
+/// on, no header only Medusa handles, a plain valid bearer token of a `user` actor, and no RBAC
+/// module.
+pub async fn admin_user(state: &Shared, headers: &HeaderMap) -> Option<auth::AuthContext> {
+    if !state.ported || medusa_http::needs_medusa(headers) {
+        return None;
+    }
+    let user = auth::bearer(headers, state.jwt_secret.as_deref(), "user")?;
+    (!rbac_installed(&state.db).await).then_some(user)
+}
+
+/// Whether the RBAC module is installed (its table exists). Checked once; a failed check counts
+/// as installed, so the routes forward.
+async fn rbac_installed(db: &sqlx::PgPool) -> bool {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    if let Some(&installed) = INSTALLED.get() {
+        return installed;
+    }
+    match sqlx::query_scalar::<_, bool>("select to_regclass('public.rbac_role') is not null")
+        .fetch_one(db)
+        .await
+    {
+        Ok(installed) => *INSTALLED.get_or_init(|| installed),
+        Err(_) => true,
+    }
+}
+
+/// What Medusa answers for a retrieve of a key that is not there.
+pub enum NotFound {
+    /// `404 {"type":"not_found","message": "<prefix><key><suffix>"}`.
+    Message(&'static str, &'static str),
+    /// `200 {}`: the route writes `res.json({ <one_key>: undefined })`.
+    Empty,
+}
+
+/// One admin resource read through Medusa's plain list and retrieve routes.
+pub struct Resource {
+    pub module: &'static str,
+    pub entity: &'static str,
+    /// The keys of the answer: `users` for the list, `user` for one.
+    pub list_key: &'static str,
+    pub one_key: &'static str,
+    pub list_config: &'static str,
+    pub one_config: &'static str,
+    /// The `limit` default of the route's validator (`createFindParams`).
+    pub default_limit: i64,
+    pub not_found: NotFound,
+    /// The retrieve matches the key in lower case (the currency module stores codes so).
+    pub lower_case_key: bool,
+    /// Whether `order` is taken: only where Medusa's root query reads one table, so Postgres
+    /// orders ties the same way for the statement run here.
+    pub orderable: bool,
+    /// What the entity's module does to each root row after reading it (`omitToken` of the API
+    /// key module).
+    pub finish: Option<fn(&mut Map<String, Value>)>,
+}
+
+/// A list route on `resource`: `GET /admin/<resource>`.
+pub async fn list(state: Shared, req: Request<Body>, resource: &'static Resource) -> Response {
+    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
+        let page = take_page(&mut q, resource.default_limit)?;
+        let order = match q.remove("order") {
+            Some(order) => Some(order_by(resource, &order)?),
+            None => None,
+        };
+        let node = take_fields(&mut q, resource.list_config);
+        q.is_empty().then_some((page, order, node))
+    });
+    let answer = match parsed {
+        Some((page, order, node)) if admin_user(&state, req.headers()).await.is_some() => {
+            let entity = model::entity(resource.module, resource.entity);
+            let pk = entity.pk();
+            let order = order.unwrap_or_else(|| format!("\"{pk}\" asc"));
+            let live = "where deleted_at is null";
+            let ids_sql = format!(
+                "select \"{pk}\" from \"{}\" {live} order by {order} limit {} offset {}",
+                entity.table, page.limit, page.offset
+            );
+            let count_sql = format!("select count(*) from \"{}\" {live}", entity.table);
+            async {
+                let (ids, count) = tokio::try_join!(
+                    sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(&state.db),
+                    sqlx::query_scalar::<_, i64>(&count_sql).fetch_one(&state.db)
+                )?;
+                let Some(rows) = read_rows(&state.db, resource, &ids, &node).await? else {
+                    return Ok(None);
+                };
+                let mut body = Map::new();
+                body.insert(resource.list_key.into(), Value::Array(rows));
+                body.insert("count".into(), count.into());
+                body.insert("offset".into(), page.offset.into());
+                body.insert("limit".into(), page.limit.into());
+                Ok(reply(StatusCode::OK, Value::Object(body)))
+            }
+            .await
+        }
+        _ => Ok(None),
+    };
+    or_forward(&state, req, resource.list_key, answer).await
+}
+
+/// A retrieve route on `resource`: `GET /admin/<resource>/:id`.
+pub async fn retrieve(
+    state: Shared,
+    key: String,
+    req: Request<Body>,
+    resource: &'static Resource,
+) -> Response {
+    let node = plain_query(req.uri().query()).and_then(|mut q| {
+        let node = take_fields(&mut q, resource.one_config);
+        q.is_empty().then_some(node)
+    });
+    // A non-ASCII key goes to Medusa rather than trust Rust and JavaScript to lower-case it the
+    // same way.
+    let answer = match node {
+        Some(node)
+            if (key.is_ascii() || !resource.lower_case_key)
+                && admin_user(&state, req.headers()).await.is_some() =>
+        {
+            one(&state.db, resource, key, &node).await
+        }
+        _ => Ok(None),
+    };
+    or_forward(&state, req, resource.one_key, answer).await
+}
+
+/// The answer of a retrieve of `key` on `resource`, shaped by `node`.
+pub async fn one(
+    db: &sqlx::PgPool,
+    resource: &Resource,
+    key: String,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
+    let entity = model::entity(resource.module, resource.entity);
+    let sql = format!(
+        "select \"{pk}\" from \"{}\" where deleted_at is null and \"{pk}\" = $1",
+        entity.table,
+        pk = entity.pk()
+    );
+    let wanted = if resource.lower_case_key {
+        key.to_ascii_lowercase()
+    } else {
+        key.clone()
+    };
+    let found: Option<String> = sqlx::query_scalar(&sql)
+        .bind(&wanted)
+        .fetch_optional(db)
+        .await?;
+    let Some(found) = found else {
+        return Ok(match resource.not_found {
+            NotFound::Message(prefix, suffix) => Some(medusa_http::json(
+                StatusCode::NOT_FOUND,
+                &serde_json::json!({ "type": "not_found", "message": format!("{prefix}{key}{suffix}") }),
+            )),
+            NotFound::Empty => reply(StatusCode::OK, Value::Object(Map::new())),
+        });
+    };
+    let Some(mut rows) = read_rows(db, resource, &[found], node).await? else {
+        return Ok(None);
+    };
+    let mut body = Map::new();
+    let Some(row) = rows.pop() else {
+        return Ok(None);
+    };
+    body.insert(resource.one_key.into(), row);
+    Ok(reply(StatusCode::OK, Value::Object(body)))
+}
+
+async fn read_rows(
+    db: &sqlx::PgPool,
+    resource: &Resource,
+    ids: &[String],
+    node: &Node,
+) -> Result<Option<Vec<Value>>, sqlx::Error> {
+    let Some(mut rows) = Graph::new(db, resource.module)
+        .fetch(resource.entity, ids, node)
+        .await?
+    else {
+        return Ok(None);
+    };
+    if let Some(finish) = resource.finish {
+        for row in &mut rows {
+            if let Value::Object(row) = row {
+                finish(row);
+            }
+        }
+    }
+    Ok(Some(rows))
+}
+
+/// The ORDER BY of `order` (`name`, `-created_at`), as `prepareListQuery` builds it: one column
+/// of the root entity, ascending or (with `-`) descending, and nothing else, so ties come in the
+/// order Postgres returns them. `None` for what is left to Medusa: a resource whose root query
+/// joins, a relation or a field the entity does not store, a column type not checked.
+fn order_by(resource: &Resource, order: &str) -> Option<String> {
+    if !resource.orderable {
+        return None;
+    }
+    let (field, direction) = match order.strip_prefix('-') {
+        Some(field) => (field, "desc"),
+        None => (order, "asc"),
+    };
+    let entity = model::entity(resource.module, resource.entity);
+    let prop = entity.prop(field)?;
+    let column = prop.columns.first()?;
+    let orderable_type = matches!(
+        prop.column_types.first().map(String::as_str),
+        Some("text" | "integer" | "numeric" | "boolean" | "timestamptz")
+    );
+    (prop.is_scalar() && prop.persist && column == field && orderable_type)
+        .then(|| format!("\"{column}\" {direction}"))
+}
+
+/// Axum handler adapters for a [`Resource`].
+type Boxed = std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send>>;
+
+pub fn list_route(
+    resource: &'static Resource,
+) -> impl Fn(State<Shared>, Request<Body>) -> Boxed + Clone + Send + Sync + 'static {
+    move |State(state), req| Box::pin(list(state, req, resource))
+}
+
+pub fn retrieve_route(
+    resource: &'static Resource,
+) -> impl Fn(State<Shared>, Path<String>, Request<Body>) -> Boxed + Clone + Send + Sync + 'static {
+    move |State(state), Path(key), req| Box::pin(retrieve(state, key, req, resource))
+}
+
+/// The query of a route that takes only `fields`, or `None` with anything else.
+pub fn only_fields(raw: Option<&str>, config: &str) -> Option<Node> {
+    let mut q: HashMap<String, String> = plain_query(raw)?;
+    let node = take_fields(&mut q, config);
+    q.is_empty().then_some(node)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_takes_one_stored_column() {
+        let currencies = &currencies::CURRENCIES;
+        assert_eq!(
+            order_by(currencies, "-decimal_digits").as_deref(),
+            Some("\"decimal_digits\" desc")
+        );
+        assert_eq!(order_by(currencies, "code").as_deref(), Some("\"code\" asc"));
+        assert!(order_by(currencies, "raw_rounding").is_none(), "jsonb");
+        assert!(order_by(currencies, "nope").is_none());
+        assert!(order_by(currencies, "").is_none());
+        assert!(order_by(currencies, "--code").is_none());
+        assert!(order_by(&stock_locations::STOCK_LOCATIONS, "name").is_none());
+        assert!(order_by(&regions::REGIONS, "countries").is_none());
+    }
+}

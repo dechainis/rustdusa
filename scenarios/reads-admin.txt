@@ -1,0 +1,116 @@
+# Admin API reads with the fixture admin's bearer token. Compared with tools/compare_reads.py
+# (`--bearer`, and the ids below as --var-sql; rust/inputs/zz-admin-basics.jsonl records them too):
+#   USER, STORE, REGION, SALES_CHANNEL, STOCK_LOCATION, PUBLISHABLE_KEY, SECRET_KEY, TAX_REGION,
+#   SHIPPING_PROFILE
+
+# users
+/admin/users/me
+/admin/users/me?fields=id,email
+/admin/users/me?fields=-metadata
+/admin/users
+/admin/users?limit=1&offset=0
+/admin/users?offset=5
+/admin/users?fields=email,first_name
+/admin/users?fields=*
+/admin/users?order=-email
+/admin/users?order=created_at&fields=id
+/admin/users?q=admin
+/admin/users?email=admin@example.com
+/admin/users/${USER}
+/admin/users/${USER}?fields=email
+/admin/users/user_missing
+
+# stores
+/admin/stores
+/admin/stores?fields=id,name
+/admin/stores?fields=id,*supported_currencies
+/admin/stores?fields=id,supported_currencies.currency_code,supported_currencies.currency.name
+/admin/stores?fields=-supported_locales
+/admin/stores?order=name
+/admin/stores/${STORE}
+/admin/stores/${STORE}?fields=name,default_sales_channel_id
+/admin/stores/store_missing
+
+# regions
+/admin/regions
+/admin/regions?limit=1
+/admin/regions?fields=id,name
+/admin/regions?fields=id,countries.iso_2
+/admin/regions?fields=%2Bpayment_providers.id
+/admin/regions?order=-name
+/admin/regions?currency_code=eur
+/admin/regions/${REGION}
+/admin/regions/${REGION}?fields=name,currency_code
+/admin/regions/reg_missing
+
+# currencies
+/admin/currencies
+/admin/currencies?limit=5&offset=10
+/admin/currencies?fields=code,name
+/admin/currencies?fields=*
+/admin/currencies?fields=code&order=-decimal_digits&limit=5
+/admin/currencies?order=name&limit=3
+/admin/currencies?order=-rounding&limit=3&fields=code,rounding
+/admin/currencies?q=eur
+/admin/currencies/eur
+/admin/currencies/EUR
+/admin/currencies/usd?fields=code,raw_rounding
+/admin/currencies/xyz
+/admin/currencies/XYZ
+
+# sales channels
+/admin/sales-channels
+/admin/sales-channels?fields=id,name,is_disabled
+/admin/sales-channels?fields=*
+/admin/sales-channels?order=-created_at
+/admin/sales-channels?is_disabled=false
+/admin/sales-channels/${SALES_CHANNEL}
+/admin/sales-channels/${SALES_CHANNEL}?fields=name
+/admin/sales-channels/sc_missing
+
+# stock locations
+/admin/stock-locations
+/admin/stock-locations?fields=id,name
+/admin/stock-locations?fields=id,*address
+/admin/stock-locations?fields=-address
+/admin/stock-locations?order=name
+/admin/stock-locations/${STOCK_LOCATION}
+/admin/stock-locations/${STOCK_LOCATION}?fields=name,address.city
+/admin/stock-locations/sloc_missing
+
+# api keys (a secret key's token is "" only when its type is read too; salt never shows)
+/admin/api-keys
+/admin/api-keys?fields=id,token
+/admin/api-keys?fields=id,type,token
+/admin/api-keys?fields=*
+/admin/api-keys?fields=id,salt
+/admin/api-keys?fields=id,title,-sales_channels
+/admin/api-keys?fields=id,sales_channels.name
+/admin/api-keys?order=-created_at&fields=id,type
+/admin/api-keys?type=secret
+/admin/api-keys/${PUBLISHABLE_KEY}
+/admin/api-keys/${SECRET_KEY}
+/admin/api-keys/${SECRET_KEY}?fields=id,token
+/admin/api-keys/${SECRET_KEY}?fields=token,type,salt
+/admin/api-keys/apk_missing
+
+# tax regions
+/admin/tax-regions
+/admin/tax-regions?limit=2&offset=3
+/admin/tax-regions?fields=id,country_code
+/admin/tax-regions?fields=id,*tax_rates
+/admin/tax-regions?order=country_code
+/admin/tax-regions?country_code=de
+/admin/tax-regions/${TAX_REGION}
+/admin/tax-regions/${TAX_REGION}?fields=country_code,provider_id
+/admin/tax-regions/txreg_missing
+
+# shipping profiles
+/admin/shipping-profiles
+/admin/shipping-profiles?fields=id,name,type
+/admin/shipping-profiles?fields=*
+/admin/shipping-profiles?order=-name
+/admin/shipping-profiles?type=default
+/admin/shipping-profiles/${SHIPPING_PROFILE}
+/admin/shipping-profiles/${SHIPPING_PROFILE}?fields=name
+/admin/shipping-profiles/sp_missing

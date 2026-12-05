@@ -1,0 +1,1 @@
+{"stock_locations":[{"id":"sloc_01M91AJXMSNCQM8Z4QHEH03AZJ","name":"European Warehouse","metadata":null,"created_at":"[..]","updated_at":"[..]","address":{"id":"laddr_01M91AJXMSCQ61MD5P1V46VXPR","address_1":"","address_2":null,"city":"Copenhagen","country_code":"DK","phone":null,"province":null,"postal_code":null,"metadata":null}}],"count":1,"offset":0,"limit":20}

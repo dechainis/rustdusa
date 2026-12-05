@@ -3133,6 +3133,7 @@ COPY public.account_holder (id, provider_id, external_id, email, data, metadata,
 
 COPY public.api_key (id, token, salt, redacted, title, type, last_used_at, created_by, created_at, revoked_by, revoked_at, updated_at, deleted_at) FROM stdin;
 apk_01M91AJXJ6RXZDE17AN6JT22AT	pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525		pk_92a***525	Default Publishable API Key	publishable	\N		2026-12-04 20:05:31.846+00	\N	\N	2026-12-04 20:05:31.846+00	\N
+apk_01M91E8ZHMV0VC47P5EH07HP2G	4201e5ec2be9262e0cc94bcd60f74fd2afbb4b6684bfc468f2b531dd09114d92781658ac1f3adaf182bd9aee87f72feeff815146aaa572e72ee4688bfbd40345	93cf9e4c1c29e08dcca50da4facc47a7	sk_ceb***188	Admin Secret Key	secret	\N	user_01M91E8Z20GNMDARKSGSYNG40N	2026-12-04 21:10:00.5+00	\N	\N	2026-12-04 21:10:00.5+00	\N
 \.
 
 
@@ -3158,6 +3159,7 @@ COPY public.application_method_target_rules (application_method_id, promotion_ru
 
 COPY public.auth_identity (id, app_metadata, created_at, updated_at, deleted_at) FROM stdin;
 authid_01M91E1KDH7DJFNG253CP65RMH	{"customer_id": "cus_01M91E1KFA7PM9ZC9KEV86NZNA"}	2026-12-04 21:05:58.706+00	2026-12-04 21:05:58.786+00	\N
+authid_01M91E8Z3809W0Q2WJ2KB8CN7G	{"user_id": "user_01M91E8Z20GNMDARKSGSYNG40N"}	2026-12-04 21:10:00.04+00	2026-12-04 21:10:00.08+00	\N
 \.
 
 
@@ -4778,6 +4780,7 @@ COPY public.property_label (id, entity, property, label, description, created_at
 
 COPY public.provider_identity (id, entity_id, provider, auth_identity_id, user_metadata, provider_metadata, created_at, updated_at, deleted_at) FROM stdin;
 01M91E1KDHT5RCHNS0Z6FR5CBB	ana@example.com	emailpass	authid_01M91E1KDH7DJFNG253CP65RMH	\N	{"password": "c2NyeXB0AA8AAAAIAAAAAWPqaRXT39Es4Ol/lo6X1OY7YPw1XOLqZPVAQoV3ZqEt8U5jJpiL16ZvYar590fDnofrbrVhOLMhZ1iAQ77tVDQmVBU00bqTN3jY29hKsKFV"}	2026-12-04 21:05:58.706+00	2026-12-04 21:05:58.706+00	\N
+01M91E8Z38227X03EGKXJS201T	admin@example.com	emailpass	authid_01M91E8Z3809W0Q2WJ2KB8CN7G	\N	{"password": "c2NyeXB0AA8AAAAIAAAAAe/gWWBBuhsNbP8jl9wTBWQaRSu0iFJW/r8w8nRMnxlB86bTZerVPmPS9x3zXN4E1/BROz+BMyTG0tUhT0kmV1YVqlerAfBBwI4S7JMZR7eq"}	2026-12-04 21:10:00.04+00	2026-12-04 21:10:00.04+00	\N
 \.
 
 
@@ -5373,6 +5376,7 @@ trset_01M91AJV9KYKTGR0EMP5W27E08	shipping_option	["name"]	2026-12-04 20:05:29.52
 --
 
 COPY public."user" (id, first_name, last_name, email, avatar_url, metadata, created_at, updated_at, deleted_at) FROM stdin;
+user_01M91E8Z20GNMDARKSGSYNG40N	\N	\N	admin@example.com	\N	\N	2026-12-04 21:10:00+00	2026-12-04 21:10:00+00	\N
 \.
 
 

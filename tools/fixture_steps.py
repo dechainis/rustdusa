@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Adds, through Medusa's own API, the rows the recorded cases need to exist with fixed ids:
-a customer with an account and addresses, carts in several states, and a completed order.
+a customer with an account and addresses, carts in several states, a completed order and a
+secret API key (its raw token is printed once, as Medusa answers it only on creation).
 
   tools/fixture_steps.py http://127.0.0.1:9400 <publishable key>
 
@@ -70,7 +71,12 @@ call("POST", f"/store/payment-collections/{collection['id']}/payment-sessions", 
 done = call("POST", f"/store/carts/{paid['id']}/complete", {})
 order = done.get("order") or {}
 
+# A secret API key, created by the admin user `tools/make-fixture.sh` adds with `medusa user`.
+admin = call("POST", "/auth/user/emailpass", {"email": "admin@example.com", "password": "admin password 1"})["token"]
+secret = call("POST", "/admin/api-keys", {"title": "Admin Secret Key", "type": "secret"}, admin)["api_key"]
+
 print(json.dumps({
     "region": region["id"], "customer": customer["id"], "cart_empty": empty["id"], "cart_items": items["id"],
     "cart_ready": ready["id"], "cart_completed": paid["id"], "order": order.get("id"), "complete_type": done.get("type"),
+    "secret_key": secret["id"], "secret_token": secret["token"],
 }, indent=1))

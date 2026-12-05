@@ -28,7 +28,7 @@ PG = os.environ.get("RUSTDUSA_PG_CONTAINER", "rustdusa-pg")
 
 
 def sql(q):
-    out = subprocess.run(["docker", "exec", PG, "psql", "-U", "postgres", "-d", "rustdusa_fixture", "-AtX", "-c", q],
+    out = subprocess.run(["docker", "exec", PG, "psql", "-U", "postgres", "-d", os.environ.get("RUSTDUSA_TEMPLATE", "rustdusa_fixture"), "-AtX", "-c", q],
                          capture_output=True, text=True, check=True)
     return out.stdout.strip().split("\n")[0]
 
@@ -531,4 +531,60 @@ write("zzz-customer-writes.jsonl", [
     ("create customer unknown identity", "POST", "/store/customers", actorless("authid_missing"),
      {"email": "zzz-1@example.com"}),
     ("create customer no token", "POST", "/store/customers", KEY, {"email": "zzz-2@example.com"}),
+])
+
+# The first Admin API reads (rust/app/src/admin/) and the admin user's login, with the fixture's
+# admin user (`medusa user` in tools/make-fixture.sh) and its secret API key. Every path of
+# scenarios/reads-admin.txt with the admin's bearer token, then the requests left to Medusa:
+# no credential, other credentials (a customer token, the secret key as Basic or as Bearer, a
+# token with MFA pending), CORS. Reads only: nothing a later file sees changes.
+V["USER"] = first('"user"')
+V["STORE"] = first("store")
+V["SALES_CHANNEL"] = first("sales_channel")
+V["STOCK_LOCATION"] = first("stock_location")
+V["PUBLISHABLE_KEY"] = first("api_key", "type = 'publishable'")
+V["SECRET_KEY"] = first("api_key", "type = 'secret'")
+V["TAX_REGION"] = first("tax_region")
+V["SHIPPING_PROFILE"] = first("shipping_profile")
+admin_identity = sql(f"select id from auth_identity where app_metadata->>'user_id' = '{V['USER']}'")
+admin_claims = {
+    "actor_id": V["USER"], "actor_type": "user", "auth_identity_id": admin_identity, "auth_provider": "emailpass",
+    "mfa_enabled": False, "mfa_challenge_completed_at": None, "app_metadata": {"user_id": V["USER"]},
+    "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+}
+ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+# The fixture's secret key (tools/fixture_steps.py prints it when it creates it); a local test key.
+SECRET = "sk_ceb3f96e735f115391d0bba2aef32d87afadee6bf1aa44cd9cd6fe6a9a130188"
+admin_login = {"email": "admin@example.com", "password": "admin password 1"}
+admin_reads = []
+for line in open(os.path.join(ROOT, "scenarios/reads-admin.txt")):
+    line = line.strip()
+    if line and not line.startswith("#"):
+        admin_reads.append((line.replace("/admin/", "") + " " + line.split("?")[-1][:30], "GET", line, ADMIN, None))
+write("zz-admin-basics.jsonl", [
+    ("user login", "POST", "/auth/user/emailpass", {}, admin_login),
+    ("user login wrong password", "POST", "/auth/user/emailpass", {}, {**admin_login, "password": "nope"}),
+    ("user login unknown email", "POST", "/auth/user/emailpass", {}, {"email": "nobody@example.com", "password": "x"}),
+    ("user login customer email", "POST", "/auth/user/emailpass", {},
+     {"email": "ana@example.com", "password": "correct horse battery"}),
+    ("user login extra field", "POST", "/auth/user/emailpass", {}, {**admin_login, "remember": True}),
+    ("user login no password", "POST", "/auth/user/emailpass", {}, {"email": "admin@example.com"}),
+    ("user login query", "POST", "/auth/user/emailpass?x=1", {}, admin_login),
+    *admin_reads,
+    ("me no token", "GET", "/admin/users/me", {}, None),
+    ("users no token", "GET", "/admin/users", {}, None),
+    ("users bad token", "GET", "/admin/users", {"authorization": "Bearer nope"}, None),
+    ("users customer token", "GET", "/admin/users", {"authorization": f"Bearer {V['TOKEN']}"}, None),
+    ("users mfa pending", "GET", "/admin/users",
+     {"authorization": "Bearer " + jwt({**admin_claims, "mfa_enabled": True})}, None),
+    ("users actorless token", "GET", "/admin/users",
+     {"authorization": "Bearer " + jwt({**admin_claims, "actor_id": ""})}, None),
+    ("me secret key basic", "GET", "/admin/users/me",
+     {"authorization": "Basic " + base64.b64encode(f"{SECRET}:".encode()).decode()}, None),
+    ("api keys secret key basic", "GET", "/admin/api-keys?fields=id,type,token",
+     {"authorization": f"Basic {SECRET}"}, None),
+    ("users secret key bearer", "GET", "/admin/users", {"authorization": f"Bearer {SECRET}"}, None),
+    ("users origin", "GET", "/admin/users", {**ADMIN, "origin": "http://localhost:9000"}, None),
+    ("me unknown user", "GET", "/admin/users/me",
+     {"authorization": "Bearer " + jwt({**admin_claims, "actor_id": "user_missing"})}, None),
 ])

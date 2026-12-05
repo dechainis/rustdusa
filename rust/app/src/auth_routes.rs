@@ -1,9 +1,10 @@
-//! Customer login, registration and token refresh, as Medusa 2.23 answers them
-//! (`@medusajs/medusa/dist/api/auth`, the auth module and its `emailpass` provider,
+//! Customer and admin user login, customer registration and token refresh, as Medusa 2.23
+//! answers them (`@medusajs/medusa/dist/api/auth`, the auth module and its `emailpass` provider,
 //! `@medusajs/auth-emailpass`):
 //!
-//! - `POST /auth/customer/emailpass`: checks the password against the provider identity's scrypt
-//!   hash and answers `{ token }`, or `401 Invalid email or password`;
+//! - `POST /auth/customer/emailpass` and `POST /auth/user/emailpass`: checks the password against
+//!   the provider identity's scrypt hash and answers `{ token }` for that actor, or
+//!   `401 Invalid email or password`;
 //! - `POST /auth/customer/emailpass/register`: creates the auth identity and its provider
 //!   identity with a scrypt hash Medusa accepts, and answers the actorless `{ token }`;
 //! - `POST /auth/token/refresh`: a new token for a valid bearer token of a registered actor.
@@ -22,8 +23,9 @@
 //! provider, with MFA, without an actor, or issued for an identity whose password was changed
 //! (`password_updated_at`). Sessions (`/auth/session`) are not served here: they live in
 //! express-session's Redis store. This assumes Medusa's default `http` settings for auth (no
-//! `requireActorAssociation`, `authVerificationsPerActor`, `authMethodsPerActor` for customers,
-//! `jwtOptions` or provider `hashConfig`), and no `JWT_PUBLIC_KEY`.
+//! `requireActorAssociation`, `authVerificationsPerActor`, `authMethodsPerActor` for customers or
+//! a `user` list without `emailpass`, `jwtOptions` or provider `hashConfig`), and no
+//! `JWT_PUBLIC_KEY`.
 
 use crate::{Shared, auth, medusa_http, store::or_forward};
 use axum::{
@@ -43,11 +45,22 @@ const PROVIDER: &str = "emailpass";
 const ACTOR: &str = "customer";
 
 pub async fn login(State(state): State<Shared>, req: Request<Body>) -> Response {
-    with_body(state, req, "login", |state, parts, body| async move {
+    login_as(state, req, ACTOR).await
+}
+
+/// `POST /auth/user/emailpass`: the admin user's login. The route is the customer's; Medusa's
+/// `validateScopeProviderAssociation` lets it through because `user` allows `emailpass` by
+/// default (`authMethodsPerActor.user`).
+pub async fn login_user(State(state): State<Shared>, req: Request<Body>) -> Response {
+    login_as(state, req, "user").await
+}
+
+async fn login_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
+    with_body(state, req, "login", move |state, parts, body| async move {
         let Some((email, password)) = credentials(&state, &parts, &body) else {
             return Ok(None);
         };
-        authenticate(&state, &email, password).await
+        authenticate(&state, &email, password, actor).await
     })
     .await
 }
@@ -230,11 +243,12 @@ fn token_answer(state: &Shared, claims: Option<Map<String, Value>>) -> Option<Re
 }
 
 /// The login route with the `emailpass` provider: `authenticate`, then
-/// `generateJwtTokenWithChecks` (no verification or MFA configured).
+/// `generateJwtTokenWithChecks` (no verification or MFA configured), for `actor`.
 async fn authenticate(
     state: &Shared,
     email: &str,
     password: String,
+    actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
     let identity = match find_identity(&state.db, email).await? {
         Err(()) => return Ok(None),
@@ -251,7 +265,7 @@ async fn authenticate(
     }
     let claims = claims(
         &identity.id,
-        ACTOR,
+        actor,
         &identity.app_metadata,
         &identity.user_metadata,
         auth::now(),

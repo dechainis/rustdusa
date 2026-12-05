@@ -13,6 +13,7 @@
 //! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
 
+mod admin;
 mod auth;
 mod auth_routes;
 mod decimal;
@@ -93,6 +94,88 @@ fn router(state: Shared) -> Router {
         .route(
             "/auth/customer/emailpass/register",
             write("POST", auth_routes::register),
+        )
+        .route("/auth/user/emailpass", write("POST", auth_routes::login_user))
+        .route("/admin/users/me", read(admin::users::me))
+        .route(
+            "/admin/users",
+            read(admin::list_route(&admin::users::USERS)),
+        )
+        .route(
+            "/admin/users/{id}",
+            read(admin::retrieve_route(&admin::users::USERS)),
+        )
+        .route(
+            "/admin/stores",
+            read(admin::list_route(&admin::stores::STORES)),
+        )
+        .route(
+            "/admin/stores/{id}",
+            read(admin::retrieve_route(&admin::stores::STORES)),
+        )
+        .route(
+            "/admin/regions",
+            read(admin::list_route(&admin::regions::REGIONS)),
+        )
+        .route(
+            "/admin/regions/{id}",
+            read(admin::retrieve_route(&admin::regions::REGIONS)),
+        )
+        .route(
+            "/admin/currencies",
+            read(admin::list_route(&admin::currencies::CURRENCIES)),
+        )
+        .route(
+            "/admin/currencies/{code}",
+            read(admin::retrieve_route(&admin::currencies::CURRENCIES)),
+        )
+        .route(
+            "/admin/sales-channels",
+            read(admin::list_route(&admin::sales_channels::SALES_CHANNELS)),
+        )
+        .route(
+            "/admin/sales-channels/{id}",
+            read(admin::retrieve_route(
+                &admin::sales_channels::SALES_CHANNELS,
+            )),
+        )
+        .route(
+            "/admin/stock-locations",
+            read(admin::list_route(&admin::stock_locations::STOCK_LOCATIONS)),
+        )
+        .route(
+            "/admin/stock-locations/{id}",
+            read(admin::retrieve_route(
+                &admin::stock_locations::STOCK_LOCATIONS,
+            )),
+        )
+        .route(
+            "/admin/api-keys",
+            read(admin::list_route(&admin::api_keys::API_KEYS)),
+        )
+        .route(
+            "/admin/api-keys/{id}",
+            read(admin::retrieve_route(&admin::api_keys::API_KEYS)),
+        )
+        .route(
+            "/admin/tax-regions",
+            read(admin::list_route(&admin::tax_regions::TAX_REGIONS)),
+        )
+        .route(
+            "/admin/tax-regions/{id}",
+            read(admin::retrieve_route(&admin::tax_regions::TAX_REGIONS)),
+        )
+        .route(
+            "/admin/shipping-profiles",
+            read(admin::list_route(
+                &admin::shipping_profiles::SHIPPING_PROFILES,
+            )),
+        )
+        .route(
+            "/admin/shipping-profiles/{id}",
+            read(admin::retrieve_route(
+                &admin::shipping_profiles::SHIPPING_PROFILES,
+            )),
         )
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
         .route("/store/product-categories", read(store::categories::list))
