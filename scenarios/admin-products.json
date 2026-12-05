@@ -242,7 +242,7 @@
       }
     },
     {
-      "name": "product create, two options, three variants",
+      "name": "product create, one option, three variants",
       "method": "POST",
       "path": "/admin/products",
       "headers": {
@@ -258,14 +258,8 @@
             "title": "Size",
             "values": [
               "S",
-              "M"
-            ]
-          },
-          {
-            "title": "Color",
-            "values": [
-              "Red",
-              "Blue"
+              "M",
+              "L"
             ]
           }
         ],
@@ -274,8 +268,7 @@
             "title": "S Red",
             "sku": "SCN-MUG-S-RED",
             "options": {
-              "Size": "S",
-              "Color": "Red"
+              "Size": "S"
             },
             "prices": [
               {
@@ -292,8 +285,7 @@
             "title": "M Red",
             "allow_backorder": true,
             "options": {
-              "Size": "M",
-              "Color": "Red"
+              "Size": "M"
             },
             "prices": [
               {
@@ -306,8 +298,7 @@
             "title": "M Blue",
             "manage_inventory": false,
             "options": {
-              "Color": "Blue",
-              "Size": "M"
+              "Size": "L"
             },
             "prices": [
               {

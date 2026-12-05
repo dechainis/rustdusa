@@ -99,6 +99,13 @@ The answer is `refetchEntity` of the product with the request's fields (`retriev
 Config`), through `remapKeysForProduct` / `remapProductResponse`: the same as `GET
 /admin/products/:id`, which `products.rs` already answers.
 
+A quirk of Medusa's own: a product's options are read in the order of their
+`product_product_option` pivot ids, and the pivots of one creation are made in one millisecond,
+so the order of two or more options in the answer (and in every later read) is random, on Medusa
+as on this port. The scenario therefore creates products with one option (several values and
+variants, which keep their insertion order); several options were compared by hand on a lab copy
+(same rows and events, options in either order).
+
 ## Updating
 
 - `POST /admin/products/:id` with `title`, `subtitle`, `description`, `status`: the product row
