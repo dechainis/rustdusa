@@ -12,6 +12,7 @@
 //! - `REDIS_URL`: Medusa's Redis, where the events of the writes served here are published
 //! - `RUSTDUSA_DB_POOL`: Postgres connections (default 10, as Medusa's)
 //! - `RUSTDUSA_PORTED=off`: kill switch, forward everything to Medusa
+//! - `RUSTDUSA_WORKER=on`: also consume Medusa's event bus queue (see [`worker`]); off by default
 
 mod auth;
 mod auth_routes;
@@ -24,6 +25,7 @@ mod model;
 mod proxy;
 mod store;
 mod totals;
+mod worker;
 
 use axum::{
     Router,
@@ -76,6 +78,13 @@ async fn main() {
             .filter(|url| !url.is_empty())
             .and_then(|url| events::Events::new(&url).ok()),
     });
+
+    if worker::enabled() {
+        match std::env::var("REDIS_URL").ok().filter(|url| !url.is_empty()) {
+            Some(url) => worker::spawn(&url).expect("RUSTDUSA_WORKER: REDIS_URL"),
+            None => eprintln!("RUSTDUSA_WORKER=on needs REDIS_URL: the worker is not started"),
+        }
+    }
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
