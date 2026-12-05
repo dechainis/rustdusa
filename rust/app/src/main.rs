@@ -117,6 +117,10 @@ fn router(state: Shared) -> Router {
             "/store/carts/{id}/shipping-methods",
             write("POST", store::cart_shipping::add),
         )
+        .route(
+            "/store/carts/{id}/complete",
+            write("POST", store::cart_complete::complete),
+        )
         // ported: POST, DELETE
         .route(
             "/store/carts/{id}/line-items/{line_id}",
@@ -148,6 +152,7 @@ fn router(state: Shared) -> Router {
             axum::routing::any(store::customer_writes::address),
         )
         .route("/store/orders", read(store::orders::list))
+        .route("/store/orders/{id}", read(store::orders::retrieve))
         .route(
             "/store/shipping-options",
             read(store::shipping_options::list),

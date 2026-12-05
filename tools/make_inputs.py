@@ -532,3 +532,39 @@ write("zzz-customer-writes.jsonl", [
      {"email": "zzz-1@example.com"}),
     ("create customer no token", "POST", "/store/customers", KEY, {"email": "zzz-2@example.com"}),
 ])
+
+# Completing a cart and reading the order (rust/app/src/store/cart_complete.rs, orders.rs). Named
+# zzzzz- so it records after every other file. A cart that completes needs a payment session made
+# during the run, whose collection id no input can name: scenarios/checkout.json covers the order
+# created in Rust. Here: the fixture's order read (its own columns and summary in Rust, totals and
+# items left to Medusa), the completed cart completed again (the workflow's second run answers its
+# order), and the carts the workflow refuses, as the files before leave them (CART_READY has a
+# collection without a session, CART_ITEMS no shipping method). The last case is the refused
+# completion of CART_READY.
+order = "/store/orders/${ORDER}"
+done = "/store/carts/${CART_DONE}/complete"
+write("zzzzz-complete.jsonl", [
+    ("order columns", "GET", order + "?fields=id,email,display_id,status,currency_code,metadata,created_at", KEY,
+     None),
+    ("order summary and statuses", "GET",
+     order + "?fields=summary,payment_status,fulfillment_status,customer_id,sales_channel_id,region_id", KEY, None),
+    ("order version dropped", "GET", order + "?fields=version,custom_display_id,updated_at", KEY, None),
+    ("order default fields", "GET", order, KEY, None),
+    ("order total", "GET", order + "?fields=id,total", KEY, None),
+    ("order plus email", "GET", order + "?fields=%2Bemail", KEY, None),
+    ("order items", "GET", order + "?fields=id,*items", KEY, None),
+    ("order payment collections", "GET", order + "?fields=id,payment_collections.id", KEY, None),
+    ("order missing", "GET", "/store/orders/order_missing?fields=id", KEY, None),
+    ("order unknown query", "GET", order + "?fields=id&limit=1", KEY, None),
+    ("order logged in", "GET", order + "?fields=id", AUTH, None),
+    ("order no key", "GET", order + "?fields=id", {}, None),
+    ("complete done cart columns", "POST", done + "?fields=id,display_id,email,summary,payment_status", KEY, None),
+    ("complete done cart id", "POST", done + "?fields=id", KEY, None),
+    ("complete done cart default", "POST", done, KEY, None),
+    ("complete done cart total", "POST", done + "?fields=id,total", KEY, None),
+    ("complete done cart logged in", "POST", done + "?fields=id", AUTH, None),
+    ("complete done cart body", "POST", done + "?fields=id", KEY, {"idempotency_key": "x"}),
+    ("complete missing cart", "POST", "/store/carts/cart_missing/complete", KEY, None),
+    ("complete cart without method", "POST", "/store/carts/${CART_ITEMS}/complete", KEY, None),
+    ("complete cart without session", "POST", "/store/carts/${CART_READY}/complete", KEY, None),
+])
