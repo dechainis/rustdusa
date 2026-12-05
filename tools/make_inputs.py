@@ -323,3 +323,47 @@ write("zz-shipping-options.jsonl", [
     ("providers order", "GET", pp + "${REGION}&order=id", KEY, None),
     ("providers star", "GET", pp + "${REGION}&fields=*", KEY, None),
 ])
+
+# Adding a variant already in the cart (the merge of getLineItemActionsStep) and creating a cart
+# with items (rust/app/src/store/cart_items.rs). Named zz-z so it records last (one reset for
+# all): its writes on the fixture carts change nothing another file sees. The merges go to
+# CART_EMPTY, which the files before leave with one gift wrap item (no metadata) and shorts items
+# with and without metadata; the new carts are its own.
+V["VARIANT_M"] = sql("select id from product_variant where sku = 'SHORTS-M'")
+V["VARIANT_S"] = sql("select id from product_variant where sku = 'SHORTS-S'")
+add = lambda variant, quantity: {"variant_id": "${" + variant + "}", "quantity": quantity}
+items = lambda *pairs: [add(v, q) for v, q in pairs]
+cart = lambda *pairs: {"region_id": "${REGION}", "items": items(*pairs)}
+# The answers of the merges leave the items out (`fields=id,total`): CART_EMPTY's rows have been
+# updated many times by then, and where Postgres puts an updated row (the order of a cart's items,
+# which Medusa reads with no ORDER BY) depends on page pruning, which other connections to the
+# server can delay. The scenario cart-merge checks the whole answer on fresh carts. Creating a
+# cart with one variant twice (two items in one millisecond, whose second ULID differs between
+# Medusa runs) is also left to that scenario.
+merge = "/store/carts/${CART_EMPTY}/line-items?fields=id,total"
+write("zz-zcart-merge.jsonl", [
+    ("merge unmanaged", "POST", merge, KEY, add("VARIANT_WRAP", 2)),
+    ("merge with item subtotal", "POST", merge + ",item_subtotal", KEY, add("VARIANT_WRAP", 1)),
+    ("merge beside item with metadata", "POST", merge, KEY, add("VARIANT", 1)),
+    ("merge with metadata", "POST", merge, KEY, {"variant_id": "${VARIANT_WRAP}", "quantity": 1, "metadata": {"gift": True}}),
+    ("merge past the stock", "POST", merge, KEY, add("VARIANT", 999997)),
+    ("merge past a million", "POST", merge, KEY, add("VARIANT_WRAP", 1000000)),
+    ("merge raw totals", "POST", "/store/carts/${CART_EMPTY}/line-items?fields=id,raw_total", KEY, add("VARIANT_WRAP", 1)),
+    ("merge on completed cart", "POST", "/store/carts/${CART_DONE}/line-items?fields=id,total", KEY, add("VARIANT_WRAP", 1)),
+    ("merge on cart with address", "POST", "/store/carts/${CART_READY}/line-items?fields=id,total", KEY, add("VARIANT_WRAP", 1)),
+    ("read after merges", "GET", "/store/carts/${CART_EMPTY}?fields=id,total,item_subtotal", KEY, None),
+    ("create with item", "POST", "/store/carts", KEY, cart(("VARIANT_S", 2))),
+    ("create with two items", "POST", "/store/carts", KEY, cart(("VARIANT_S", 1), ("VARIANT_WRAP", 3))),
+    ("create with items and fields", "POST", "/store/carts?fields=id,total,*items", KEY,
+     cart(("VARIANT_WRAP", 1), ("VARIANT_M", 2))),
+    ("create with no items", "POST", "/store/carts", KEY, {"region_id": "${REGION}", "items": []}),
+    ("create with item metadata", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "${VARIANT_WRAP}", "quantity": 1, "metadata": {"a": 1}}]}),
+    ("create past the stock", "POST", "/store/carts", KEY, cart(("VARIANT_M", 999998))),
+    ("create with draft product", "POST", "/store/carts", KEY, cart(("VARIANT_DRAFT", 1))),
+    ("create with missing variant", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "variant_missing", "quantity": 1}]}),
+    ("create with zero", "POST", "/store/carts", KEY, cart(("VARIANT_WRAP", 0))),
+    ("create with items and email", "POST", "/store/carts", KEY,
+     {**cart(("VARIANT_WRAP", 1)), "email": "zz-merge@example.com"}),
+])

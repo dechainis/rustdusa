@@ -17,12 +17,13 @@
 //! `raw_*` totals (the decimal behind each number) go to Medusa.
 //!
 //! Creating a cart is Medusa's `createCartWorkflow`, for the request a storefront starts with: a
-//! body of `{ "region_id": ... }`, no customer. It inserts the cart (the region's currency, the
-//! publishable key's sales channel), publishes `cart.cart.created` and `cart.created` on Medusa's
-//! bus ([`crate::events`]), and answers the cart as a read would. Anything more in the body
-//! (items, an email, addresses, promotions), a logged-in customer, a key with several sales
-//! channels, or a region with a single country (Medusa then creates a shipping address) goes to
-//! Medusa.
+//! body of `{ "region_id": ... }`, optionally with `items` (see `cart_items::create_items`), no
+//! customer. It inserts the cart (the region's currency, the publishable key's sales channel) and
+//! its items, publishes `cart.cart.created`, a `cart.line-item.created` per item and
+//! `cart.created` on Medusa's bus ([`crate::events`]), and answers the cart as a read would.
+//! Anything more in the body (an email, addresses, promotions), a logged-in customer, a key with
+//! several sales channels, or a region with a single country (Medusa then creates a shipping
+//! address) goes to Medusa.
 
 use super::{answerable, is_id, new_id, or_forward, plain_query, reply, take_fields};
 use crate::{
@@ -105,24 +106,31 @@ async fn create_cart(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    // What this route understands: an anonymous request with a JSON body of only a region.
+    // What this route understands: an anonymous request with a JSON body of a region and,
+    // optionally, items.
     let anonymous =
         !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("application/json"));
-    let region_id = serde_json::from_slice::<Value>(body).ok().and_then(|v| {
+    // `items`, when given: see `cart_items::create_items`.
+    let body = serde_json::from_slice::<Value>(body).ok().and_then(|v| {
         let body = v.as_object()?;
         let region = body.get("region_id")?.as_str()?;
-        (body.len() == 1 && is_id(region)).then(|| region.to_owned())
+        let items = match body.get("items") {
+            None => Vec::new(),
+            Some(items) => super::cart_items::create_items(items)?,
+        };
+        (body.len() == 1 + usize::from(body.contains_key("items")) && is_id(region))
+            .then(|| (region.to_owned(), items))
     });
     let node = plain_query(query).and_then(|mut q| {
         let node = take_fields(&mut q, CONFIG);
         (q.is_empty() && !asks_for_raw(&node)).then_some(node)
     });
-    let (Some(events), Some(region_id), Some(node), true, true) =
-        (state.events.as_ref(), region_id, node, anonymous, is_json)
+    let (Some(events), Some((region_id, items)), Some(node), true, true) =
+        (state.events.as_ref(), body, node, anonymous, is_json)
     else {
         return Ok(None);
     };
@@ -166,6 +174,7 @@ async fn create_cart(
     let now = chrono::Utc::now();
     let now =
         now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000));
+    let mut tx = db.begin().await?;
     sqlx::query(
         "insert into cart (id, region_id, sales_channel_id, currency_code, created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $5)",
@@ -175,8 +184,13 @@ async fn create_cart(
     .bind(channel)
     .bind(&currency)
     .bind(now)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    let items = super::cart_items::insert_items(&mut tx, &id, &items, &currency, channel).await?;
+    let Some(items) = items else {
+        return Ok(None);
+    };
+    tx.commit().await?;
 
     // The module's own event, then the workflow's, in one group as Medusa releases them.
     let group = ulid::Ulid::new().to_string();
@@ -192,22 +206,24 @@ async fn create_cart(
     let workflow: Map<String, Value> = [("eventGroupId".to_owned(), group.as_str().into())]
         .into_iter()
         .collect();
-    let published = events
-        .emit(vec![
-            Event {
-                name: "cart.cart.created",
-                data: json!({ "id": id }),
-                metadata: module,
-                internal: true,
-            },
-            Event {
-                name: "cart.created",
-                data: json!({ "id": id }),
-                metadata: workflow,
-                internal: false,
-            },
-        ])
-        .await;
+    let mut published = vec![Event {
+        name: "cart.cart.created",
+        data: json!({ "id": id }),
+        metadata: module,
+        internal: true,
+    }];
+    published.extend(
+        items
+            .iter()
+            .map(|item| super::cart_items::line_item_event(item, "created", &group)),
+    );
+    published.push(Event {
+        name: "cart.created",
+        data: json!({ "id": id }),
+        metadata: workflow,
+        internal: false,
+    });
+    let published = events.emit(published).await;
     if let Err(err) = published {
         eprintln!("rustdusa: cart {id} created, but its events were not published: {err}");
     }

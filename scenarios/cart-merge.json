@@ -1,0 +1,136 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&region_id=${region}",
+      "capture": { "shorts": "products.0.variants.0.id" }
+    },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&region_id=${region}",
+      "capture": { "wrap": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart with items",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "items": [{ "variant_id": "${shorts}", "quantity": 1 }, { "variant_id": "${wrap}", "quantity": 2 }]
+      },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add same managed variant",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 2 }
+    },
+    {
+      "name": "add same unmanaged variant with fields",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,total,*items",
+      "body": { "variant_id": "${wrap}", "quantity": 3 }
+    },
+    {
+      "name": "add same variant with metadata",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 1, "metadata": { "gift": true } }
+    },
+    {
+      "name": "add same variant beside one with metadata",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 1 }
+    },
+    {
+      "name": "add more than the stock",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 999999 }
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}?fields=id,total,*items" },
+    {
+      "name": "create cart with an item with metadata",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${wrap}", "quantity": 1, "metadata": { "note": "x" } }] },
+      "capture": { "cart_meta": "cart.id" }
+    },
+    {
+      "name": "add variant whose only item has metadata",
+      "method": "POST",
+      "path": "/store/carts/${cart_meta}/line-items",
+      "body": { "variant_id": "${wrap}", "quantity": 1 }
+    },
+    {
+      "name": "add it again",
+      "method": "POST",
+      "path": "/store/carts/${cart_meta}/line-items",
+      "body": { "variant_id": "${wrap}", "quantity": 4 }
+    },
+    { "name": "read second cart", "path": "/store/carts/${cart_meta}" },
+    {
+      "name": "create cart with items and fields",
+      "method": "POST",
+      "path": "/store/carts?fields=id,total,*items",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${wrap}", "quantity": 5 }] }
+    },
+    {
+      "name": "create cart with one variant twice",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "items": [{ "variant_id": "${wrap}", "quantity": 1 }, { "variant_id": "${wrap}", "quantity": 1 }]
+      }
+    },
+    {
+      "name": "create cart with no items",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [] }
+    },
+    {
+      "name": "create cart with all the stock",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${shorts}", "quantity": 999999 }] }
+    },
+    {
+      "name": "variant with reservations",
+      "path": "/store/product-variants?sku=SHORTS-M",
+      "capture": { "reserved": "variants.0.id" }
+    },
+    {
+      "name": "create cart with more than the stock",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${reserved}", "quantity": 999998 }] }
+    },
+    {
+      "name": "create cart with one of it",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}", "items": [{ "variant_id": "${reserved}", "quantity": 1 }] },
+      "capture": { "cart_stock": "cart.id" }
+    },
+    {
+      "name": "merge past the stock",
+      "method": "POST",
+      "path": "/store/carts/${cart_stock}/line-items",
+      "body": { "variant_id": "${reserved}", "quantity": 999997 }
+    },
+    {
+      "name": "merge up to the stock",
+      "method": "POST",
+      "path": "/store/carts/${cart_stock}/line-items",
+      "body": { "variant_id": "${reserved}", "quantity": 999996 }
+    },
+    { "name": "read third cart", "path": "/store/carts/${cart_stock}?fields=id,total,*items" }
+  ]
+}

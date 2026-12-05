@@ -4,10 +4,14 @@
 //!
 //! - `POST /store/carts/:id/line-items` (`addToCartWorkflow`): an anonymous request with a body
 //!   of exactly `{ variant_id, quantity }` (a whole quantity above zero), on a plain cart (see
-//!   [`lock_cart`]) with no line item of that variant yet; for a variant of a published product
-//!   with one plain price in the cart's currency and, when it manages inventory, enough stock at
-//!   the sales channel's locations. Then Medusa's workflow comes down to one `cart_line_item`
-//!   row and two events.
+//!   [`lock_cart`]); for a variant of a published product with one plain price in the cart's
+//!   currency and, when it manages inventory, enough stock at the sales channel's locations.
+//!   With no item of that variant to merge into, Medusa's workflow comes down to one new
+//!   `cart_line_item` row and two events; with exactly one (`findMatchingLineItem`: no metadata,
+//!   no custom price) whose price stays the same, to that item's `quantity` and `updated_at`,
+//!   and `cart.line-item.updated` and `cart.updated`.
+//! - The items of `POST /store/carts` (`createCartWorkflow`), for `carts.rs`: [`create_items`]
+//!   and [`insert_items`].
 //! - `POST /store/carts/:id/line-items/:line_id` (`updateLineItemInCartWorkflow`): a body of
 //!   exactly `{ quantity }` (a whole number above zero, other than the item's), on a plain cart,
 //!   for an item without a custom price, compare-at price, tax lines or adjustments, whose
@@ -109,11 +113,10 @@ fn quantity(v: &Value) -> Option<i64> {
 /// (the request goes to Medusa) when the cart is missing or anything would make the workflow do
 /// more than touch its line items: completed, a shipping address (tax lines), a locale
 /// (translations), a shipping method, a payment collection, a promotion, an automatic promotion
-/// in the store, no region or sales channel, or (`variant`) a line item of that variant already.
+/// in the store, no region or sales channel.
 async fn lock_cart(
     tx: &mut Transaction<'_, Postgres>,
     cart_id: &str,
-    variant: Option<&str>,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
     let cart = sqlx::query(
         "select c.region_id, c.currency_code, c.sales_channel_id, \
@@ -121,13 +124,10 @@ async fn lock_cart(
            or exists(select 1 from cart_shipping_method m where m.cart_id = c.id and m.deleted_at is null) \
            or exists(select 1 from cart_payment_collection l where l.cart_id = c.id and l.deleted_at is null) \
            or exists(select 1 from cart_promotion l where l.cart_id = c.id and l.deleted_at is null) \
-           or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) \
-           or exists(select 1 from cart_line_item i where i.cart_id = c.id and i.variant_id = $2 \
-                     and i.deleted_at is null) as more \
+           or exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null) as more \
          from cart c where c.id = $1 and c.deleted_at is null for update of c",
     )
     .bind(cart_id)
-    .bind(variant)
     .fetch_optional(&mut **tx)
     .await?;
     let Some(cart) = cart else {
@@ -226,41 +226,47 @@ fn now() -> chrono::DateTime<chrono::Utc> {
     now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
 }
 
+/// The cart module's own event on a line item, `cart.line-item.<action>`, in the event group
+/// `group`.
+pub(super) fn line_item_event(item_id: &str, action: &'static str, group: &str) -> Event {
+    let name = match action {
+        "created" => "cart.line-item.created",
+        "updated" => "cart.line-item.updated",
+        _ => "cart.line-item.deleted",
+    };
+    let metadata: Map<String, Value> = [
+        ("source", "cart"),
+        ("object", "line-item"),
+        ("action", action),
+        ("eventGroupId", group),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.into()))
+    .collect();
+    Event {
+        name,
+        data: json!({ "id": item_id }),
+        metadata,
+        internal: true,
+    }
+}
+
 /// The cart module's event on a line item (`cart.line-item.<action>`), then the workflow's
 /// `cart.updated`, in one group as Medusa releases them.
 async fn publish(state: &Shared, cart_id: &str, item_id: &str, action: &'static str) {
     let Some(events) = state.events.as_ref() else {
         return;
     };
-    let name = match action {
-        "created" => "cart.line-item.created",
-        "updated" => "cart.line-item.updated",
-        _ => "cart.line-item.deleted",
-    };
     let group = ulid::Ulid::new().to_string();
-    let metadata = |pairs: &[(&str, &str)]| -> Map<String, Value> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).into()))
-            .collect()
-    };
     let published = events
         .emit(vec![
-            Event {
-                name,
-                data: json!({ "id": item_id }),
-                metadata: metadata(&[
-                    ("source", "cart"),
-                    ("object", "line-item"),
-                    ("action", action),
-                    ("eventGroupId", &group),
-                ]),
-                internal: true,
-            },
+            line_item_event(item_id, action, &group),
             Event {
                 name: "cart.updated",
                 data: json!({ "id": cart_id }),
-                metadata: metadata(&[("eventGroupId", &group)]),
+                metadata: [("eventGroupId".to_owned(), group.as_str().into())]
+                    .into_iter()
+                    .collect(),
                 internal: false,
             },
         ])
@@ -277,12 +283,9 @@ async fn add_item(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let item = serde_json::from_slice::<Value>(body).ok().and_then(|v| {
-        let body = v.as_object()?;
-        let variant = body.get("variant_id")?.as_str()?;
-        let quantity = quantity(body.get("quantity")?)?;
-        (body.len() == 2 && is_id(variant)).then(|| (variant.to_owned(), quantity))
-    });
+    let item = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| new_item(&v));
     let (Some(_), Some((variant_id, quantity)), Some(node), true) = (
         state.events.as_ref(),
         item,
@@ -296,10 +299,188 @@ async fn add_item(
     }
 
     let mut tx = state.db.begin().await?;
-    let Some((currency, channel)) = lock_cart(&mut tx, cart_id, Some(&variant_id)).await? else {
+    let Some((currency, channel)) = lock_cart(&mut tx, cart_id).await? else {
         return Ok(None);
     };
 
+    // `getLineItemPricingQuantitiesStep` and `getLineItemActionsStep`: the cart's live items of
+    // the variant (`lineItemFieldsForMerging`), and the one `findMatchingLineItem` picks for an
+    // item without a custom price or metadata (the body has neither): no custom price and no
+    // metadata (`null` or `{}`, both absent to `isPresent`). Medusa takes the first match in the
+    // order the rows come, with no ORDER BY: two matches go to Medusa.
+    let existing = sqlx::query(
+        "select i.id, i.quantity, i.unit_price::text as unit_price, i.raw_unit_price, \
+           i.is_tax_inclusive, \
+           not i.is_custom_price and (i.metadata is null or i.metadata = '{}'::jsonb \
+             or i.metadata = 'null'::jsonb) as matches, \
+           i.compare_at_unit_price is null and i.raw_compare_at_unit_price is null \
+           and not exists(select 1 from cart_line_item_tax_line t \
+                          where t.item_id = i.id and t.deleted_at is null) \
+           and not exists(select 1 from cart_line_item_adjustment a \
+                          where a.item_id = i.id and a.deleted_at is null) as plain \
+         from cart_line_item i \
+         where i.cart_id = $1 and i.variant_id = $2 and i.deleted_at is null",
+    )
+    .bind(cart_id)
+    .bind(&variant_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let matching: Vec<_> = existing
+        .iter()
+        .filter(|i| i.get::<bool, _>("matches"))
+        .collect();
+    let (item_id, action) = match matching.as_slice() {
+        // `createLineItemsStep`.
+        [] => match insert_item(&mut tx, cart_id, &variant_id, quantity, &currency, &channel)
+            .await?
+        {
+            Some(id) => (id, "created"),
+            None => return Ok(None),
+        },
+        // `updateLineItemsStep`.
+        [item] => {
+            let total = i64::from(item.get::<i32, _>("quantity")) + quantity;
+            if !item.get::<bool, _>("plain")
+                || total > 1_000_000
+                || !merge_item(&mut tx, item, &variant_id, total, &currency, &channel).await?
+            {
+                return Ok(None);
+            }
+            (item.get::<String, _>("id"), "updated")
+        }
+        _ => return Ok(None),
+    };
+    tx.commit().await?;
+
+    publish(state, cart_id, &item_id, action).await;
+    carts::answer_cart(state, cart_id, &node, headers, query)
+        .await
+        .map(Some)
+}
+
+/// An item of an add-to-cart or create-cart body this port takes: exactly `{ variant_id,
+/// quantity }`, a whole quantity from 1 to a million. Metadata, which takes part in the merge
+/// (`findMatchingLineItem`), goes to Medusa.
+pub(super) fn new_item(v: &Value) -> Option<(String, i64)> {
+    let body = v.as_object()?;
+    let variant = body.get("variant_id")?.as_str()?;
+    let quantity = quantity(body.get("quantity")?)?;
+    (body.len() == 2 && is_id(variant)).then(|| (variant.to_owned(), quantity))
+}
+
+/// The `items` of a `POST /store/carts` body this port takes: one to twenty items of
+/// [`new_item`], each of its own variant. `createCartWorkflow` does not merge items (two of one
+/// variant make two line items, each priced and stock-checked for its own quantity); that, and an
+/// empty list, go to Medusa.
+pub(super) fn create_items(items: &Value) -> Option<Vec<(String, i64)>> {
+    let items = items
+        .as_array()
+        .filter(|items| (1..=20).contains(&items.len()))?
+        .iter()
+        .map(new_item)
+        .collect::<Option<Vec<_>>>()?;
+    let distinct = items
+        .iter()
+        .enumerate()
+        .all(|(i, (variant, _))| items[..i].iter().all(|(other, _)| other != variant));
+    distinct.then_some(items)
+}
+
+/// The line items `createCartWorkflow` creates with a new cart (`createCartsStep`), in the
+/// order of the body: their ids, or `None` (the request goes to Medusa, and the caller drops its
+/// transaction with the cart in it) when one is not [`insert_item`]'s case or the store has an
+/// automatic promotion (`updateCartPromotionsWorkflow` would apply it to the items).
+pub(super) async fn insert_items(
+    tx: &mut Transaction<'_, Postgres>,
+    cart_id: &str,
+    items: &[(String, i64)],
+    currency: &str,
+    channel: &str,
+) -> Result<Option<Vec<String>>, sqlx::Error> {
+    if items.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let automatic: bool = sqlx::query_scalar(
+        "select exists(select 1 from promotion p where p.is_automatic and p.deleted_at is null)",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if automatic {
+        return Ok(None);
+    }
+    let mut ids = Vec::with_capacity(items.len());
+    for (variant_id, quantity) in items {
+        match insert_item(tx, cart_id, variant_id, *quantity, currency, channel).await? {
+            Some(id) => ids.push(id),
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(ids))
+}
+
+/// The merge of `getLineItemActionsStep`: the matching item gets the summed quantity, and
+/// `updateLineItemsStep` also writes the variant's price for that quantity, its
+/// `is_tax_inclusive`, and the item's own compare-at price. Done here only when that price is
+/// the one the item already has (one plain price, no compare-at price), so only `quantity` and
+/// `updated_at` change; `confirmVariantInventoryWorkflow` checks the stock for the whole new
+/// quantity. False (the request goes to Medusa) for anything else.
+async fn merge_item(
+    tx: &mut Transaction<'_, Postgres>,
+    item: &sqlx::postgres::PgRow,
+    variant_id: &str,
+    total: i64,
+    currency: &str,
+    channel: &str,
+) -> Result<bool, sqlx::Error> {
+    let variant = sqlx::query(
+        "select v.manage_inventory, v.allow_backorder from product_variant v \
+         join product p on p.id = v.product_id and p.deleted_at is null \
+         where v.id = $1 and v.deleted_at is null and p.status = 'published'",
+    )
+    .bind(variant_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(variant) = variant else {
+        return Ok(false);
+    };
+    // `getVariantsAndItemsWithPrices` prices the variant for the summed quantity.
+    let Some((unit_price, tax_inclusive)) = plain_price(tx, variant_id, currency, total).await?
+    else {
+        return Ok(false);
+    };
+    let same_price = item.get::<String, _>("unit_price") == unit_price
+        && item.get::<Value, _>("raw_unit_price")
+            == json!({ "value": unit_price, "precision": 20 })
+        && item.get::<bool, _>("is_tax_inclusive") == tax_inclusive;
+    if !same_price
+        || variant.get::<bool, _>("manage_inventory")
+            && (variant.get::<bool, _>("allow_backorder")
+                || !enough_stock(tx, variant_id, channel, total).await?)
+    {
+        return Ok(false);
+    }
+    sqlx::query("update cart_line_item set quantity = $2, updated_at = $3 where id = $1")
+        .bind(item.get::<String, _>("id"))
+        .bind(total as i32)
+        .bind(now())
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
+}
+
+/// A new line item of `variant_id` in the cart, as `prepareLineItemData` builds it and the cart
+/// module inserts it (`createLineItemsStep`, or the items of `createCartsStep`): for a variant of
+/// a published product with one plain price in `currency` and, when it manages inventory, the
+/// stock for `quantity` at the locations of `channel` (no backorders). Its id, or `None` (the
+/// request goes to Medusa, and the caller drops its transaction) for anything else.
+pub(super) async fn insert_item(
+    tx: &mut Transaction<'_, Postgres>,
+    cart_id: &str,
+    variant_id: &str,
+    quantity: i64,
+    currency: &str,
+    channel: &str,
+) -> Result<Option<String>, sqlx::Error> {
     // The variant with its product, as `prepareLineItemData` reads them.
     let variant = sqlx::query(
         "select v.title as variant_title, v.sku, v.barcode, v.thumbnail as variant_thumbnail, \
@@ -318,25 +499,24 @@ async fn add_item(
          left join product_collection col on col.id = p.collection_id and col.deleted_at is null \
          where v.id = $1 and v.deleted_at is null",
     )
-    .bind(&variant_id)
-    .fetch_optional(&mut *tx)
+    .bind(variant_id)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some(variant) = variant.filter(|v| v.get::<String, _>("status") == "published") else {
         return Ok(None);
     };
     let Some((unit_price, tax_inclusive)) =
-        plain_price(&mut tx, &variant_id, &currency, quantity).await?
+        plain_price(tx, variant_id, currency, quantity).await?
     else {
         return Ok(None);
     };
     if variant.get::<bool, _>("manage_inventory")
         && (variant.get::<bool, _>("allow_backorder")
-            || !enough_stock(&mut tx, &variant_id, &channel, quantity).await?)
+            || !enough_stock(tx, variant_id, channel, quantity).await?)
     {
         return Ok(None);
     }
 
-    // `createLineItemsStep`.
     let item_id = new_id("cali");
     sqlx::query(
         "insert into cart_line_item (id, cart_id, title, subtitle, thumbnail, quantity, variant_id, \
@@ -357,7 +537,7 @@ async fn add_item(
             .or(variant.get::<Option<String>, _>("thumbnail")),
     )
     .bind(quantity as i32)
-    .bind(&variant_id)
+    .bind(variant_id)
     .bind(variant.get::<String, _>("product_id"))
     .bind(variant.get::<Option<String>, _>("description"))
     .bind(variant.get::<Option<String>, _>("subtitle"))
@@ -374,14 +554,9 @@ async fn add_item(
     .bind(now())
     .bind(variant.get::<Option<String>, _>("type_id"))
     .bind(variant.get::<bool, _>("is_giftcard"))
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
-
-    publish(state, cart_id, &item_id, "created").await;
-    carts::answer_cart(state, cart_id, &node, headers, query)
-        .await
-        .map(Some)
+    Ok(Some(item_id))
 }
 
 /// The live line item `item_id` of the cart, when it has no tax line or adjustment (whose rows
@@ -437,7 +612,7 @@ async fn update_item(
     }
 
     let mut tx = state.db.begin().await?;
-    let Some((currency, channel)) = lock_cart(&mut tx, cart_id, None).await? else {
+    let Some((currency, channel)) = lock_cart(&mut tx, cart_id).await? else {
         return Ok(None);
     };
     let Some(item) = plain_item(&mut tx, cart_id, item_id).await? else {
@@ -519,7 +694,7 @@ async fn delete_item(
     }
 
     let mut tx = state.db.begin().await?;
-    if lock_cart(&mut tx, cart_id, None).await?.is_none()
+    if lock_cart(&mut tx, cart_id).await?.is_none()
         || plain_item(&mut tx, cart_id, item_id).await?.is_none()
     {
         return Ok(None);

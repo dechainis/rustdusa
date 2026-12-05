@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/store/carts"
+body = '{"region_id": "reg_01M91AJXKQWFGN88T26093YWRB", "items": [{"variant_id": "variant_01M91AJXTWXME74FF0VR8EJ56A", "quantity": 1}, {"variant_id": "variant_01M91CWEBV2B3FQY7JX6S2PHYN", "quantity": 3}]}'
+
+[request.headers]
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

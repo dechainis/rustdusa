@@ -363,6 +363,26 @@
     "zz-store-reads-073-orders-no-token",
     "zz-store-reads-074-order-by-id",
     "zz-store-reads-075-product-logged-in",
-    "zz-store-reads-076-variant-logged-in"
+    "zz-store-reads-076-variant-logged-in",
+    "zz-zcart-merge-001-merge-unmanaged",
+    "zz-zcart-merge-002-merge-with-item-subtotal",
+    "zz-zcart-merge-003-merge-beside-item-with-metadata",
+    "zz-zcart-merge-004-merge-with-metadata",
+    "zz-zcart-merge-005-merge-past-the-stock",
+    "zz-zcart-merge-006-merge-past-a-million",
+    "zz-zcart-merge-007-merge-raw-totals",
+    "zz-zcart-merge-008-merge-on-completed-cart",
+    "zz-zcart-merge-009-merge-on-cart-with-address",
+    "zz-zcart-merge-010-read-after-merges",
+    "zz-zcart-merge-011-create-with-item",
+    "zz-zcart-merge-012-create-with-two-items",
+    "zz-zcart-merge-013-create-with-items-and-fields",
+    "zz-zcart-merge-014-create-with-no-items",
+    "zz-zcart-merge-015-create-with-item-metadata",
+    "zz-zcart-merge-016-create-past-the-stock",
+    "zz-zcart-merge-017-create-with-draft-product",
+    "zz-zcart-merge-018-create-with-missing-variant",
+    "zz-zcart-merge-019-create-with-zero",
+    "zz-zcart-merge-020-create-with-items-and-email"
   ]
 }
