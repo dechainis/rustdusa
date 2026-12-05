@@ -1,8 +1,8 @@
 # Taxes
 
 How Medusa 2.23 picks the tax lines of a cart, and what it writes. Ported in
-`rust/app/src/store/cart_taxes.rs` (and used by `cart_update.rs`) for the case where the lines
-come out empty; the rest declines.
+`rust/app/src/taxes.rs`, used by `store/cart_taxes.rs`, `store/cart_update.rs` and
+`store/cart_shipping.rs`.
 
 Sources (under `node_modules/@medusajs/`):
 - `tax/dist/services/tax-module-service.js`: `getTaxLines`, `getTaxRateQueryForItem`,
@@ -81,7 +81,10 @@ unit_price, currency_code }`, shipping methods as `{ id, shipping_option_id, uni
   `description` (the rate's name), `tax_rate_id`, `code`, `rate`, `provider_id`, `item_id` (or
   `shipping_method_id`), `data` (`null`); `metadata` `null`;
 - every other live tax line of the cart's items (shipping methods) is **soft-deleted**
-  (`deleted_at`, `updated_at`), even when the new line is the same rate.
+  (`deleted_at`, `updated_at`), even when the new line is the same rate. The delete goes through
+  the relation (`item: { cart_id }`, `shipping_method: { cart_id }`), which leaves out deleted
+  owners: the tax lines of a shipping method replaced by a newer one (the method is soft-deleted
+  alone) stay live for good. Seen in the recorded cases (`zzzz-store-taxes-rates-013`).
 - Events (the cart module's, from the ORM): `cart.line-item-tax-line.created` per new line,
   `cart.line-item-tax-line.deleted` per removed one (and the `shipping-method-tax-line` ones).
 - With no line and no existing line, nothing is written and no event is published.
@@ -114,21 +117,44 @@ The tax lines only carry the rate. Whether a price includes tax is the line item
 `is_tax_inclusive` (from the price preference of the currency or region at pricing time); the
 totals ([cart-totals.md](cart-totals.md)) divide a tax-inclusive price by `1 + sum of rates / 100`.
 
-## Ported
+## The fixture
 
-The case where the module gives no line and the cart has none: the country of the address has
-no live rate in any of its tax regions, and its region without a province, when there is one,
-uses `tp_system`. That holds for the plain store's fixture (seven tax regions, no rate). Then:
-- `POST /store/carts/:id/taxes` writes nothing: answered when anonymous, with no body or `{}`, a
-  query of only `fields`, on an open cart with a live shipping address with a country (lower
-  case), no locale, no payment collection and no live tax line on its items or shipping methods.
-- A forced refresh on `POST /store/carts/:id` sets no line (see `cart_update.rs`).
+`reference/src/scripts/seed-taxes.ts` (run by `tools/make-fixture.sh`; `--taxes-only` added it
+to the committed fixture without changing any id) puts every rate in Italy, a country of the
+region no other case or scenario ships to:
+- `it` (the starter's region, `tp_system`): `IT-VAT` 22, the default; `IT-RED` 10, with a rule on
+  the product type Clothing (T-shirt, Sweatshirt);
+- `it-mi`, a province region of `it` (no provider: a province region may not have one, the
+  database refuses it): `IT-MI` 2.5, default and combinable;
+- a cart of its own (`metadata.fixture = "taxes"`): one item, two T-shirts, no address. One
+  item so that each recorded request writes at most one tax line per table: lines created in the
+  same millisecond get ULIDs in no stable order, which a case's effects cannot hold.
+
+Recorded (`rust/inputs/zzzz-store-taxes-rates.jsonl`, named to record last so that no other case's
+effects change): Rome gives the T-shirt 10 (the type rule beats the default); `IT-RM` (no
+province region) falls back to the country; a shipping method gets 22; the taxes route replaces
+both; a replaced method's lines stay live. Checked in `scenarios/cart-taxes.json` (several items,
+`IT-MI`): every item gets 2.5 plus the parent's best (10 or 22), two lines each, province first,
+and so does a shipping method. A cart answer that asks for a tax line level with `*` (and a total)
+writes `total`, `subtotal` and their raw twins on each tax line (ported in `carts.rs`); with the
+default fields the tax lines carry only their columns.
+
+## Ported (`rust/app/src/taxes.rs`)
+
+The context, the rates and the system provider's lines as above, and both writes:
+- `POST /store/carts/:id/taxes` (`cart_taxes.rs`): forced, every item and shipping method, set
+  (new rows, the old ones soft-deleted), the cart module's events
+  (`cart.line-item-tax-line.created|deleted`, `cart.shipping-method-tax-line.created|deleted`);
+- `POST /store/carts/:id` with a tax-relevant address change (`cart_update.rs`): not forced (the
+  region's `automatic_taxes`), the items (a cart with a shipping method declines there), set;
+  a new address without a country sets no line, so the old ones are soft-deleted;
+- `POST /store/carts/:id/shipping-methods` (`cart_shipping.rs`): `upsertTaxLinesWorkflow` for the
+  new method only, inserted; nothing deleted.
 
 ## Left to Medusa
 
-Any rate for the country (default or with rules, in a province region or not), another provider,
-existing tax lines (they would be soft-deleted and replaced), a payment collection to refresh, a
-locale, carts without a country (Medusa's 400), completed or unknown carts. To port the rates,
-the fixture needs regions with rates (a default, a product rule, a province region with a
-combinable rate) so that the recorded cases and scenarios can check them; the lab steps above
-show what each writes.
+Another provider for the country region; two candidate rates with the same best score (the
+order Postgres returns the candidates in decides, there is no ORDER BY); soft-deleted rules; a
+country or province that is not ASCII (lower case differs between JavaScript and Postgres); gift
+card items; a payment collection to refresh; a locale (translated lines); carts without a
+country on the taxes route (Medusa's 400), completed or unknown carts.

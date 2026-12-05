@@ -24,21 +24,22 @@
 //! cart without a locale, payment collection, promotion or item adjustment, in a store without
 //! automatic promotions, whose region is live, for an option of the manual provider that the
 //! listing returns with a flat price; the cart's earlier shipping method (at most one) must be
-//! replaced (live option, same profile or none) and carry no adjustment. Taxes: none when the
-//! region does not compute them automatically or the address has no country; else the country
-//! must have no tax region, or one plain region (system provider, no province) with no rate or
-//! exactly one default rate without rules ([`tax_rate`]), which gives one tax line. Then the
-//! refresh writes nothing more, and this is one transaction that locks the cart row.
+//! replaced (live option, same profile or none) and carry no adjustment. Taxes
+//! (`upsertTaxLinesWorkflow` for the new method only): none when the region does not compute
+//! them automatically or the address has no country; else the tax module's lines for the
+//! method ([`crate::taxes`]), inserted beside the cart's other tax lines, which stay as they
+//! are. Then the refresh writes nothing more, and this is one transaction that locks the cart
+//! row.
 //!
 //! Left to Medusa: an array of options, `data`, `additional_data`, any error (unknown cart or
-//! option, completed cart, an option without price), calculated options, other providers, any
-//! other tax setup (provinces, several rates, rules), promotions, payment collections, methods of
-//! other shipping profiles kept beside the new one.
+//! option, completed cart, an option without price), calculated options, other providers, the
+//! tax setups [`crate::taxes`] declines, promotions, payment collections, methods of other
+//! shipping profiles kept beside the new one.
 
 use super::{
     answerable, cart_items, carts, is_id, js_number, new_id, or_forward, shipping_options,
 };
-use crate::{Shared, decimal::Dec, events::Event, medusa_http};
+use crate::{Shared, decimal::Dec, events::Event, medusa_http, taxes};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -51,8 +52,6 @@ use sqlx::Row;
 /// The only fulfillment provider whose `validateFulfillmentData` is known here: it gives back the
 /// method's data as it came.
 const MANUAL_PROVIDER: &str = "manual_manual";
-/// The tax provider every tax region of a plain Medusa uses (`tp_system`).
-const SYSTEM_TAX_PROVIDER: &str = "tp_system";
 
 pub async fn add(
     State(state): State<Shared>,
@@ -177,14 +176,14 @@ async fn add_method(
     let profile: Option<String> = option.get("shipping_profile_id");
 
     // `upsertTaxLinesWorkflow` for the new method: no tax line when the region does not compute
-    // taxes or the address has no country; otherwise what the tax module gives (see
-    // [`tax_rate`]).
-    let rate = match (automatic_taxes, &listed.address.country_code) {
-        (true, Some(country)) => match tax_rate(&mut tx, country).await? {
-            Some(rate) => rate,
-            None => return Ok(None),
-        },
-        _ => None,
+    // taxes or the address has no country; otherwise what the tax module gives.
+    let Some(ctx) = taxes::context(
+        automatic_taxes,
+        false,
+        listed.address.country_code.as_deref(),
+        listed.address.province_code.as_deref(),
+    ) else {
+        return Ok(None);
     };
 
     // The cart's shipping methods. Medusa removes those whose option has no profile or the
@@ -240,29 +239,24 @@ async fn add_method(
     .bind(now)
     .execute(&mut *tx)
     .await?;
-    // `upsertTaxLinesForItemsStep`: the system provider's line for the one rate.
-    let tax_line = match &rate {
-        None => None,
-        Some(rate_id) => {
-            let id = new_id("casmtxl");
-            sqlx::query(
-                "insert into cart_shipping_method_tax_line (id, description, tax_rate_id, code, \
-                   rate, provider_id, created_at, updated_at, shipping_method_id) \
-                 select $1, name, id, code, coalesce(rate, 0), 'system', $3, $3, $2 \
-                 from tax_rate where id = $4",
-            )
-            .bind(&id)
-            .bind(&method_id)
-            .bind(now)
-            .bind(rate_id)
-            .execute(&mut *tx)
-            .await?;
-            Some(id)
+    // `upsertTaxLinesForItemsStep`: the new method's lines (it has none to update).
+    let lines = match &ctx {
+        None => Vec::new(),
+        Some(ctx) => {
+            let method = taxes::Target::Method {
+                id: method_id.clone(),
+                shipping_option_id: Some(option_id.clone()),
+            };
+            match taxes::lines(&mut tx, ctx, &[method]).await? {
+                Some(lines) => lines,
+                None => return Ok(None),
+            }
         }
     };
+    let written = taxes::add(&mut tx, &[], &lines, now).await?;
     tx.commit().await?;
 
-    publish(events, cart_id, &method_id, &removed, tax_line.as_deref()).await;
+    publish(events, cart_id, &method_id, &removed, &written).await;
     carts::answer_cart(state, cart_id, &node, headers, query)
         .await
         .map(Some)
@@ -275,7 +269,7 @@ async fn publish(
     cart_id: &str,
     created: &str,
     removed: &[String],
-    tax_line: Option<&str>,
+    taxes: &taxes::Written,
 ) {
     let group = ulid::Ulid::new().to_string();
     let module = |object: &str, action: &str| -> Map<String, Value> {
@@ -303,14 +297,7 @@ async fn publish(
             internal: true,
         });
     }
-    if let Some(id) = tax_line {
-        published.push(Event {
-            name: "cart.shipping-method-tax-line.created",
-            data: json!({ "id": id }),
-            metadata: module("shipping_method_tax_line", "created"),
-            internal: true,
-        });
-    }
+    published.extend(taxes.events(&group));
     published.push(Event {
         name: "cart.updated",
         data: json!({ "id": cart_id }),
@@ -324,44 +311,6 @@ async fn publish(
             "rustdusa: cart {cart_id} shipping method added, but its events were not published: {err}"
         );
     }
-}
-
-/// The tax rate `getTaxLines` gives the new method for the address's country, as far as it is
-/// known here: `Some(None)` for no tax line (no tax region for the country, or its region has no
-/// rate), `Some(Some(rate id))` when the country has one live region (no province, no parent,
-/// the system provider) with exactly one rate, live, default and without rules; `None` (left to
-/// Medusa) for anything else (provinces, several rates, rules, other providers, deleted rows).
-async fn tax_rate(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    country: &str,
-) -> Result<Option<Option<String>>, sqlx::Error> {
-    let regions = sqlx::query(
-        "select id, deleted_at is null and province_code is null and parent_id is null \
-           and provider_id = $2 and country_code = lower($1) as plain \
-         from tax_region where lower(country_code) = lower($1)",
-    )
-    .bind(country)
-    .bind(SYSTEM_TAX_PROVIDER)
-    .fetch_all(&mut **tx)
-    .await?;
-    let region = match regions.as_slice() {
-        [] => return Ok(Some(None)),
-        [region] if region.get::<bool, _>("plain") => region.get::<String, _>("id"),
-        _ => return Ok(None),
-    };
-    let rates = sqlx::query(
-        "select t.id, t.deleted_at is null and t.is_default \
-           and not exists(select 1 from tax_rate_rule r where r.tax_rate_id = t.id) as plain \
-         from tax_rate t where t.tax_region_id = $1",
-    )
-    .bind(&region)
-    .fetch_all(&mut **tx)
-    .await?;
-    Ok(match rates.as_slice() {
-        [] => Some(None),
-        [rate] if rate.get::<bool, _>("plain") => Some(Some(rate.get("id"))),
-        _ => None,
-    })
 }
 
 #[cfg(test)]

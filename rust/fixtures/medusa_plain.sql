@@ -3212,6 +3212,7 @@ cart_01M91E1KN9NF7RH9B1PHC4VJXA	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3Y
 cart_01M91E1KSC79XXJ2MCT6811K4R	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3YB8SKXKYH28J7ZC4	\N	eur	\N	\N	\N	2026-12-04 21:05:59.084+00	2026-12-04 21:05:59.084+00	\N	\N	\N
 cart_01M91E1M79FXATZHQFBFG4Y6X2	reg_01M91AJXKQWFGN88T26093YWRB	cus_01M91E1MKV9PN51TFQ76YV5ACZ	sc_01M91AJXH3YB8SKXKYH28J7ZC4	shopper@example.com	eur	caaddr_01M91E1MM7SZBB20HFE7WVR3WQ	caaddr_01M91E1MM7VFK3SHNVJNJFDEGA	\N	2026-12-04 21:05:59.529+00	2026-12-04 21:05:59.943+00	\N	\N	\N
 cart_01M91E1N9QRG7EDGBVMA38PSM1	reg_01M91AJXKQWFGN88T26093YWRB	cus_01M91E1NN5WZDYCE99YDNVCGEK	sc_01M91AJXH3YB8SKXKYH28J7ZC4	buyer@example.com	eur	caaddr_01M91E1NNF3WHA2PWEHQ81130D	caaddr_01M91E1NNF1TF00XBVWWHHK743	\N	2026-12-04 21:06:00.631+00	2026-12-04 21:06:01.748+00	\N	2026-12-04 21:06:01.737+00	\N
+cart_01M9288E77MDW18DWQ8K5ME63J	reg_01M91AJXKQWFGN88T26093YWRB	\N	sc_01M91AJXH3YB8SKXKYH28J7ZC4	\N	eur	\N	\N	{"fixture": "taxes"}	2026-12-05 04:44:05.737+00	2026-12-05 04:44:05.737+00	\N	\N	\N
 \.
 
 
@@ -3238,6 +3239,7 @@ cali_01M91E1MB9CBD205SHZ3QJ7NZH	cart_01M91E1M79FXATZHQFBFG4Y6X2	Medusa Sweatshir
 cali_01M91E1MG4ZW25N6PF0V8EVCSY	cart_01M91E1M79FXATZHQFBFG4Y6X2	Medusa Shorts	M	https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png	3	variant_01M91AJXTW9BD5P7DWWD5A4XAD	prod_01M91AJXRFA4RWF0RXFTQ26Q3Q	Medusa Shorts	Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.	\N	\N	Basics	shorts	SHORTS-M	\N	M	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-04 21:05:59.812+00	2026-12-04 21:05:59.812+00	\N	\N	f	f
 cali_01M91E1NCXWE1WQS9TMG9JWY66	cart_01M91E1N9QRG7EDGBVMA38PSM1	Medusa Sweatshirt	XL	https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatshirt-vintage-front.png	1	variant_01M91AJXTW3V58D1V3DFD1CX03	prod_01M91AJXRFKPMX1J7WENXW75SH	Medusa Sweatshirt	Reimagine the feeling of a classic sweatshirt. With our cotton sweatshirt, everyday essentials no longer have to be ordinary.	\N	Clothing	Summer	sweatshirt	SWEATSHIRT-XL	\N	XL	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-04 21:06:00.733+00	2026-12-04 21:06:00.733+00	\N	ptyp_01M91CWE7D4R573Z3HG7GSPY2J	f	f
 cali_01M91E1NHNA5VPEZYYRJE9AHW2	cart_01M91E1N9QRG7EDGBVMA38PSM1	Medusa Shorts	M	https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png	3	variant_01M91AJXTW9BD5P7DWWD5A4XAD	prod_01M91AJXRFA4RWF0RXFTQ26Q3Q	Medusa Shorts	Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.	\N	\N	Basics	shorts	SHORTS-M	\N	M	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-04 21:06:00.885+00	2026-12-04 21:06:00.885+00	\N	\N	f	f
+cali_01M9288E78N5Y2MTS2B8PAC2CE	cart_01M9288E77MDW18DWQ8K5ME63J	Medusa T-Shirt	S / White	https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png	2	variant_01M91AJXTV84Z19WPTV2JKMB5D	prod_01M91AJXRFZXVF0CJKK0N5Y8C6	Medusa T-Shirt	Reimagine the feeling of a classic T-shirt. With our cotton T-shirts, everyday essentials no longer have to be ordinary.	\N	Clothing	Summer	t-shirt	SHIRT-S-WHITE	\N	S / White	\N	t	t	f	\N	\N	10	{"value": "10", "precision": 20}	{}	2026-12-05 04:44:05.737+00	2026-12-05 04:44:05.737+00	\N	ptyp_01M91CWE7D4R573Z3HG7GSPY2J	f	f
 \.
 
 
@@ -5313,6 +5315,9 @@ tp_system	t	2026-12-04 20:05:28.078+00	2026-12-04 20:05:28.078+00	\N
 --
 
 COPY public.tax_rate (id, rate, code, name, is_default, is_combinable, tax_region_id, metadata, created_at, updated_at, created_by, deleted_at) FROM stdin;
+txr_01M9288E3FYXEF97JZ01043WWE	22	IT-VAT	IVA	t	f	txreg_01M91AJXMHHWPN33SWTVN2Y9CN	\N	2026-12-05 04:44:05.616+00	2026-12-05 04:44:05.616+00	\N	\N
+txr_01M9288E3F3ZXPX55WE0HX5C93	10	IT-RED	IVA ridotta	f	f	txreg_01M91AJXMHHWPN33SWTVN2Y9CN	\N	2026-12-05 04:44:05.616+00	2026-12-05 04:44:05.616+00	\N	\N
+txr_01M9288E48HNS0RXVSV1RTBXR6	2.5	IT-MI	Milano	t	t	txreg_01M9288E43AZDAZB8PB01TWM91	\N	2026-12-05 04:44:05.64+00	2026-12-05 04:44:05.64+00	\N	\N
 \.
 
 
@@ -5321,6 +5326,7 @@ COPY public.tax_rate (id, rate, code, name, is_default, is_combinable, tax_regio
 --
 
 COPY public.tax_rate_rule (id, tax_rate_id, reference_id, reference, metadata, created_at, updated_at, created_by, deleted_at) FROM stdin;
+txrule_01M9288E3F8T5GGEQKK43REAYZ	txr_01M9288E3F3ZXPX55WE0HX5C93	ptyp_01M91CWE7D4R573Z3HG7GSPY2J	product_type	\N	2026-12-05 04:44:05.616+00	2026-12-05 04:44:05.616+00	\N	\N
 \.
 
 
@@ -5336,6 +5342,7 @@ txreg_01M91AJXMHQ86E6BCS0BNV5CYR	tp_system	se	\N	\N	\N	2026-12-04 20:05:31.921+0
 txreg_01M91AJXMH953KTADQZBQSQXEJ	tp_system	fr	\N	\N	\N	2026-12-04 20:05:31.921+00	2026-12-04 20:05:31.921+00	\N	\N
 txreg_01M91AJXMHKEVT7G3WF03JDX4G	tp_system	es	\N	\N	\N	2026-12-04 20:05:31.921+00	2026-12-04 20:05:31.921+00	\N	\N
 txreg_01M91AJXMHHWPN33SWTVN2Y9CN	tp_system	it	\N	\N	\N	2026-12-04 20:05:31.921+00	2026-12-04 20:05:31.921+00	\N	\N
+txreg_01M9288E43AZDAZB8PB01TWM91	\N	it	it-mi	txreg_01M91AJXMHHWPN33SWTVN2Y9CN	\N	2026-12-05 04:44:05.635+00	2026-12-05 04:44:05.635+00	\N	\N
 \.
 
 

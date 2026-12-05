@@ -578,6 +578,19 @@
     "zzz-zpayment-collections-015-session-no-provider",
     "zzz-zpayment-collections-016-session-extra-field",
     "zzz-zpayment-collections-017-session-logged-in",
-    "zzz-zpayment-collections-018-session-missing-collection"
+    "zzz-zpayment-collections-018-session-missing-collection",
+    "zzzz-store-taxes-rates-001-taxes-without-address",
+    "zzzz-store-taxes-rates-002-address-in-italy",
+    "zzzz-store-taxes-rates-003-read-after-italy",
+    "zzzz-store-taxes-rates-004-taxes-again",
+    "zzzz-store-taxes-rates-005-taxes-with-item-totals",
+    "zzzz-store-taxes-rates-006-metadata-keeps-tax-lines",
+    "zzzz-store-taxes-rates-007-province-without-region",
+    "zzzz-store-taxes-rates-008-shipping-method-with-taxes",
+    "zzzz-store-taxes-rates-009-replace-taxed-shipping-method",
+    "zzzz-store-taxes-rates-010-taxes-with-shipping-method",
+    "zzzz-store-taxes-rates-011-taxes-logged-in",
+    "zzzz-store-taxes-rates-012-read-after-taxes",
+    "zzzz-store-taxes-rates-013-address-on-taxed-cart-with-method"
   ]
 }

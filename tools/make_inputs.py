@@ -10,6 +10,7 @@
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
   zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
   zz-store-shipping-methods.jsonl  choosing a shipping method, after the chain above
+  zzzz-store-taxes-rates.jsonl  tax lines with rates, on a cart of its own
   zzz-customer-writes.jsonl  the logged-in customer's updates and addresses, recorded last
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
@@ -587,4 +588,33 @@ write("zz-admin-basics.jsonl", [
     ("users origin", "GET", "/admin/users", {**ADMIN, "origin": "http://localhost:9000"}, None),
     ("me unknown user", "GET", "/admin/users/me",
      {"authorization": "Bearer " + jwt({**admin_claims, "actor_id": "user_missing"})}, None),
+])
+
+# Tax lines with rates (rust/app/src/taxes.rs, used by cart_update.rs, cart_taxes.rs and
+# cart_shipping.rs). The fixture's rates are all in Italy (reference/src/scripts/seed-taxes.ts),
+# where no other file ships, and the cart is its own (CART_TAX: one item, two T-shirts of type
+# Clothing; no address), so these cases see nothing the files before them write; named zzzz- to
+# record last, so no case of theirs sees these writes in its effects (a case's effects are
+# everything written since the reset). Each request writes at most one tax line per table: rows
+# created in one millisecond get ULIDs in no stable order. Several items and a combinable
+# province (two lines per item) are checked by scenarios/cart-taxes.json.
+V["CART_TAX"] = first("cart", "metadata->>'fixture' = 'taxes'")
+ct = "/store/carts/${CART_TAX}"
+rome = {"first_name": "Ana", "address_1": "Via Roma 1", "city": "Roma", "country_code": "it", "postal_code": "00184"}
+lines = "?fields=id,total,tax_total,item_tax_total,shipping_tax_total,*items.tax_lines,*shipping_methods.tax_lines"
+write("zzzz-store-taxes-rates.jsonl", [
+    ("taxes without address", "POST", ct + "/taxes", KEY, None),
+    ("address in italy", "POST", ct, KEY, {"shipping_address": rome}),
+    ("read after italy", "GET", ct + lines, KEY, None),
+    ("taxes again", "POST", ct + "/taxes", KEY, None),
+    ("taxes with item totals", "POST", ct + "/taxes?fields=id,total,*items", KEY, None),
+    ("metadata keeps tax lines", "POST", ct + lines, KEY, {"metadata": {"step": "taxes"}}),
+    ("province without region", "POST", ct + lines, KEY,
+     {"shipping_address": {**rome, "city": "Milano", "postal_code": "20121", "province": "IT-RM"}}),
+    ("shipping method with taxes", "POST", ct + "/shipping-methods" + lines, KEY, {"option_id": "${SO_STANDARD}"}),
+    ("replace taxed shipping method", "POST", ct + "/shipping-methods", KEY, {"option_id": "${SO_EXPRESS}"}),
+    ("taxes with shipping method", "POST", ct + "/taxes" + lines, KEY, None),
+    ("taxes logged in", "POST", ct + "/taxes", AUTH, None),
+    ("read after taxes", "GET", ct, KEY, None),
+    ("address on taxed cart with method", "POST", ct + lines, KEY, {"shipping_address": rome}),
 ])
