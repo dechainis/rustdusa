@@ -25,6 +25,7 @@ pub mod stock_locations;
 pub mod stores;
 pub mod tax_regions;
 pub mod users;
+pub mod users_writes;
 
 use crate::{
     Shared, auth,
