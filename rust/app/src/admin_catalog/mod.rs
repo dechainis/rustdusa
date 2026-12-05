@@ -31,6 +31,7 @@ pub fn answerable(state: &Shared, headers: &HeaderMap) -> bool {
     state.ported
         && !medusa_http::needs_medusa(headers)
         && auth::bearer(headers, state.jwt_secret.as_deref(), "user").is_some()
+        && crate::admin::rbac_absent()
 }
 
 /// An admin route that lists or retrieves one kind of entity of the product module with no

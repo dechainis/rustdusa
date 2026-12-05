@@ -54,20 +54,33 @@ pub async fn admin_user(state: &Shared, headers: &HeaderMap) -> Option<auth::Aut
     (!rbac_installed(&state.db).await).then_some(user)
 }
 
+static RBAC: OnceLock<bool> = OnceLock::new();
+
 /// Whether the RBAC module is installed (its table exists). Checked once; a failed check counts
 /// as installed, so the routes forward.
 async fn rbac_installed(db: &sqlx::PgPool) -> bool {
-    static INSTALLED: OnceLock<bool> = OnceLock::new();
-    if let Some(&installed) = INSTALLED.get() {
+    if let Some(&installed) = RBAC.get() {
         return installed;
     }
     match sqlx::query_scalar::<_, bool>("select to_regclass('public.rbac_role') is not null")
         .fetch_one(db)
         .await
     {
-        Ok(installed) => *INSTALLED.get_or_init(|| installed),
+        Ok(installed) => *RBAC.get_or_init(|| installed),
         Err(_) => true,
     }
+}
+
+/// [`rbac_installed`] for the routes that check synchronously (`admin_catalog`, `admin_customers`):
+/// true only once the check ran and found no RBAC module. [`warm`] runs it at startup; until it
+/// has, those routes forward.
+pub fn rbac_absent() -> bool {
+    RBAC.get() == Some(&false)
+}
+
+/// Runs the RBAC check once, at startup.
+pub async fn warm(db: sqlx::PgPool) {
+    rbac_installed(&db).await;
 }
 
 /// What Medusa answers for a retrieve of a key that is not there.

@@ -97,6 +97,8 @@ async fn main() {
         }
     }
 
+    // The admin routes forward until the RBAC check ran (see `admin::rbac_absent`).
+    tokio::spawn(admin::warm(state.db.clone()));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("bind");

@@ -75,6 +75,7 @@ pub fn admin_actor(state: &Shared, headers: &HeaderMap) -> Option<auth::AuthCont
         return None;
     }
     auth::bearer(headers, state.jwt_secret.as_deref(), "user")
+        .filter(|_| crate::admin::rbac_absent())
 }
 
 /// `order` as the route would apply it: a plain column of the entity (`created_at`), ascending
