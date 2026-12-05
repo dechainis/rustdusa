@@ -240,7 +240,7 @@ pub(super) fn line_item_event(item_id: &str, action: &'static str, group: &str) 
     };
     let metadata: Map<String, Value> = [
         ("source", "cart"),
-        ("object", "line-item"),
+        ("object", "line_item"),
         ("action", action),
         ("eventGroupId", group),
     ]
