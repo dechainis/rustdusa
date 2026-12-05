@@ -1,0 +1,125 @@
+# Admin API reads of customers and marketing (rust/app/src/admin_customers/), compared with
+# tools/compare_reads.py --bearer <admin token>. rust/inputs/zz-admin-customers.jsonl records the
+# ones the fixture can answer; the rest were compared on a copy with groups, promotions,
+# campaigns, reasons and notifications (rust/research/admin-customers.md).
+# ${CUSTOMER} has an account and addresses, ${ADDRESS} is one of them, ${OTHER} another customer.
+
+# customers
+/admin/customers
+/admin/customers?limit=2&offset=1
+/admin/customers?fields=id,email
+/admin/customers?fields=*
+/admin/customers?fields=%2Bgroups.name
+/admin/customers?fields=*groups,*addresses
+/admin/customers?fields=-metadata,-created_at
+/admin/customers?order=email
+/admin/customers?order=-created_at
+/admin/customers?order=metadata
+/admin/customers?order=groups.name
+/admin/customers?q=ana
+/admin/customers?email=ana@example.com
+/admin/customers?with_deleted=true
+/admin/customers?limit=0
+/admin/customers/${CUSTOMER}
+/admin/customers/${CUSTOMER}?fields=id,*addresses,*groups
+/admin/customers/${CUSTOMER}?fields=*
+/admin/customers/cus_missing
+/admin/customers/${CUSTOMER}/addresses
+/admin/customers/${CUSTOMER}/addresses?limit=1&offset=1&fields=city
+/admin/customers/${CUSTOMER}/addresses?fields=*,*customer
+/admin/customers/${CUSTOMER}/addresses?order=-city
+/admin/customers/${CUSTOMER}/addresses?q=work
+/admin/customers/cus_missing/addresses
+/admin/customers/${CUSTOMER}/addresses/${ADDRESS}
+/admin/customers/${CUSTOMER}/addresses/${ADDRESS}?fields=id,customer.email
+/admin/customers/${OTHER}/addresses/${ADDRESS}
+/admin/customers/${CUSTOMER}/addresses/cuaddr_missing
+
+# customer groups
+/admin/customer-groups
+/admin/customer-groups?fields=id,name,*customers
+/admin/customer-groups?fields=*
+/admin/customer-groups?order=-name
+/admin/customer-groups?name=VIP
+/admin/customer-groups/${GROUP}
+/admin/customer-groups/${GROUP}?fields=*customers
+/admin/customer-groups/cusgroup_missing
+
+# promotions
+/admin/promotions
+/admin/promotions?limit=1
+/admin/promotions?fields=id,code,*campaign
+/admin/promotions?fields=*
+/admin/promotions?fields=id,application_method.value,*application_method.target_rules
+/admin/promotions?order=code
+/admin/promotions?fields=id,*application_method
+/admin/promotions?q=SUMMER
+/admin/promotions/${PROMOTION}
+/admin/promotions/${PROMOTION_CODE}
+/admin/promotions/${PROMOTION}?fields=id,code,rules.values.*
+/admin/promotions/${BUYGET}
+/admin/promotions/promo_missing
+/admin/promotions/${PROMOTION}/rules
+/admin/promotions/${PROMOTION}/target-rules
+
+# campaigns
+/admin/campaigns
+/admin/campaigns?fields=*,*promotions
+/admin/campaigns?fields=id,budget.limit
+/admin/campaigns?fields=id,*promotions
+/admin/campaigns?order=-starts_at
+/admin/campaigns/${CAMPAIGN}
+/admin/campaigns/${CAMPAIGN}?fields=*budget,promotions.code
+/admin/campaigns/camp_missing
+
+# return reasons
+/admin/return-reasons
+/admin/return-reasons?limit=2&offset=1
+/admin/return-reasons?fields=*
+/admin/return-reasons?fields=*parent_return_reason,return_reason_children.label
+/admin/return-reasons?order=value
+/admin/return-reasons?value=damaged
+/admin/return-reasons/${RETURN_REASON}
+/admin/return-reasons/${RETURN_REASON_CHILD}
+/admin/return-reasons/${RETURN_REASON}?fields=id,label
+/admin/return-reasons/rr_missing
+
+# refund reasons
+/admin/refund-reasons
+/admin/refund-reasons?limit=2&offset=1
+/admin/refund-reasons?fields=id,label,code,%2Bmetadata
+/admin/refund-reasons?order=-label
+/admin/refund-reasons?q=ref
+/admin/refund-reasons/${REFUND_REASON}
+/admin/refund-reasons/${REFUND_REASON}?fields=*
+/admin/refund-reasons/refr_missing
+
+# notifications
+/admin/notifications
+/admin/notifications?limit=1&offset=1
+/admin/notifications?fields=id,to,channel,%2Bstatus
+/admin/notifications?order=created_at
+/admin/notifications?channel=email
+/admin/notifications/${NOTIFICATION}
+/admin/notifications/${NOTIFICATION_FEED_OTHER}
+/admin/notifications/noti_missing
+
+# providers
+/admin/fulfillment-providers
+/admin/fulfillment-providers?fields=*
+/admin/fulfillment-providers?is_enabled=true
+/admin/payments/payment-providers
+/admin/payments/payment-providers?fields=id
+/admin/payments/payment-providers?limit=1&offset=0
+/admin/payments/payment-providers?is_enabled=true
+
+# shipping options
+/admin/shipping-options
+/admin/shipping-options?fields=id,name
+/admin/shipping-options?fields=id,name,*rules,*type
+/admin/shipping-options?fields=id,*service_zone,*shipping_profile,*provider
+/admin/shipping-options?fields=id,*prices
+/admin/shipping-options?order=name
+/admin/shipping-options/${SHIPPING_OPTION}
+/admin/shipping-options/${SHIPPING_OPTION}?fields=id,name,rules.attribute
+/admin/shipping-options/so_missing

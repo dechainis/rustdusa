@@ -829,3 +829,57 @@ write("zz-admin-catalog.jsonl", admin_reads + [
     ("tags basic auth", "GET", "/admin/product-tags", {"authorization": "Basic c2tfbm9wZTo="}, None),
     ("products cookie", "GET", "/admin/products?fields=id", {**ADMIN, "cookie": "connect.sid=nope"}, None),
 ])
+
+# Admin API reads of customers and marketing (rust/app/src/admin_customers/): every path of
+# scenarios/reads-admin-customers.txt with an admin bearer token, then the credentials Rust must
+# leave to Medusa. Named zz-admin- so it records right after writes.jsonl; it only reads. The
+# fixture has no admin user: Medusa's `authenticate` does not look the user up, so a token signed
+# with the reference secret for a user id is what Medusa would accept (the first user of the
+# fixture when one is added). Groups, promotions, campaigns, return reasons and notifications are
+# not in the fixture: their ids are ones that do not exist (the richer data was compared on a
+# copy, see rust/research/admin-customers.md).
+ADMIN_USER = first('"user"') or "user_01ADMINFIXTURE0000000000"
+ADMIN = {"authorization": "Bearer " + jwt({
+    "actor_id": ADMIN_USER, "actor_type": "user", "auth_identity_id": "authid_01ADMINFIXTURE00000000",
+    "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+    "app_metadata": {"user_id": ADMIN_USER}, "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+})}
+V.update({
+    "OTHER": first("customer", "not has_account"),
+    "GROUP": first("customer_group") or "cusgroup_01NOTINFIXTURE",
+    "PROMOTION": first("promotion") or "promo_01NOTINFIXTURE",
+    "PROMOTION_CODE": sql("select code from promotion where deleted_at is null order by id limit 1") or "NOTINFIXTURE",
+    "BUYGET": first("promotion", "type = 'buyget'") or "promo_01NOTINFIXTURE2",
+    "CAMPAIGN": first("promotion_campaign") or "procamp_01NOTINFIXTURE",
+    "RETURN_REASON_CHILD": first("return_reason", "parent_return_reason_id is not null") or "rr_01NOTINFIXTURE2",
+    "REFUND_REASON": first("refund_reason"),
+    "NOTIFICATION": first("notification", "channel <> 'feed'") or "noti_01NOTINFIXTURE",
+    "NOTIFICATION_FEED_OTHER": first("notification", "channel = 'feed'") or "noti_01NOTINFIXTURE2",
+    "SHIPPING_OPTION": first("shipping_option"),
+})
+admin_reads = []
+for line in open(os.path.join(ROOT, "scenarios/reads-admin-customers.txt")):
+    line = line.strip()
+    if line and not line.startswith("#"):
+        admin_reads.append((line.split("?")[0].replace("/admin/", "") + " " + line.split("?")[-1][:30], "GET", line,
+                            ADMIN, None))
+customer_token = {"authorization": AUTH["authorization"]}
+write("zz-admin-customers.jsonl", admin_reads + [
+    # writes.jsonl deleted ${ADDRESS}; the "Work" address is still there when this file records.
+    ("address work", "GET", "/admin/customers/${CUSTOMER}/addresses/${ADDRESS_WORK}", ADMIN, None),
+    ("address work fields", "GET", "/admin/customers/${CUSTOMER}/addresses/${ADDRESS_WORK}?fields=*", ADMIN, None),
+    ("customers no token", "GET", "/admin/customers", {}, None),
+    ("customers customer token", "GET", "/admin/customers", customer_token, None),
+    ("customers bad token", "GET", "/admin/customers", {"authorization": "Bearer nope"}, None),
+    ("customers cookie", "GET", "/admin/customers", {**ADMIN, "cookie": "connect.sid=s%3Anone.x"}, None),
+    ("customers basic", "GET", "/admin/customers", {"authorization": "Basic c2tfbm9wZTo="}, None),
+    ("customers secret as bearer", "GET", "/admin/customers", {"authorization": "Bearer sk_nope"}, None),
+    ("customers publishable key", "GET", "/admin/customers", {**ADMIN, **KEY}, None),
+    ("customer no token", "GET", "/admin/customers/${CUSTOMER}", {}, None),
+    ("addresses no token", "GET", "/admin/customers/${CUSTOMER}/addresses", {}, None),
+    ("promotions no token", "GET", "/admin/promotions", {}, None),
+    ("refund reason no token", "GET", "/admin/refund-reasons/${REFUND_REASON}", {}, None),
+    ("notifications no token", "GET", "/admin/notifications", {}, None),
+    ("shipping options no token", "GET", "/admin/shipping-options/${SHIPPING_OPTION}", {}, None),
+    ("payment providers customer token", "GET", "/admin/payments/payment-providers", customer_token, None),
+])

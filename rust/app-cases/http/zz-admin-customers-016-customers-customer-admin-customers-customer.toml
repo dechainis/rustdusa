@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/admin/customers/cus_01M91E1KFA7PM9ZC9KEV86NZNA"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFBRE1JTkZJWFRVUkUwMDAwMDAwMDAwIiwiYWN0b3JfdHlwZSI6InVzZXIiLCJhdXRoX2lkZW50aXR5X2lkIjoiYXV0aGlkXzAxQURNSU5GSVhUVVJFMDAwMDAwMDAiLCJhdXRoX3Byb3ZpZGVyIjoiZW1haWxwYXNzIiwibWZhX2VuYWJsZWQiOmZhbHNlLCJtZmFfY2hhbGxlbmdlX2NvbXBsZXRlZF9hdCI6bnVsbCwiYXBwX21ldGFkYXRhIjp7InVzZXJfaWQiOiJ1c2VyXzAxQURNSU5GSVhUVVJFMDAwMDAwMDAwMCJ9LCJ1c2VyX21ldGFkYXRhIjp7fSwiaWF0IjoxNzk2NDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.wMIdjfc6akiWiNavXKzw8JnnWc7VxevZV_eSf5kb11Q"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

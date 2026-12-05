@@ -17,6 +17,7 @@
 
 mod admin;
 mod admin_catalog;
+mod admin_customers;
 mod auth;
 mod auth_reset;
 mod auth_routes;
@@ -381,6 +382,81 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/price-lists/{id}",
             read(admin_catalog::price_lists::retrieve),
+            "/admin/customers",
+            read(admin_customers::list(&admin_customers::CUSTOMERS)),
+        )
+        .route(
+            "/admin/customers/{id}",
+            read(admin_customers::retrieve(&admin_customers::CUSTOMERS)),
+        )
+        .route(
+            "/admin/customers/{id}/addresses",
+            read(admin_customers::customer_addresses),
+        )
+        .route(
+            "/admin/customers/{id}/addresses/{address_id}",
+            read(admin_customers::customer_address),
+        )
+        .route(
+            "/admin/customer-groups",
+            read(admin_customers::list(&admin_customers::CUSTOMER_GROUPS)),
+        )
+        .route(
+            "/admin/customer-groups/{id}",
+            read(admin_customers::retrieve(&admin_customers::CUSTOMER_GROUPS)),
+        )
+        .route(
+            "/admin/promotions",
+            read(admin_customers::list(&admin_customers::PROMOTIONS)),
+        )
+        .route("/admin/promotions/{id}", read(admin_customers::promotion))
+        .route(
+            "/admin/campaigns",
+            read(admin_customers::list(&admin_customers::CAMPAIGNS)),
+        )
+        .route(
+            "/admin/campaigns/{id}",
+            read(admin_customers::retrieve(&admin_customers::CAMPAIGNS)),
+        )
+        .route(
+            "/admin/return-reasons",
+            read(admin_customers::list(&admin_customers::RETURN_REASONS)),
+        )
+        .route(
+            "/admin/return-reasons/{id}",
+            read(admin_customers::retrieve(&admin_customers::RETURN_REASONS)),
+        )
+        .route(
+            "/admin/refund-reasons",
+            read(admin_customers::list(&admin_customers::REFUND_REASONS)),
+        )
+        .route(
+            "/admin/refund-reasons/{id}",
+            read(admin_customers::retrieve(&admin_customers::REFUND_REASONS)),
+        )
+        .route(
+            "/admin/notifications",
+            read(admin_customers::notifications),
+        )
+        .route(
+            "/admin/notifications/{id}",
+            read(admin_customers::notification),
+        )
+        .route(
+            "/admin/fulfillment-providers",
+            read(admin_customers::list(&admin_customers::FULFILLMENT_PROVIDERS)),
+        )
+        .route(
+            "/admin/payments/payment-providers",
+            read(admin_customers::list(&admin_customers::PAYMENT_PROVIDERS)),
+        )
+        .route(
+            "/admin/shipping-options",
+            read(admin_customers::list(&admin_customers::SHIPPING_OPTIONS)),
+        )
+        .route(
+            "/admin/shipping-options/{id}",
+            read(admin_customers::retrieve(&admin_customers::SHIPPING_OPTIONS)),
         )
         .fallback(forward)
         .with_state(state)

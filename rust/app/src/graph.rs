@@ -136,6 +136,8 @@ pub struct Graph<'a> {
     computed: Vec<Computed>,
     relation_sql: Vec<(&'static str, &'static str, String, &'static str)>,
     root_pivot_joins: String,
+    /// The joiner aliases of the modules read (`with_joiner_aliases`), as (module, alias).
+    joiner_aliases: &'static [(&'static str, &'static str)],
 }
 
 /// Values a route works out itself for a level of the tree, because they come from another
@@ -167,6 +169,7 @@ impl<'a> Graph<'a> {
             computed: Vec::new(),
             relation_sql: Vec::new(),
             root_pivot_joins: String::new(),
+            joiner_aliases: &[],
         }
     }
 
@@ -271,6 +274,17 @@ impl<'a> Graph<'a> {
         self
     }
 
+    /// The joiner aliases of the modules (`defineJoinerConfig`: each model's snake-case name and
+    /// its plural). Medusa's planner (`@medusajs/query`, `compile.js`, `injectJoinKeys`) joins a
+    /// relation named like one of them as `{ foreignKey: "<alias>_id", primaryKey: "id" }`: the
+    /// parent level gets `<alias>_id` after its fields (written when the entity has it) and the
+    /// relation's level gets `id`. Checked on the admin routes of `admin_customers`; routes that
+    /// do not pass them keep [`ALWAYS_KEYED`].
+    pub fn with_joiner_aliases(mut self, aliases: &'static [(&'static str, &'static str)]) -> Self {
+        self.joiner_aliases = aliases;
+        self
+    }
+
     fn computed(&self, entity: &str, name: &str) -> Option<&Computed> {
         self.computed
             .iter()
@@ -360,7 +374,12 @@ impl<'a> Graph<'a> {
                 .filter(|p| !p.is_scalar() && !p.is_foreign_key())
                 .and_then(|p| p.target.as_deref())
             {
-                self.with_join_keys(module, target, child, false)
+                let mut c = self.with_join_keys(module, target, child, false);
+                if self.joiner_aliases.contains(&(module, name.as_str())) {
+                    ensure(&mut out, &format!("{name}_id"));
+                    ensure(&mut c, model::entity(module, target).pk());
+                }
+                c
             } else {
                 match model::link(module, entity_name, name) {
                     Some(Link::ForeignKey {
@@ -819,6 +838,7 @@ impl<'a> Graph<'a> {
         let mut out = Map::new();
         if node.star() {
             // The ORM's serializer: columns and to-one references in definition order...
+            let mut parent_keys: Vec<(&str, Value)> = Vec::new();
             for prop in &entity.properties {
                 if prop.hidden || prop.getter {
                     continue;
@@ -826,7 +846,16 @@ impl<'a> Graph<'a> {
                 if prop.is_scalar() {
                     let value = scalar(raw, prop)?;
                     // A key kept beside a relation without being stored itself
-                    // (`shipping_address_id`) is only there when it has a value.
+                    // (`shipping_address_id`) is only there when it has a value. When that
+                    // relation leads back to the row this one hangs from (a campaign budget's
+                    // `campaign_id` under its campaign), it comes after the other columns:
+                    // seen on Medusa 2.23.1 (admin campaigns and promotions).
+                    if !prop.persist && parent.is_some() && keys_parent(entity, prop, parent) {
+                        if !value.is_null() {
+                            parent_keys.push((prop.name.as_str(), value));
+                        }
+                        continue;
+                    }
                     if prop.persist || !value.is_null() {
                         out.insert(prop.name.clone(), value);
                     }
@@ -887,6 +916,9 @@ impl<'a> Graph<'a> {
                     };
                     out.insert(prop.name.clone(), value);
                 }
+            }
+            for (name, value) in parent_keys {
+                out.insert(name.to_owned(), value);
             }
             // ...then the collections asked for, also in definition order...
             for prop in &entity.properties {
@@ -1210,6 +1242,17 @@ mod tests {
             Value::Null
         );
     }
+}
+
+/// Whether `key` (a scalar not stored itself) is the key of a to-one relation of `entity` that
+/// leads to `parent`, the kind of entity the row hangs from.
+fn keys_parent(entity: &model::Entity, key: &Prop, parent: Option<&str>) -> bool {
+    entity.properties.iter().any(|p| {
+        p.is_to_one()
+            && p.mapped_by.is_none()
+            && p.join_columns == key.columns
+            && p.target.as_deref() == parent
+    })
 }
 
 /// An owned one-to-one whose foreign key is not a stored property (`billing_address` of a cart,
