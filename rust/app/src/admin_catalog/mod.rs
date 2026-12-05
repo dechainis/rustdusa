@@ -1,7 +1,8 @@
 //! Admin API reads of the catalog, as Medusa 2.23 answers them
 //! (`@medusajs/medusa/dist/api/admin/...`): product tags, types, collections, categories,
-//! inventory items, price lists, products and their variants. Read only; every write on these
-//! paths goes to Medusa.
+//! inventory items, price lists, products and their variants; and the simplest writes of tags,
+//! types, collections, products and variants ([`catalog_writes`], [`product_writes`]). Every
+//! other write on these paths goes to Medusa.
 //!
 //! Who may ask: every `/admin` route runs `authenticate("user", ["session", "bearer",
 //! "api-key"])`. Only a plain, valid bearer token of a `user` actor is recognized here
@@ -15,9 +16,11 @@
 //! entity does not have is dropped (seen on Medusa: `fields=nonexistent` answers only `id`), as
 //! the generic reader does. A relation it does not know makes it decline.
 
+pub mod catalog_writes;
 pub mod categories;
 pub mod inventory;
 pub mod price_lists;
+pub mod product_writes;
 pub mod products;
 
 use crate::store::{or_forward, plain_query, reply, take_fields, take_page};
@@ -79,7 +82,7 @@ pub const COLLECTIONS: Simple = Simple {
 
 /// True when the tree asks for a relation, as a child or as a plain field naming one: these
 /// routes answer only the entity's own columns (`products` under them is left to Medusa).
-fn asks_for_relations(entity: &str, node: &Node) -> bool {
+pub(super) fn asks_for_relations(entity: &str, node: &Node) -> bool {
     let e = model::entity("product", entity);
     !node.children.is_empty()
         || node.fields.iter().any(|f| {

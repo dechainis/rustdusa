@@ -1,0 +1,645 @@
+//! Admin API writes of product tags, product types and collections, as Medusa 2.23 answers them
+//! (`@medusajs/medusa/dist/api/admin/{product-tags,product-types,collections}`, the workflows of
+//! `@medusajs/core-flows/product` and the product module). See
+//! `rust/research/admin-product-writes.md`.
+//!
+//! - `POST /admin/<resource>`: `create<...>Workflow`: the product module inserts the row
+//!   (`product.product-tag.created`), then the workflow's `product-tag.created`. A collection
+//!   without `handle` gets `kebabCase(title)`; its dates are the database's (`now()`, with
+//!   microseconds), a tag's and a type's the ORM's (milliseconds);
+//! - `POST /admin/<resource>/:id`: `update<...>Workflow` (`product.product-tag.updated`,
+//!   `product-tag.updated`); the collection's handle stays as it was when the title changes;
+//! - `DELETE /admin/<resource>/:id`: a soft delete (`updated_at` and `deleted_at`),
+//!   `product.product-tag.deleted` and `product-tag.deleted`, answered
+//!   `{ id, object, deleted: true }` (`object` is `collection` for a collection). The workflows'
+//!   `removeRemoteLinkStep` finds no link on these entities in a plain Medusa.
+//!
+//! The answer of a create or update is the row read again with the request's `fields`, as the
+//! reads of [`super::simple_one`] write it.
+//!
+//! Left to Medusa: a session cookie or any credential other than an admin bearer token; a query
+//! other than `fields` (none at all on a delete); `fields` naming a relation; a body with any key
+//! or value not listed here (`metadata`, `additional_data`, non-strings, NUL); a value or handle
+//! that a live row already has (Medusa's 400), a collection title that is not plain ASCII when the
+//! handle comes from it; an id that is not live (Medusa's 404 on an update, its `200` on a delete);
+//! an update that changes nothing (Medusa writes no row then); deleting a tag, type or collection
+//! that a product uses (the ORM's cascade on the products is not ported). This assumes the plain
+//! workflows: no hook handlers (`productTagsCreated`...).
+
+use super::{Simple, asks_for_relations};
+use crate::store::{is_id, new_id, plain_query, reply, take_fields};
+use crate::{
+    Shared, auth_routes,
+    events::{Event, Events},
+    fields::Node,
+    graph::Graph,
+};
+use axum::{
+    body::Body,
+    extract::Request,
+    http::{Method, StatusCode, header, request::Parts},
+    response::Response,
+};
+use serde_json::{Map, Value, json};
+
+/// Now, as Medusa writes it: JavaScript dates hold milliseconds.
+pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
+    let now = chrono::Utc::now();
+    now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
+}
+
+/// What every admin catalog write needs before it reads the body: ported routes on, Medusa's
+/// bus, no cookie, a JSON body, and an admin user ([`crate::admin::admin_user`]).
+pub(super) async fn prelude<'a>(state: &'a Shared, parts: &Parts) -> Option<&'a Events> {
+    let events = state.events.as_ref()?;
+    if parts.headers.contains_key(header::COOKIE) {
+        return None;
+    }
+    crate::admin::admin_user(state, &parts.headers).await?;
+    Some(events)
+}
+
+/// A JSON object body, when the request says it is JSON.
+pub(super) fn object_body(parts: &Parts, body: &[u8]) -> Option<Map<String, Value>> {
+    if !auth_routes::is_json(&parts.headers) {
+        return None;
+    }
+    match serde_json::from_slice(body).ok()? {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }
+}
+
+/// A string Postgres stores as JavaScript sent it: no NUL.
+pub(super) fn string(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.contains('\0') => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// A `nullish` string: `Some(None)` for `null`.
+pub(super) fn nullable(v: &Value) -> Option<Option<String>> {
+    match v {
+        Value::Null => Some(None),
+        _ => string(v).map(Some),
+    }
+}
+
+/// The events of one workflow run: they share its group id. Module events (`internal`) carry
+/// their module, object and action; the workflow's only the group.
+pub(super) struct Published {
+    group: String,
+    events: Vec<Event>,
+}
+
+impl Published {
+    pub(super) fn new() -> Published {
+        Published {
+            group: ulid::Ulid::new().to_string(),
+            events: Vec::new(),
+        }
+    }
+
+    /// A module's own event (`product.product-tag.created`).
+    pub(super) fn module(
+        &mut self,
+        name: &'static str,
+        source: &str,
+        object: &str,
+        action: &str,
+        id: &str,
+    ) {
+        self.module_data(name, source, object, action, json!(id));
+    }
+
+    /// A module event on several rows at once: a link's (`LinkProductSalesChannel.attached`, whose
+    /// source is the link's service name). `moduleEventBuilderFactory` writes one event per call,
+    /// `{ id }` for one row and `{ id: [...] }` for several, in the order they were created.
+    pub(super) fn module_rows(
+        &mut self,
+        name: &'static str,
+        source: &str,
+        object: &str,
+        action: &str,
+        ids: &[String],
+    ) {
+        match ids {
+            [] => {}
+            [id] => self.module(name, source, object, action, id),
+            _ => self.module_data(name, source, object, action, json!(ids)),
+        }
+    }
+
+    fn module_data(
+        &mut self,
+        name: &'static str,
+        source: &str,
+        object: &str,
+        action: &str,
+        id: Value,
+    ) {
+        let metadata = [
+            ("source", source),
+            ("object", object),
+            ("action", action),
+            ("eventGroupId", self.group.as_str()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.into()))
+        .collect();
+        self.events.push(Event {
+            name,
+            data: json!({ "id": id }),
+            metadata,
+            internal: true,
+        });
+    }
+
+    /// A workflow's event (`product-tag.created`).
+    pub(super) fn workflow(&mut self, name: &'static str, id: &str) {
+        self.events.push(Event {
+            name,
+            data: json!({ "id": id }),
+            metadata: [("eventGroupId".to_owned(), self.group.as_str().into())]
+                .into_iter()
+                .collect(),
+            internal: false,
+        });
+    }
+
+    pub(super) async fn emit(self, events: &Events, what: &str) {
+        if let Err(err) = events.emit(self.events).await {
+            eprintln!("rustdusa: {what}, but its events were not published: {err}");
+        }
+    }
+}
+
+/// `kebabCase` of `@medusajs/utils` for plain ASCII (letters, digits, punctuation and spaces):
+/// a dash between a lower case letter and an upper case one, runs of spaces and underscores to
+/// one dash, then lower case. `None` for anything else (Unicode case rules and white space).
+pub(super) fn kebab_case(s: &str) -> Option<String> {
+    if !s.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+        return None;
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut split = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        split.push(*c);
+        if c.is_ascii_lowercase() && chars.get(i + 1).is_some_and(|n| n.is_ascii_uppercase()) {
+            split.push('-');
+        }
+    }
+    let mut out = String::new();
+    let mut in_run = false;
+    for c in split.chars() {
+        if c == ' ' || c == '_' {
+            if !in_run {
+                out.push('-');
+            }
+            in_run = true;
+        } else {
+            out.push(c);
+            in_run = false;
+        }
+    }
+    Some(out.to_ascii_lowercase())
+}
+
+/// How a resource names itself in its row, its events and its answers.
+pub struct Writable {
+    pub read: &'static Simple,
+    pub table: &'static str,
+    pub prefix: &'static str,
+    /// The module event's `object` (`product_tag`).
+    pub object: &'static str,
+    /// The `object` of a delete's answer (`collection` for a collection).
+    pub deleted_object: &'static str,
+    /// `product.product-tag.created`, `.updated`, `.deleted`.
+    pub module_events: [&'static str; 3],
+    /// `product-tag.created`, `.updated`, `.deleted`.
+    pub workflow_events: [&'static str; 3],
+    pub collection: bool,
+}
+
+pub const PRODUCT_TAGS: Writable = Writable {
+    read: &super::PRODUCT_TAGS,
+    table: "product_tag",
+    prefix: "ptag",
+    object: "product_tag",
+    deleted_object: "product_tag",
+    module_events: [
+        "product.product-tag.created",
+        "product.product-tag.updated",
+        "product.product-tag.deleted",
+    ],
+    workflow_events: [
+        "product-tag.created",
+        "product-tag.updated",
+        "product-tag.deleted",
+    ],
+    collection: false,
+};
+
+pub const PRODUCT_TYPES: Writable = Writable {
+    read: &super::PRODUCT_TYPES,
+    table: "product_type",
+    prefix: "ptyp",
+    object: "product_type",
+    deleted_object: "product_type",
+    module_events: [
+        "product.product-type.created",
+        "product.product-type.updated",
+        "product.product-type.deleted",
+    ],
+    workflow_events: [
+        "product-type.created",
+        "product-type.updated",
+        "product-type.deleted",
+    ],
+    collection: false,
+};
+
+pub const COLLECTIONS: Writable = Writable {
+    read: &super::COLLECTIONS,
+    table: "product_collection",
+    prefix: "pcol",
+    object: "product_collection",
+    deleted_object: "collection",
+    module_events: [
+        "product.product-collection.created",
+        "product.product-collection.updated",
+        "product.product-collection.deleted",
+    ],
+    workflow_events: [
+        "product-collection.created",
+        "product-collection.updated",
+        "product-collection.deleted",
+    ],
+    collection: true,
+};
+
+/// The columns a body sets, in the order this module writes them.
+#[derive(Default)]
+struct Columns {
+    /// `value` of a tag or type, `title` of a collection.
+    name: Option<String>,
+    handle: Option<String>,
+    external_id: Option<Option<String>>,
+}
+
+/// The body of a create or update: only the keys of the route's validator that are ported.
+fn columns(route: &Writable, body: &Map<String, Value>) -> Option<Columns> {
+    let name_key = if route.collection { "title" } else { "value" };
+    let mut c = Columns::default();
+    for (k, v) in body {
+        match k.as_str() {
+            k if k == name_key => c.name = Some(string(v)?),
+            "handle" if route.collection => c.handle = Some(string(v)?),
+            "external_id" => c.external_id = Some(nullable(v)?),
+            _ => return None,
+        }
+    }
+    Some(c)
+}
+
+/// The answer's tree: the query holds only `fields`, which name no relation.
+fn answer_node(route: &Writable, parts: &Parts) -> Option<Node> {
+    let mut q = plain_query(parts.uri.query())?;
+    let node = take_fields(&mut q, route.read.one_config);
+    (q.is_empty() && !asks_for_relations(route.read.entity, &node)).then_some(node)
+}
+
+/// Whether a live row other than `except` has this value (a tag's or type's `value`, a
+/// collection's `handle`): the module's unique index would refuse it.
+async fn taken(
+    tx: &mut sqlx::PgConnection,
+    route: &Writable,
+    value: &str,
+    except: &str,
+) -> Result<bool, sqlx::Error> {
+    let column = if route.collection { "handle" } else { "value" };
+    sqlx::query_scalar(&format!(
+        "select exists(select 1 from \"{}\" where deleted_at is null and \"{column}\" = $1 \
+         and id <> $2)",
+        route.table
+    ))
+    .bind(value)
+    .bind(except)
+    .fetch_one(&mut *tx)
+    .await
+}
+
+/// The row shaped by `node`, as the reads answer it.
+async fn answer(
+    state: &Shared,
+    route: &Writable,
+    id: &str,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
+    let found = Graph::new(&state.db, "product")
+        .fetch(route.read.entity, &[id.to_owned()], node)
+        .await?;
+    Ok(found
+        .and_then(|mut list| list.pop())
+        .and_then(|row| reply(StatusCode::OK, json!({ route.read.one_key: row }))))
+}
+
+pub async fn create(state: Shared, req: Request<Body>, route: &'static Writable) -> Response {
+    auth_routes::with_body(state, req, route.table, |state, parts, body| async move {
+        create_row(&state, &parts, &body, route).await
+    })
+    .await
+}
+
+/// `/admin/<resource>/:id`: the read in [`super::simple_one`], the update and the delete here,
+/// every other method forwarded.
+pub async fn one(
+    state: Shared,
+    id: String,
+    req: Request<Body>,
+    route: &'static Writable,
+) -> Response {
+    let method = req.method().clone();
+    if method == Method::GET {
+        return super::simple_one(state, id, req, route.read).await;
+    }
+    if method == Method::POST {
+        return auth_routes::with_body(state, req, route.table, |state, parts, body| async move {
+            update_row(&state, &parts, &body, &id, route).await
+        })
+        .await;
+    }
+    if method == Method::DELETE {
+        return auth_routes::with_body(state, req, route.table, |state, parts, _| async move {
+            delete_row(&state, &parts, &id, route).await
+        })
+        .await;
+    }
+    state.upstream.forward(req).await
+}
+
+async fn create_row(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    route: &Writable,
+) -> Result<Option<Response>, sqlx::Error> {
+    let Some(events) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    let Some(node) = answer_node(route, parts) else {
+        return Ok(None);
+    };
+    let Some(c) = object_body(parts, body).and_then(|b| columns(route, &b)) else {
+        return Ok(None);
+    };
+    let Some(name) = c.name else {
+        return Ok(None);
+    };
+    // A collection's handle: the one given, or kebabCase(title) (`normalizeCreate...Input`; an
+    // empty handle counts as none there).
+    let handle = if route.collection {
+        match c.handle.filter(|h| !h.is_empty()) {
+            Some(h) => Some(h),
+            None => match kebab_case(&name) {
+                Some(h) => Some(h),
+                None => return Ok(None),
+            },
+        }
+    } else {
+        None
+    };
+    let unique = handle.as_deref().unwrap_or(&name);
+    let id = new_id(route.prefix);
+    let mut tx = state.db.begin().await?;
+    if taken(&mut tx, route, unique, "").await? {
+        return Ok(None);
+    }
+    let external_id = c.external_id.flatten();
+    if route.collection {
+        // The collection's dates are the columns' defaults: the model has no `onCreate` here.
+        sqlx::query(
+            "insert into product_collection (id, title, handle, external_id) \
+             values ($1, $2, $3, $4)",
+        )
+        .bind(&id)
+        .bind(&name)
+        .bind(&handle)
+        .bind(&external_id)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        let at = now();
+        sqlx::query(&format!(
+            "insert into \"{}\" (id, value, external_id, created_at, updated_at) \
+             values ($1, $2, $3, $4, $4)",
+            route.table
+        ))
+        .bind(&id)
+        .bind(&name)
+        .bind(&external_id)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let mut published = Published::new();
+    published.module(
+        route.module_events[0],
+        "product",
+        route.object,
+        "created",
+        &id,
+    );
+    published.workflow(route.workflow_events[0], &id);
+    published.emit(events, "created").await;
+    answer_written(state, route, &id, &node).await
+}
+
+/// The answer once the row is written: the request cannot be forwarded any more, so a read the
+/// reader declines (it was checked on the same fields before, so it should not) is a 500.
+async fn answer_written(
+    state: &Shared,
+    route: &Writable,
+    id: &str,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
+    Ok(Some(answer(state, route, id, node).await?.unwrap_or_else(
+        || {
+            crate::medusa_http::json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &json!({ "code": "unknown_error", "type": "unknown_error",
+                     "message": "An unknown error occurred." }),
+            )
+        },
+    )))
+}
+
+async fn update_row(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    id: &str,
+    route: &Writable,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !is_id(id) {
+        return Ok(None);
+    }
+    let Some(events) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    let Some(node) = answer_node(route, parts) else {
+        return Ok(None);
+    };
+    let Some(c) = object_body(parts, body).and_then(|b| columns(route, &b)) else {
+        return Ok(None);
+    };
+    let name_col = if route.collection { "title" } else { "value" };
+    let mut tx = state.db.begin().await?;
+    let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+        "select \"{name_col}\", {}, external_id from \"{}\" where id = $1 and deleted_at is null \
+         for update",
+        if route.collection {
+            "handle"
+        } else {
+            "null::text"
+        },
+        route.table
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((name, handle, external_id)) = row else {
+        return Ok(None);
+    };
+    if c.handle.as_ref().is_some_and(|h| h.is_empty()) {
+        return Ok(None);
+    }
+    let changes = c.name.as_ref().is_some_and(|n| *n != name)
+        || c.handle
+            .as_ref()
+            .is_some_and(|h| Some(h) != handle.as_ref())
+        || c.external_id.as_ref().is_some_and(|e| *e != external_id);
+    if !changes {
+        return Ok(None);
+    }
+    let unique = if route.collection {
+        c.handle.as_deref()
+    } else {
+        c.name.as_deref()
+    };
+    if let Some(u) = unique
+        && taken(&mut tx, route, u, id).await?
+    {
+        return Ok(None);
+    }
+    // A tag's or type's `value`, a collection's `title` and `handle`; `external_id` when given.
+    let handle_set = if route.collection {
+        "handle = coalesce($6, handle),"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "update \"{}\" set \"{name_col}\" = coalesce($2, \"{name_col}\"), {handle_set} \
+         external_id = case when $3 then $4 else external_id end, updated_at = $5 where id = $1",
+        route.table
+    );
+    let mut update = sqlx::query(&sql)
+        .bind(id)
+        .bind(&c.name)
+        .bind(c.external_id.is_some())
+        .bind(c.external_id.clone().flatten())
+        .bind(now());
+    if route.collection {
+        update = update.bind(&c.handle);
+    }
+    update.execute(&mut *tx).await?;
+    tx.commit().await?;
+    let mut published = Published::new();
+    published.module(
+        route.module_events[1],
+        "product",
+        route.object,
+        "updated",
+        id,
+    );
+    published.workflow(route.workflow_events[1], id);
+    published.emit(events, "updated").await;
+    answer_written(state, route, id, &node).await
+}
+
+async fn delete_row(
+    state: &Shared,
+    parts: &Parts,
+    id: &str,
+    route: &Writable,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !is_id(id) || parts.uri.query().is_some() {
+        return Ok(None);
+    }
+    let Some(events) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    let used = match route.table {
+        "product_tag" => "select exists(select 1 from product_tags where product_tag_id = $1)",
+        "product_type" => "select exists(select 1 from product where type_id = $1)",
+        _ => "select exists(select 1 from product where collection_id = $1)",
+    };
+    let mut tx = state.db.begin().await?;
+    let live: bool = sqlx::query_scalar(&format!(
+        "select exists(select 1 from \"{}\" where id = $1 and deleted_at is null)",
+        route.table
+    ))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !live
+        || sqlx::query_scalar::<_, bool>(used)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?
+    {
+        return Ok(None);
+    }
+    let at = now();
+    sqlx::query(&format!(
+        "update \"{}\" set updated_at = $2, deleted_at = $2 where id = $1",
+        route.table
+    ))
+    .bind(id)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut published = Published::new();
+    published.module(
+        route.module_events[2],
+        "product",
+        route.object,
+        "deleted",
+        id,
+    );
+    published.workflow(route.workflow_events[2], id);
+    published.emit(events, "deleted").await;
+    Ok(reply(
+        StatusCode::OK,
+        json!({ "id": id, "object": route.deleted_object, "deleted": true }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kebab_case_as_medusa() {
+        assert_eq!(kebab_case("Lab Collection").unwrap(), "lab-collection");
+        assert_eq!(kebab_case("LabCase Title").unwrap(), "lab-case-title");
+        assert_eq!(kebab_case("a  b__c").unwrap(), "a-b-c");
+        assert_eq!(kebab_case("ABC def!").unwrap(), "abc-def!");
+        assert_eq!(kebab_case(" x ").unwrap(), "-x-");
+        assert!(kebab_case("Café").is_none());
+        assert!(kebab_case("a\tb").is_none());
+    }
+}

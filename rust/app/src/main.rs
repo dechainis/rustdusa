@@ -397,27 +397,42 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/product-tags",
-            read(admin_list(&admin_catalog::PRODUCT_TAGS)),
+            read_write(
+                admin_list(&admin_catalog::PRODUCT_TAGS),
+                "POST",
+                catalog_create(&admin_catalog::catalog_writes::PRODUCT_TAGS),
+            ),
         )
         .route(
             "/admin/product-tags/{id}",
-            read(admin_one(&admin_catalog::PRODUCT_TAGS)),
+            // ported: GET, POST, DELETE
+            axum::routing::any(catalog_one(&admin_catalog::catalog_writes::PRODUCT_TAGS)),
         )
         .route(
             "/admin/product-types",
-            read(admin_list(&admin_catalog::PRODUCT_TYPES)),
+            read_write(
+                admin_list(&admin_catalog::PRODUCT_TYPES),
+                "POST",
+                catalog_create(&admin_catalog::catalog_writes::PRODUCT_TYPES),
+            ),
         )
         .route(
             "/admin/product-types/{id}",
-            read(admin_one(&admin_catalog::PRODUCT_TYPES)),
+            // ported: GET, POST, DELETE
+            axum::routing::any(catalog_one(&admin_catalog::catalog_writes::PRODUCT_TYPES)),
         )
         .route(
             "/admin/collections",
-            read(admin_list(&admin_catalog::COLLECTIONS)),
+            read_write(
+                admin_list(&admin_catalog::COLLECTIONS),
+                "POST",
+                catalog_create(&admin_catalog::catalog_writes::COLLECTIONS),
+            ),
         )
         .route(
             "/admin/collections/{id}",
-            read(admin_one(&admin_catalog::COLLECTIONS)),
+            // ported: GET, POST, DELETE
+            axum::routing::any(catalog_one(&admin_catalog::catalog_writes::COLLECTIONS)),
         )
         .route(
             "/admin/product-categories",
@@ -435,10 +450,18 @@ fn router(state: Shared) -> Router {
             "/admin/inventory-items/{id}",
             read(admin_catalog::inventory::retrieve),
         )
-        .route("/admin/products", read(admin_catalog::products::list))
+        .route(
+            "/admin/products",
+            read_write(
+                admin_catalog::products::list,
+                "POST",
+                admin_catalog::product_writes::create,
+            ),
+        )
         .route(
             "/admin/products/{id}",
-            read(admin_catalog::products::retrieve),
+            // ported: GET, POST
+            axum::routing::any(admin_catalog::product_writes::product),
         )
         .route(
             "/admin/products/{id}/variants",
@@ -446,7 +469,8 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/products/{id}/variants/{variant_id}",
-            read(admin_catalog::products::product_variant),
+            // ported: GET, POST
+            axum::routing::any(admin_catalog::product_writes::variant),
         )
         .route(
             "/admin/product-variants",
@@ -565,15 +589,21 @@ fn admin_list(
     move |State(state), req| Box::pin(admin_catalog::simple_list(state, req, route))
 }
 
-fn admin_one(
-    route: &'static admin_catalog::Simple,
+fn catalog_create(
+    route: &'static admin_catalog::catalog_writes::Writable,
+) -> impl Fn(State<Shared>, Request<Body>) -> Boxed + Clone + Send + Sync + 'static {
+    move |State(state), req| Box::pin(admin_catalog::catalog_writes::create(state, req, route))
+}
+
+fn catalog_one(
+    route: &'static admin_catalog::catalog_writes::Writable,
 ) -> impl Fn(State<Shared>, axum::extract::Path<String>, Request<Body>) -> Boxed
 + Clone
 + Send
 + Sync
 + 'static {
     move |State(state), axum::extract::Path(id), req| {
-        Box::pin(admin_catalog::simple_one(state, id, req, route))
+        Box::pin(admin_catalog::catalog_writes::one(state, id, req, route))
     }
 }
 

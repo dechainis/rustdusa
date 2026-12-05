@@ -1,0 +1,610 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "tag create",
+      "method": "POST",
+      "path": "/admin/product-tags",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-tag"
+      },
+      "capture": {
+        "tag": "product_tag.id"
+      }
+    },
+    {
+      "name": "tag create with external id and fields",
+      "method": "POST",
+      "path": "/admin/product-tags?fields=id,value,external_id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-tag-2",
+        "external_id": "ext-1"
+      },
+      "capture": {
+        "tag2": "product_tag.id"
+      }
+    },
+    {
+      "name": "tag create, value taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-tags",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-tag"
+      }
+    },
+    {
+      "name": "tag update",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-tag-x"
+      }
+    },
+    {
+      "name": "tag update external id to null",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag2}?fields=*",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "external_id": null
+      }
+    },
+    {
+      "name": "tag update, no change (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-tag-x"
+      }
+    },
+    {
+      "name": "tag update with metadata (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "name": "tag delete",
+      "method": "DELETE",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "tag delete again (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "tag update deleted (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "z"
+      }
+    },
+    {
+      "name": "tag read",
+      "method": "GET",
+      "path": "/admin/product-tags/${tag2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "type create",
+      "method": "POST",
+      "path": "/admin/product-types",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-type"
+      },
+      "capture": {
+        "type": "product_type.id"
+      }
+    },
+    {
+      "name": "type update",
+      "method": "POST",
+      "path": "/admin/product-types/${type}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "scenario-type-x",
+        "external_id": "t1"
+      }
+    },
+    {
+      "name": "type delete",
+      "method": "DELETE",
+      "path": "/admin/product-types/${type}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "collection create",
+      "method": "POST",
+      "path": "/admin/collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Collection"
+      },
+      "capture": {
+        "col": "collection.id"
+      }
+    },
+    {
+      "name": "collection create camel case title",
+      "method": "POST",
+      "path": "/admin/collections?fields=id,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "CamelCase Title_two",
+        "external_id": "c2"
+      },
+      "capture": {
+        "col2": "collection.id"
+      }
+    },
+    {
+      "name": "collection create, handle taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Again",
+        "handle": "scenario-collection"
+      }
+    },
+    {
+      "name": "collection update title",
+      "method": "POST",
+      "path": "/admin/collections/${col}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Collection 2"
+      }
+    },
+    {
+      "name": "collection update handle",
+      "method": "POST",
+      "path": "/admin/collections/${col}?fields=id,title,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "handle": "scenario-col"
+      }
+    },
+    {
+      "name": "collection delete",
+      "method": "DELETE",
+      "path": "/admin/collections/${col2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product create, one option, three variants",
+      "method": "POST",
+      "path": "/admin/products",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Mug",
+        "subtitle": "A mug",
+        "description": "For the scenario",
+        "status": "published",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "S Red",
+            "sku": "SCN-MUG-S-RED",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 12
+              },
+              {
+                "currency_code": "usd",
+                "amount": 13.5
+              }
+            ]
+          },
+          {
+            "title": "M Red",
+            "allow_backorder": true,
+            "options": {
+              "Size": "M"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 14
+              }
+            ]
+          },
+          {
+            "title": "M Blue",
+            "manage_inventory": false,
+            "options": {
+              "Size": "L"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 9.99
+              }
+            ]
+          }
+        ],
+        "sales_channels": [
+          {
+            "id": "sc_01M91AJXH3YB8SKXKYH28J7ZC4"
+          }
+        ],
+        "shipping_profile_id": "sp_01M91AJVVSE6T5EG50MM8YN670"
+      },
+      "capture": {
+        "mug": "product.id",
+        "unmanaged": "product.variants.2.id",
+        "managed": "product.variants.0.id"
+      }
+    },
+    {
+      "name": "product create, one variant, few fields",
+      "method": "POST",
+      "path": "/admin/products?fields=id,title,handle,status,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Cup!",
+        "handle": "",
+        "options": [
+          {
+            "title": "Kind",
+            "values": [
+              "Plain"
+            ]
+          }
+        ],
+        "sales_channels": [
+          {
+            "id": "sc_01M91AJXH3YB8SKXKYH28J7ZC4"
+          },
+          {
+            "id": "sc_01SCENARIONOTACHANNEL0000"
+          }
+        ],
+        "variants": [
+          {
+            "title": "Plain",
+            "manage_inventory": false,
+            "options": {
+              "Kind": "Plain"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 3
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "cup": "product.id"
+      }
+    },
+    {
+      "name": "product create, handle taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Mug",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "S",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product create with a tag (Medusa)",
+      "method": "POST",
+      "path": "/admin/products?fields=id,*tags",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Tagged",
+        "tags": [
+          {
+            "id": "${tag2}"
+          }
+        ],
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "S",
+            "manage_inventory": false,
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product create, no variants (Medusa)",
+      "method": "POST",
+      "path": "/admin/products?fields=id,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Bare",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product create, unknown option value (Medusa)",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Bad",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "S",
+            "options": {
+              "Size": "X"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product update",
+      "method": "POST",
+      "path": "/admin/products/${cup}?fields=id,title,subtitle,description,status,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Cup 2",
+        "subtitle": "sub",
+        "description": null,
+        "status": "published"
+      }
+    },
+    {
+      "name": "product update, no change (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${cup}?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Cup 2"
+      }
+    },
+    {
+      "name": "product update with handle (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${cup}?fields=id,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "handle": "scenario-cup-x"
+      }
+    },
+    {
+      "name": "variant update",
+      "method": "POST",
+      "path": "/admin/products/${mug}/variants/${unmanaged}?fields=id,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "M Blue 2"
+      }
+    },
+    {
+      "name": "variant update with prices (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${mug}/variants/${unmanaged}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 10
+          }
+        ]
+      }
+    },
+    {
+      "name": "product read",
+      "method": "GET",
+      "path": "/admin/products/${mug}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "store product",
+      "path": "/store/products/${mug}?fields=id,title,*variants"
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "add the new unmanaged variant",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${unmanaged}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "add the new managed variant, no stock",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${managed}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "cart read",
+      "path": "/store/carts/${cart}?fields=id,total,items.title,items.unit_price,items.quantity"
+    }
+  ]
+}
