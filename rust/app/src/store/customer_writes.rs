@@ -563,7 +563,10 @@ pub(crate) fn stored_metadata(v: Option<Value>) -> Option<Option<Map<String, Val
 }
 
 /// `mergeMetadata` of an update's non-empty metadata into the stored one.
-pub(crate) fn merged(stored: &Option<Map<String, Value>>, new: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn merged(
+    stored: &Option<Map<String, Value>>,
+    new: &Map<String, Value>,
+) -> Map<String, Value> {
     cart_update::merge(&stored.clone().unwrap_or_default(), new)
 }
 

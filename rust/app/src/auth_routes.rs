@@ -82,12 +82,17 @@ pub async fn register_user(State(state): State<Shared>, req: Request<Body>) -> R
 }
 
 async fn register_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
-    with_body(state, req, "register", move |state, parts, body| async move {
-        let Some((email, password)) = credentials(&state, &parts, &body) else {
-            return Ok(None);
-        };
-        register_identity(&state, &email, password, actor).await
-    })
+    with_body(
+        state,
+        req,
+        "register",
+        move |state, parts, body| async move {
+            let Some((email, password)) = credentials(&state, &parts, &body) else {
+                return Ok(None);
+            };
+            register_identity(&state, &email, password, actor).await
+        },
+    )
     .await
 }
 

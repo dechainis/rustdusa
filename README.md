@@ -12,14 +12,16 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: 104 of Medusa's 497 endpoints are answered in Rust, each for the cases it fully
-> understands (the rest of each is forwarded): the read-only catalog; customer accounts, password
-> reset and sessions; the checkout of a plain cart, taxes, promotions and the order it completes;
-> and the first Admin API reads. A worker can consume Medusa's event bus (off by default); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
+> **Status: 197 of Medusa's 497 endpoints are answered in Rust, each for the cases it fully
+> understands (the rest of each is forwarded): the Store API almost whole (catalog, accounts,
+> sessions, the checkout with taxes and promotions, orders with totals); the Admin API's reads and
+> its writes for the catalog, inventory, customers, pricing and settings. A worker can consume
+> Medusa's event bus (off by default). In production Medusa needs `@medusajs/locking-redis` and
+> rustdusa `RUSTDUSA_LOCKING=redis` ([ADR-020](rust/DECISIONS.md)); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
 > currencies, `/store/customers/me` and `/store/carts/:id` are served from Rust and match Medusa:
-> 895/895 cases recorded
+> 1322/1322 cases recorded
 > on a plain Medusa with rust-anything (answers, database rows and events), 101/101 reads with
-> arbitrary `fields`, sixteen write scenarios, and on a real store 67/67 recorded cases and 814 more
+> arbitrary `fields`, twenty-five write scenarios, and on a real store 67/67 recorded cases and 814 more
 > requests. What Rust does not
 > fully understand, and everything that writes, is still forwarded to Medusa. This README keeps
 > what is measured apart from what is planned.

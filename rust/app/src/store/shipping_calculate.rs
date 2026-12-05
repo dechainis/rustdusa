@@ -64,10 +64,8 @@ fn valid_body(body: &[u8]) -> bool {
         && m.get("cart_id")
             .and_then(Value::as_str)
             .is_some_and(|c| !c.is_empty())
-        && m.get("data").is_none_or(|d| {
-            d.as_object()
-                .is_some_and(|d| !d.contains_key("__proto__"))
-        })
+        && m.get("data")
+            .is_none_or(|d| d.as_object().is_some_and(|d| !d.contains_key("__proto__")))
 }
 
 async fn unknown_error(db: &sqlx::PgPool, id: &str) -> Result<Option<Response>, sqlx::Error> {

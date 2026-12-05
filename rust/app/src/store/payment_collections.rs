@@ -87,7 +87,11 @@ fn unreadable() -> Response {
 
 /// What both routes need of the request: no customer (anonymous), a JSON body, a query of only
 /// `fields`, and the bus to publish on. The field tree of the answer, or `None`.
-pub(super) fn plain_request(state: &Shared, headers: &HeaderMap, query: Option<&str>) -> Option<Node> {
+pub(super) fn plain_request(
+    state: &Shared,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> Option<Node> {
     let anonymous =
         !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
     let is_json = headers
@@ -103,7 +107,11 @@ pub(super) fn plain_request(state: &Shared, headers: &HeaderMap, query: Option<&
 
 /// The payment collection as Medusa's routes answer it (`{ payment_collection }`), or `None`
 /// when the reader declines.
-pub(super) async fn collection(db: &PgPool, id: &str, node: &Node) -> Result<Option<Response>, sqlx::Error> {
+pub(super) async fn collection(
+    db: &PgPool,
+    id: &str,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
     let Some(mut found) = Graph::new(db, "payment")
         .fetch("PaymentCollection", &[id.to_owned()], node)
         .await?

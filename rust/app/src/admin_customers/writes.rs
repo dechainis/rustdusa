@@ -41,12 +41,13 @@ use crate::{
     graph::Graph,
     medusa_http,
     store::{
+        cart_update,
         customer_writes::{
             AddressBody, AddressUpdate, CUSTOMER_TEXT, Published, address_body, insert_address,
             merged, metadata, now, object_body, stored_metadata, text, unknown_error,
             unset_defaults, update_metadata, write_address_update,
         },
-        cart_update, is_id, js_numbers, new_id, plain_query, reply, take_fields,
+        is_id, js_numbers, new_id, plain_query, reply, take_fields,
     },
 };
 use axum::{
@@ -97,11 +98,7 @@ pub(crate) fn prelude<'a>(
 }
 
 /// [`Admin`] for a route without a query validator (the deletions): no query at all, no body.
-pub(crate) fn bare_prelude<'a>(
-    state: &'a Shared,
-    parts: &Parts,
-    body: &[u8],
-) -> Option<Admin<'a>> {
+pub(crate) fn bare_prelude<'a>(state: &'a Shared, parts: &Parts, body: &[u8]) -> Option<Admin<'a>> {
     if parts.uri.query().is_some() || !body.is_empty() {
         return None;
     }
@@ -240,9 +237,12 @@ fn customer_body(body: &Map<String, Value>, update: bool) -> Option<CustomerBody
 /// `GET` and `POST /admin/customers`.
 pub async fn customers(State(state): State<Shared>, req: Request<Body>) -> Response {
     if req.method() == Method::POST {
-        return with_body(state, req, "admin create customer", |state, parts, body| async move {
-            create_customer(&state, &parts, &body).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin create customer",
+            |state, parts, body| async move { create_customer(&state, &parts, &body).await },
+        )
         .await;
     }
     if req.method() == Method::GET {
@@ -262,15 +262,21 @@ pub async fn customer(
         return super::retrieve(&CUSTOMERS)(State(state), Path(id), req).await;
     }
     if method == Method::POST {
-        return with_body(state, req, "admin update customer", |state, parts, body| async move {
-            update_customer(&state, &parts, &body, &id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin update customer",
+            |state, parts, body| async move { update_customer(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     if method == Method::DELETE {
-        return with_body(state, req, "admin delete customer", |state, parts, body| async move {
-            delete_customer(&state, &parts, &body, &id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin delete customer",
+            |state, parts, body| async move { delete_customer(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -302,8 +308,7 @@ async fn create_customer(
     parts: &Parts,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let Some(new) = object_body(&parts.headers, body).and_then(|b| customer_body(&b, false))
-    else {
+    let Some(new) = object_body(&parts.headers, body).and_then(|b| customer_body(&b, false)) else {
         return Ok(None);
     };
     let Some(admin) = prelude(state, parts, CUSTOMER_CONFIG, &["addresses", "groups"]) else {
@@ -544,9 +549,12 @@ pub async fn addresses(
     req: Request<Body>,
 ) -> Response {
     if req.method() == Method::POST {
-        return with_body(state, req, "admin create address", |state, parts, body| async move {
-            create_address(&state, &parts, &body, &id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin create address",
+            |state, parts, body| async move { create_address(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     if req.method() == Method::GET {
@@ -566,15 +574,25 @@ pub async fn address(
         return super::customer_address(State(state), Path((id, address_id)), req).await;
     }
     if method == Method::POST {
-        return with_body(state, req, "admin update address", |state, parts, body| async move {
-            update_address(&state, &parts, &body, &id, &address_id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin update address",
+            |state, parts, body| async move {
+                update_address(&state, &parts, &body, &id, &address_id).await
+            },
+        )
         .await;
     }
     if method == Method::DELETE {
-        return with_body(state, req, "admin delete address", |state, parts, body| async move {
-            delete_address(&state, &parts, &body, &id, &address_id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin delete address",
+            |state, parts, body| async move {
+                delete_address(&state, &parts, &body, &id, &address_id).await
+            },
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -646,9 +664,13 @@ async fn create_address(
     published
         .emit(admin.events, &format!("address {id} created"))
         .await;
-    customer_answer(state, parts, customer, &admin.node, |c| {
-        json!({ "customer": c })
-    })
+    customer_answer(
+        state,
+        parts,
+        customer,
+        &admin.node,
+        |c| json!({ "customer": c }),
+    )
     .await
 }
 
@@ -694,9 +716,13 @@ async fn update_address(
     published
         .emit(admin.events, &format!("address {id} updated"))
         .await;
-    customer_answer(state, parts, customer, &admin.node, |c| {
-        json!({ "customer": c })
-    })
+    customer_answer(
+        state,
+        parts,
+        customer,
+        &admin.node,
+        |c| json!({ "customer": c }),
+    )
     .await
 }
 
@@ -771,22 +797,35 @@ pub async fn customer_groups(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    with_body(state, req, "admin customer groups", |state, parts, body| async move {
-        let Some((add, group)) = object_body(&parts.headers, &body).and_then(|b| link_body(&b))
-        else {
-            return Ok(None);
-        };
-        if !is_id(&id) {
-            return Ok(None);
-        }
-        let Some(admin) = prelude(&state, &parts, CUSTOMER_CONFIG, &["addresses", "groups"]) else {
-            return Ok(None);
-        };
-        if !link(&state, &admin, &id, &group, add).await? {
-            return Ok(None);
-        }
-        customer_answer(&state, &parts, &id, &admin.node, |c| json!({ "customer": c })).await
-    })
+    with_body(
+        state,
+        req,
+        "admin customer groups",
+        |state, parts, body| async move {
+            let Some((add, group)) = object_body(&parts.headers, &body).and_then(|b| link_body(&b))
+            else {
+                return Ok(None);
+            };
+            if !is_id(&id) {
+                return Ok(None);
+            }
+            let Some(admin) = prelude(&state, &parts, CUSTOMER_CONFIG, &["addresses", "groups"])
+            else {
+                return Ok(None);
+            };
+            if !link(&state, &admin, &id, &group, add).await? {
+                return Ok(None);
+            }
+            customer_answer(
+                &state,
+                &parts,
+                &id,
+                &admin.node,
+                |c| json!({ "customer": c }),
+            )
+            .await
+        },
+    )
     .await
 }
 
@@ -796,22 +835,28 @@ pub async fn group_customers(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    with_body(state, req, "admin group customers", |state, parts, body| async move {
-        let Some((add, customer)) = object_body(&parts.headers, &body).and_then(|b| link_body(&b))
-        else {
-            return Ok(None);
-        };
-        if !is_id(&id) {
-            return Ok(None);
-        }
-        let Some(admin) = prelude(&state, &parts, GROUP_CONFIG, &["customers"]) else {
-            return Ok(None);
-        };
-        if !link(&state, &admin, &customer, &id, add).await? {
-            return Ok(None);
-        }
-        group_answer(&state, &parts, &id, &admin.node).await
-    })
+    with_body(
+        state,
+        req,
+        "admin group customers",
+        |state, parts, body| async move {
+            let Some((add, customer)) =
+                object_body(&parts.headers, &body).and_then(|b| link_body(&b))
+            else {
+                return Ok(None);
+            };
+            if !is_id(&id) {
+                return Ok(None);
+            }
+            let Some(admin) = prelude(&state, &parts, GROUP_CONFIG, &["customers"]) else {
+                return Ok(None);
+            };
+            if !link(&state, &admin, &customer, &id, add).await? {
+                return Ok(None);
+            }
+            group_answer(&state, &parts, &id, &admin.node).await
+        },
+    )
     .await
 }
 
@@ -893,7 +938,10 @@ async fn link(
     }
     tx.commit().await?;
     published
-        .emit(admin.events, &format!("group {group} membership of {customer}"))
+        .emit(
+            admin.events,
+            &format!("group {group} membership of {customer}"),
+        )
         .await;
     Ok(true)
 }
@@ -953,9 +1001,12 @@ async fn group_answer(
 /// `GET` and `POST /admin/customer-groups`.
 pub async fn groups(State(state): State<Shared>, req: Request<Body>) -> Response {
     if req.method() == Method::POST {
-        return with_body(state, req, "admin create group", |state, parts, body| async move {
-            create_group(&state, &parts, &body).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin create group",
+            |state, parts, body| async move { create_group(&state, &parts, &body).await },
+        )
         .await;
     }
     if req.method() == Method::GET {
@@ -975,15 +1026,21 @@ pub async fn group(
         return super::retrieve(&CUSTOMER_GROUPS)(State(state), Path(id), req).await;
     }
     if method == Method::POST {
-        return with_body(state, req, "admin update group", |state, parts, body| async move {
-            update_group(&state, &parts, &body, &id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin update group",
+            |state, parts, body| async move { update_group(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     if method == Method::DELETE {
-        return with_body(state, req, "admin delete group", |state, parts, body| async move {
-            delete_group(&state, &parts, &body, &id).await
-        })
+        return with_body(
+            state,
+            req,
+            "admin delete group",
+            |state, parts, body| async move { delete_group(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -1075,7 +1132,9 @@ async fn update_group(
     .fetch_optional(&mut *tx)
     .await?;
     let Some((mut name, stored)) = row else {
-        return Ok(missing(format!("Customer group with id \"{id}\" not found")));
+        return Ok(missing(format!(
+            "Customer group with id \"{id}\" not found"
+        )));
     };
     if read(&state.db, "customer", "CustomerGroup", id, &admin.node)
         .await?

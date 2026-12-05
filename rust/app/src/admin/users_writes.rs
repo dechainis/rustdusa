@@ -33,8 +33,9 @@
 
 use super::{NotFound, Resource};
 use crate::{
-    Shared, auth_reset, auth_routes,
+    Shared,
     admin_customers::writes::{answer, bare_prelude, prelude, read},
+    auth_reset, auth_routes,
     fields::Node,
     medusa_http,
     store::{
@@ -88,15 +89,21 @@ pub async fn user(
         return super::retrieve(state, id, req, &super::users::USERS).await;
     }
     if method == Method::POST {
-        return auth_routes::with_body(state, req, "admin update user", |state, parts, body| {
-            async move { update_user(&state, &parts, &body, &id).await }
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "admin update user",
+            |state, parts, body| async move { update_user(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     if method == Method::DELETE {
-        return auth_routes::with_body(state, req, "admin delete user", |state, parts, body| {
-            async move { delete_user(&state, &parts, &body, &id).await }
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "admin delete user",
+            |state, parts, body| async move { delete_user(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -343,9 +350,12 @@ async fn delete_user(
 /// `GET` and `POST /admin/invites`.
 pub async fn invites(State(state): State<Shared>, req: Request<Body>) -> Response {
     if req.method() == Method::POST {
-        return auth_routes::with_body(state, req, "admin create invite", |state, parts, body| {
-            async move { create_invite(&state, &parts, &body).await }
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "admin create invite",
+            |state, parts, body| async move { create_invite(&state, &parts, &body).await },
+        )
         .await;
     }
     if req.method() == Method::GET {
@@ -365,9 +375,12 @@ pub async fn invite(
         return super::retrieve(state, id, req, &INVITES).await;
     }
     if method == Method::DELETE {
-        return auth_routes::with_body(state, req, "admin delete invite", |state, parts, body| {
-            async move { delete_invite(&state, &parts, &body, &id).await }
-        })
+        return auth_routes::with_body(
+            state,
+            req,
+            "admin delete invite",
+            |state, parts, body| async move { delete_invite(&state, &parts, &body, &id).await },
+        )
         .await;
     }
     state.upstream.forward(req).await
@@ -379,9 +392,12 @@ pub async fn resend(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    auth_routes::with_body(state, req, "admin resend invite", |state, parts, body| {
-        async move { resend_invite(&state, &parts, &body, &id).await }
-    })
+    auth_routes::with_body(
+        state,
+        req,
+        "admin resend invite",
+        |state, parts, body| async move { resend_invite(&state, &parts, &body, &id).await },
+    )
     .await
 }
 
@@ -547,12 +563,7 @@ async fn resend_invite(
 
     let mut published = Published::of("user");
     published.module("user.invite.updated", "invite", "updated", id);
-    published.module(
-        "user.user.invite.token_generated",
-        "invite",
-        "created",
-        id,
-    );
+    published.module("user.user.invite.token_generated", "invite", "created", id);
     published.workflow("invite.resent", id);
     published
         .emit(admin.events, &format!("invite {id} resent"))
@@ -598,9 +609,12 @@ async fn delete_invite(
 /// `POST /admin/invites/accept?token=<invite token>` with the token of a registration
 /// (`authenticate("user", ["session", "bearer"], { allowUnregistered: true })`).
 pub async fn accept(State(state): State<Shared>, req: Request<Body>) -> Response {
-    auth_routes::with_body(state, req, "admin accept invite", |state, parts, body| {
-        async move { accept_invite(&state, &parts, &body).await }
-    })
+    auth_routes::with_body(
+        state,
+        req,
+        "admin accept invite",
+        |state, parts, body| async move { accept_invite(&state, &parts, &body).await },
+    )
     .await
 }
 

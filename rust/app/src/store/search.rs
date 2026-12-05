@@ -97,7 +97,13 @@ fn query(v: &Value) -> bool {
     let Some(m) = v.as_object() else { return false };
     keys_within(
         m,
-        &["entity", "fields", "filters", "pagination", "search_options"],
+        &[
+            "entity",
+            "fields",
+            "filters",
+            "pagination",
+            "search_options",
+        ],
     ) && m
         .get("entity")
         .and_then(Value::as_str)
@@ -270,7 +276,10 @@ mod tests {
 
     #[test]
     fn accepted_bodies() {
-        assert_eq!(first_entity(&json!({ "entity": "product" })).unwrap(), "product");
+        assert_eq!(
+            first_entity(&json!({ "entity": "product" })).unwrap(),
+            "product"
+        );
         assert_eq!(
             first_entity(&json!({ "queries": [{ "entity": "a" }, { "entity": "b" }] })).unwrap(),
             "a"

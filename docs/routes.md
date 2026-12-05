@@ -646,6 +646,131 @@ kept for a Medusa worker to retry. The workflow engine's queues and scheduled jo
 ([ADR-017 to ADR-019](../rust/DECISIONS.md)). Checked by `tools/worker-check.sh`: per scenario, same
 answers, rows and event log as Medusa's worker, every job completed exactly once.
 
+## Orders with totals: `GET /store/orders/:id`, `GET /store/orders`, the completion answer, `GET /admin/orders` (and `/:id`, `/:id/preview`, `/:id/changes`)
+
+Code: [`order_totals.rs`](../rust/app/src/order_totals.rs), [`store/orders.rs`](../rust/app/src/store/orders.rs),
+[`admin/orders.rs`](../rust/app/src/admin/orders.rs) ([research](../rust/research/orders.md)). Ports the order
+module's `formatOrder` with `decorateCartTotals` (Medusa 2.23 has no `decorateOrderTotals`): each order item
+merged into its line item as `detail`, totals from the current quantity, `refundable_total`, the lifecycle
+totals, the raw twins, the summary's `pending_difference`; tested as text against Medusa's own function
+(`order-totals-golden.json`, 14 orders). Answered: the order's columns, `summary`, totals and statuses, plus,
+with totals, exactly the route's default relations; the admin list (limit 15), detail (drafts too), preview of
+an order with no change, and changes when there are none. The completion answer is now written in Rust.
+**Quirks kept:** totals outside `shouldIncludeTotals` are left out when asked alone; an item of quantity 0 has
+`refundable_total: null` with raw `"NaN"`; the preview ignores `fields`. **Sent to Medusa:** filters, `q`,
+`order`, the admin `version`, other relations, tax lines, adjustments, credit lines, transactions,
+fulfillments, several payment collections, captured or refunded amounts, order changes, unknown orders.
+Checked by 35 recorded cases (`a-orders`) and `scenarios/orders.json`.
+
+## The generic reader: the identity map, and admin taxes
+
+Code: [`graph.rs`](../rust/app/src/graph.rs), [`admin/taxes.rs`](../rust/app/src/admin/taxes.rs),
+[`admin/tax_writes.rs`](../rust/app/src/admin/tax_writes.rs) ([research](../rust/research/admin-taxes.md)).
+A row reached through a relation is written with every collection the request loaded on it elsewhere
+(MikroORM's identity map: a province's parent region with its `tax_rates`), relations to the type of any
+ancestor are skipped, and inverse one-to-ones of rows joined in through a to-one relation are left out. Admin
+tax regions with provinces and promotions asked with `*campaign` are now answered. Admin taxes:
+`GET /admin/tax-rates` (+ `/:id`), `/admin/tax-providers`, `/admin/price-preferences` (+ `/:id`, limit 300);
+writes of tax rates and their rules, tax regions (create, delete), price preferences. **Quirks kept:** a soft
+delete reloads every cascaded row, deleted ones included, and publishes `<object>.updated` for rows already
+deleted. **Sent to Medusa:** every module or database error, `rules` on a rate update, a region with
+provinces on delete, a cascade with rules on more than one rate (its events come in the order of concurrent
+queries). Checked by 55 recorded cases (`zzzzzz-admin-taxes`) and `scenarios/admin-taxes.json`.
+
+## Admin catalog writes
+
+Code: [`admin_catalog/catalog_writes.rs`](../rust/app/src/admin_catalog/catalog_writes.rs),
+[`admin_catalog/product_writes.rs`](../rust/app/src/admin_catalog/product_writes.rs)
+([research](../rust/research/admin-product-writes.md)). Tags, types and collections: create, update, soft
+delete, with the module and workflow events. `POST /admin/products` for a product with its own options,
+variants naming a value of each option, prices without rules or quantities, sales channels and a shipping
+profile: product, options, values, pivots, link rows, a default inventory item per managed variant, a price set
+per variant, and the product, pricing, inventory and link events. `POST /admin/products/:id` (title, subtitle,
+description, status) and a variant's title. **Quirk kept:** channel and profile ids are not checked. **Sent to
+Medusa:** product and variant deletes, adding variants, option and category routes, images, tags, type,
+collection, metadata, dimensions, inventory items, price rules, non-ASCII titles that make a handle. Checked
+by 35 recorded cases (`zzzzzz-admin-products`) and `scenarios/admin-products.json`.
+
+## Admin inventory
+
+Code: [`admin_inventory/`](../rust/app/src/admin_inventory/) ([research](../rust/research/admin-inventory.md)).
+`POST /admin/inventory-items` (at most one level), `POST` and `DELETE /admin/inventory-items/:id`, the item's
+location levels (create, update, delete), `POST /admin/stock-locations`, `GET /admin/reservations` (+ `/:id`)
+and a fulfillment set's service zone. Whole quantities only. **Quirks kept:** deleting an unknown item answers
+200 with its event; a level with only incoming stock can be deleted, one with stock never can. **Sent to
+Medusa:** batch routes, reservation writes, stock location updates, deletes and links, fulfillment set writes,
+merged metadata, cascading deletes, decimals. Checked by 61 recorded cases (`zzzzzz-admin-inventory`) and
+`scenarios/admin-inventory.json` (the store and Medusa's cart see the stock rustdusa writes).
+
+## Admin writes: customers, groups, users, invites
+
+Code: [`admin_customers/writes.rs`](../rust/app/src/admin_customers/writes.rs),
+[`admin/users_writes.rs`](../rust/app/src/admin/users_writes.rs)
+([research](../rust/research/admin-customer-writes.md)). Customers (create a guest, update, delete a guest),
+their addresses, one-id group memberships from either side, customer groups (create, update, delete), users
+(update, delete another user and its identity), and the six invite routes (an HS256 token as Medusa's, a day
+long; accept creates the user). **Quirks kept:** soft deletes do not detach group memberships; an accepted
+invite stays `accepted: false`; the resend's `token_generated` event carries the action `created`. **Sent to
+Medusa:** workflow errors, `null` on creation, `{}`/`null` metadata on updates, roles, multi-id batches,
+customers with accounts, the admin address delete of another customer's address. Checked by 54 recorded
+cases (`zzzzzz-admin-customers-w`) and `scenarios/admin-customers.json`.
+
+## Admin writes: promotions, campaigns, price lists
+
+Code: [`admin_pricing/`](../rust/app/src/admin_pricing/) ([research](../rust/research/admin-pricing.md)).
+Campaigns (usage or spend budgets), standard promotions without rules or campaign, price lists without
+prices, and `GET /admin/promotions/rule-attribute-options/:rule_type`. **Quirks kept:** deleting an unknown id
+answers 200 with the workflow event; a deleted promotion or campaign leaves its application method or budget
+live; the price list update publishes no module event. **Sent to Medusa:** rule batches, campaign promotions,
+price list prices and products, rule value options, buy-get, prices. Checked by 49 recorded cases
+(`zzzzzz-admin-pricing`) and `scenarios/admin-pricing.json` (a promotion created in Rust applied to a cart).
+
+## Admin writes: settings
+
+Code: [`admin/settings_writes.rs`](../rust/app/src/admin/settings_writes.rs),
+[`admin/api_key_writes.rs`](../rust/app/src/admin/api_key_writes.rs),
+[`admin/region_writes.rs`](../rust/app/src/admin/region_writes.rs) ([research](../rust/research/admin-settings.md)).
+Regions (countries in Medusa's two statements, price preference, providers), sales channels (and their
+products), the store's name and metadata, shipping profiles, shipping option types, API keys (a random token
+shown once, a secret one stored as Node's `scrypt`; update, revoke, delete, sales channels). **Quirks kept:** the
+store's metadata is replaced and its row written even when nothing changes; deleting an API key deletes the
+row; a region's price preference outlives it. **Sent to Medusa:** unknown keys, workflow errors that need more
+lookups, no-op updates, links that exist already, the store's currencies and locales, every shipping option
+write. Checked by 40 recorded cases (`zzzzzz-admin-settings`) and `scenarios/admin-settings.json`.
+
+## Admin reads: locales, translations, payments, workflow executions, layouts
+
+Code: [`admin/`](../rust/app/src/admin/) ([research](../rust/research/admin-misc.md)). `GET /admin/locales`
+(+ `/:code`), `/admin/translations`, `/admin/payments` (+ `/:id`), `/admin/workflows-executions` (+ `/:id`,
+`/:workflow_id/:transaction_id`, which Medusa filters only by `workflow_id`), `/admin/layouts/configurations`.
+Workflow execution dates are `timestamp without time zone`, read by Node in its own time zone: answers with
+them are forwarded. Feature flags, plugins, modules, property labels, views, index, uploads, draft orders and
+translation settings depend on configuration rustdusa cannot read and go to Medusa. Checked by 65 recorded
+cases (`zz-admin-misc`) and `tools/compare_reads.py scenarios/reads-admin-misc.txt --bearer`.
+
+## `POST /store/returns`, `GET /store/locales`, `POST /store/search`, shipping calculation, session client data, auth for admin users
+
+Code: [`store/returns.rs`](../rust/app/src/store/returns.rs), [`store/locales.rs`](../rust/app/src/store/locales.rs),
+[`store/search.rs`](../rust/app/src/store/search.rs), [`store/shipping_calculate.rs`](../rust/app/src/store/shipping_calculate.rs),
+[`store/payment_session_update.rs`](../rust/app/src/store/payment_session_update.rs) ([research](../rust/research/returns.md)).
+Returns: only the refusals before any write (an accepted return needs order totals and goes to Medusa).
+Locales with one store and at most one locale. Search: a plain Medusa exposes no index, so every valid body is
+`404 No search index named "<entity>"` (`RUSTDUSA_STORE_SEARCH=off` for stores with indexes). Calculation with
+the manual provider: Medusa's `500 unknown_error`. Session client data with the system provider. Admin users:
+register, reset-password and update as the customer's. Checked by 33 recorded cases (`account-store-rest`) and
+`scenarios/returns.json`, `scenarios/store-rest.json`.
+
+## Cart lock shared with Medusa
+
+Code: [`locking.rs`](../rust/app/src/locking.rs) ([research](../rust/research/locking.md)). With
+`RUSTDUSA_LOCKING=redis` (Medusa on `@medusajs/locking-redis`), every cart write Medusa locks takes Medusa's
+`medusa_lock:<cart id>` with the provider's own Lua scripts and timeouts, and releases it before a declined
+request is forwarded. Unset or `memory`: the row lock only; any other value: those writes are forwarded.
+**Required in production:** with Medusa's default in-memory locking, a write rustdusa serves and one Medusa
+serves on the same cart at once are not serialized (`tools/locking-check.sh`: 48 of 61 updates kept without
+the shared lock, 61 of 61 with it). The worker completes `payment.webhook_received` for the system provider and
+`order.created` without an email as Medusa does ([ADR-020 to ADR-022](../rust/DECISIONS.md)).
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

@@ -21,8 +21,9 @@ use super::admin_user;
 use crate::{
     Shared,
     store::{
-        is_id, or_forward, plain_query, reply, take_fields, take_page,
+        is_id, or_forward,
         orders::{self, Mode, Shape},
+        plain_query, reply, take_fields, take_page,
     },
 };
 use axum::{
@@ -88,7 +89,9 @@ pub async fn retrieve(
         Some(shape) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
             orders::read(&state.db, &id, shape, Mode::Detail, true)
                 .await
-                .map(|found| found.and_then(|order| reply(StatusCode::OK, json!({ "order": order }))))
+                .map(|found| {
+                    found.and_then(|order| reply(StatusCode::OK, json!({ "order": order })))
+                })
         }
         _ => Ok(None),
     };

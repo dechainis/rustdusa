@@ -175,3 +175,30 @@ payment provider; the workflow engine's own queues serve workflows with asynchro
 Decision: Port them when rustdusa runs workflows with asynchronous steps. Until then, switching Node
 off needs a store that does not use them, or a Medusa kept in `worker` mode.
 Consequences: [research/workers.md](research/workers.md) lists what is left.
+
+## ADR-020: The cart lock is shared with Medusa
+Status: accepted (2026-12-05)
+Context: Medusa serializes the writes on one cart with its locking module. Its default provider
+lives in memory and cannot be shared; with `@medusajs/locking-redis` it is a Redis key. rustdusa
+cannot read which provider Medusa uses. Without a shared lock, concurrent writes on one cart, one
+served by each, lose updates (`tools/locking-check.sh`).
+Decision: With `RUSTDUSA_LOCKING=redis`, every cart write Medusa locks takes `medusa_lock:<cart>`
+with the provider's own scripts, TTL and retry loop before its transaction; past the timeout the
+request is forwarded. Unset or `memory`: row lock only. Any other value: those writes go to Medusa.
+Consequences: Running rustdusa in front of Medusa in production needs Medusa on
+`@medusajs/locking-redis` and `RUSTDUSA_LOCKING=redis`.
+
+## ADR-021: rustdusa's locks have their own owner
+Status: accepted (2026-12-05)
+Context: Medusa's cart workflows lock with the owner `*`, and any release with `*` deletes the key.
+Decision: rustdusa locks as `rustdusa:<ulid>`: as exclusive against Medusa, and a compensating
+Medusa workflow cannot release it.
+Consequences: None for Medusa; rustdusa releases only its own locks.
+
+## ADR-022: Subscribers are ported case by case
+Status: accepted (2026-12-05)
+Context: A plain Medusa's two subscribers write nothing in some cases (the system provider's
+webhook, an order without email) and write rows in others.
+Decision: The Rust worker completes the cases verified to write nothing; the others fail with a
+reason for a Node worker to retry (refines ADR-018).
+Consequences: [research/workers.md](research/workers.md) lists which cases each subscriber covers.

@@ -1,1 +1,1 @@
-{"price_preferences":[{"id":"prpref_01M91AJXHVWHVA0693KFGH35YC","attribute":"currency_code","value":"eur","is_tax_inclusive":false,"created_at":"[..]","deleted_at":null,"updated_at":"[..]"}],"count":2,"offset":0,"limit":1}
+{"price_preferences":[{"id":"prpref_01M91AJXHVWHVA0693KFGH35YC","attribute":"currency_code","value":"eur","is_tax_inclusive":false,"created_at":"[..]","deleted_at":null,"updated_at":"[..]"}],"count":4,"offset":0,"limit":1}

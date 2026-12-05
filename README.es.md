@@ -12,15 +12,16 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: Rust responde 104 de los 497 endpoints de Medusa, cada uno en los casos que entiende
-> entero (lo demás se reenvía): el catálogo de solo lectura; las cuentas de cliente, el reseteo de
-> contraseña y las sesiones; el checkout de un carrito simple, impuestos, promociones y la orden
-> que completa; y las primeras lecturas de la Admin API. Un worker puede consumir el bus de
-> eventos de Medusa (apagado por defecto); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
+> **Estado: Rust responde 197 de los 497 endpoints de Medusa, cada uno en los casos que entiende
+> entero (lo demás se reenvía): casi toda la Store API (catálogo, cuentas, sesiones, el checkout
+> con impuestos y promociones, órdenes con totales); las lecturas de la Admin API y sus escrituras
+> de catálogo, inventario, clientes, precios y configuración. Un worker puede consumir el bus de
+> eventos de Medusa (apagado por defecto). En producción Medusa necesita `@medusajs/locking-redis`
+> y rustdusa `RUSTDUSA_LOCKING=redis` ([ADR-020](rust/DECISIONS.md)); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
 > regiones, monedas, `/store/customers/me` y `/store/carts/:id` se sirven desde Rust y coinciden
-> con Medusa: 895/895
+> con Medusa: 1322/1322
 > casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
-> 101/101 lecturas con `fields` arbitrarios, dieciséis escenarios de escritura, y en una tienda real
+> 101/101 lecturas con `fields` arbitrarios, veinticinco escenarios de escritura, y en una tienda real
 > 67/67 casos grabados y 814 pedidos más.
 > Lo que Rust no entiende entero, y todo lo que escribe, sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.

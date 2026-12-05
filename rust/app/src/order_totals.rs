@@ -154,7 +154,11 @@ fn truthy(v: Option<&Value>) -> bool {
 /// `formatOrder(order, { entity: Order, includeTotals })` for one order read by the module's
 /// repository; `currency_digits` are the order currency's decimal digits (Medusa's
 /// `defaultCurrencies`), `None` when Medusa does not know the currency.
-pub fn format_order(mut order: Obj, include_totals: bool, currency_digits: Option<u32>) -> Option<Obj> {
+pub fn format_order(
+    mut order: Obj,
+    include_totals: bool,
+    currency_digits: Option<u32>,
+) -> Option<Obj> {
     let mut ctx = Ctx::default();
     if let Some(items) = order.get_mut("items") {
         let Value::Array(items) = items else {
@@ -387,7 +391,12 @@ struct Adjustments {
 }
 
 /// `calculateAdjustmentTotal`, setting each adjustment's own `subtotal` and `total`.
-fn adjustments(ctx: &mut Ctx, line: &mut Obj, rate: &Dec, quantity: Option<&Dec>) -> Option<Adjustments> {
+fn adjustments(
+    ctx: &mut Ctx,
+    line: &mut Obj,
+    rate: &Dec,
+    quantity: Option<&Dec>,
+) -> Option<Adjustments> {
     let one = Dec::from(1);
     let (mut subtotal, mut total, mut tax) = (Dec::zero(), Dec::zero(), Dec::zero());
     let count = match line.get("adjustments") {
@@ -581,7 +590,13 @@ fn shipping_totals(ctx: &mut Ctx, method: &mut Obj) -> Option<Vec<(&'static str,
         amount.clone()
     };
     let adj = adjustments(ctx, method, &rate, None)?;
-    let tax = tax_total(ctx, method, &rates, &subtotal.sub(&adj.subtotal), Some("total"))?;
+    let tax = tax_total(
+        ctx,
+        method,
+        &rates,
+        &subtotal.sub(&adj.subtotal),
+        Some("total"),
+    )?;
     let original_tax = tax_total(ctx, method, &rates, &subtotal, Some("subtotal"))?;
     let original_total = if inclusive {
         amount.clone()
@@ -622,11 +637,12 @@ fn decorate(ctx: &mut Ctx, order: &mut Obj, currency_digits: Option<u32>) -> Opt
         return None;
     }
     let mut sum: Vec<(&'static str, Dec)> = Vec::new();
-    let add = |sum: &mut Vec<(&'static str, Dec)>, name: &'static str, value: &Dec| {
-        match sum.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, v)) => *v = v.add(value),
-            None => sum.push((name, value.clone())),
-        }
+    let add = |sum: &mut Vec<(&'static str, Dec)>, name: &'static str, value: &Dec| match sum
+        .iter_mut()
+        .find(|(n, _)| *n == name)
+    {
+        Some((_, v)) => *v = v.add(value),
+        None => sum.push((name, value.clone())),
     };
     let has_items = truthy(order.get("items"));
     let has_methods = truthy(order.get("shipping_methods"));
@@ -648,13 +664,21 @@ fn decorate(ctx: &mut Ctx, order: &mut Obj, currency_digits: Option<u32>) -> Opt
             add(&mut sum, "subtotal", subtotal);
             add(&mut sum, "discount_total", get(&t, "discount_total"));
             add(&mut sum, "discount_subtotal", get(&t, "discount_subtotal"));
-            add(&mut sum, "discount_tax_total", get(&t, "discount_tax_total"));
+            add(
+                &mut sum,
+                "discount_tax_total",
+                get(&t, "discount_tax_total"),
+            );
             add(&mut sum, "item_total", get(&t, "total"));
             add(&mut sum, "original_item_total", get(&t, "original_total"));
             add(&mut sum, "original_item_subtotal", subtotal);
             add(&mut sum, "item_subtotal", subtotal);
             add(&mut sum, "item_tax_total", get(&t, "tax_total"));
-            add(&mut sum, "original_item_tax_total", get(&t, "original_tax_total"));
+            add(
+                &mut sum,
+                "original_item_tax_total",
+                get(&t, "original_tax_total"),
+            );
             add(&mut sum, "item_discount_total", get(&t, "discount_total"));
             for (_, total) in EXTRA {
                 if let Some((_, v)) = t.iter().find(|(n, _)| *n == total) {
@@ -678,14 +702,30 @@ fn decorate(ctx: &mut Ctx, order: &mut Obj, currency_digits: Option<u32>) -> Opt
             add(&mut sum, "subtotal", subtotal);
             add(&mut sum, "discount_total", get(&t, "discount_total"));
             add(&mut sum, "discount_subtotal", get(&t, "discount_subtotal"));
-            add(&mut sum, "discount_tax_total", get(&t, "discount_tax_total"));
+            add(
+                &mut sum,
+                "discount_tax_total",
+                get(&t, "discount_tax_total"),
+            );
             add(&mut sum, "shipping_subtotal", subtotal);
             add(&mut sum, "shipping_total", get(&t, "total"));
-            add(&mut sum, "original_shipping_total", get(&t, "original_total"));
+            add(
+                &mut sum,
+                "original_shipping_total",
+                get(&t, "original_total"),
+            );
             add(&mut sum, "original_shipping_subtotal", subtotal);
             add(&mut sum, "shipping_tax_total", get(&t, "tax_total"));
-            add(&mut sum, "original_shipping_tax_total", get(&t, "original_tax_total"));
-            add(&mut sum, "shipping_discount_total", get(&t, "discount_total"));
+            add(
+                &mut sum,
+                "original_shipping_tax_total",
+                get(&t, "original_tax_total"),
+            );
+            add(
+                &mut sum,
+                "shipping_discount_total",
+                get(&t, "discount_total"),
+            );
         }
     }
 
@@ -705,10 +745,7 @@ fn decorate(ctx: &mut Ctx, order: &mut Obj, currency_digits: Option<u32>) -> Opt
         credit = credit.add(&amount);
         let sub = ctx.computed(amount.clone())?;
         let tot = ctx.computed(amount)?;
-        let line = order
-            .get_mut("credit_lines")?
-            .get_mut(i)?
-            .as_object_mut()?;
+        let line = order.get_mut("credit_lines")?.get_mut(i)?.as_object_mut()?;
         line.insert("subtotal".into(), sub);
         line.insert("total".into(), tot);
     }

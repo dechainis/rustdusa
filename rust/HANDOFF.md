@@ -5,19 +5,20 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints with a route in rustdusa: 104 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-  Each answers the cases it fully understands and forwards the rest.
-- Recorded cases: 895, replay 895/895 against the front door, fallback rate 34.2% (306/895).
-  Event lines in the cases write a JWT as its claims without `jti`, `iat` and `exp`
-  (`tools/db.py`), so a password reset's random token no longer reorders them.
-- Sixteen scenarios (`tools/check.sh`), all with the same answers, rows and events, including
-  `checkout.json` end to end (cart, items, email, address, shipping, payment, completion, order),
-  `cart-taxes`, `cart-promotions`, `auth-sessions`, `customer-cart`, `cart-payment-refresh`.
-- The worker (`RUSTDUSA_WORKER=on`, off by default) is checked by `tools/worker-check.sh`.
+- Endpoints with a route in rustdusa: 197 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+  Each answers the cases it fully understands and forwards the rest. `any(...)` routes declare
+  their methods with a `// ported:` comment for `map.py`.
+- Recorded cases: 1322, replay 1322/1322 against the front door, fallback rate 38.0% (502/1322).
+  `tools/db.py` lists a case's rows by content with ids masked (rows made in one millisecond no
+  longer change order between runs) and writes JWTs in events by their claims.
+- Twenty-five scenarios (`tools/check.sh`), all with the same answers, rows and events.
+- Workers: `tools/worker-check.sh`, `tools/subscribers-check.sh`; the shared lock:
+  `tools/locking-check.sh`.
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
-- The fixture now has an admin user, tax rates in Italy and five promotion codes; rows were
-  appended, no earlier id changed.
-- Three batches on 2026-12-04/05 (5, 5 and 10 units), each in worktrees with `RUSTDUSA_SLOT` and a
+- **Production requirement:** Medusa on `@medusajs/locking-redis` and `RUSTDUSA_LOCKING=redis`
+  ([ADR-020](DECISIONS.md)); without it, concurrent writes on one cart, one served by each, lose
+  updates.
+- Four batches on 2026-12-04/05 (5, 5, 10 and 10 units), in worktrees with `RUSTDUSA_SLOT` and a
   shared limit on heavy steps, merged and re-recorded together.
 
 ## Recording order (read before adding inputs)
@@ -33,14 +34,14 @@ is not stable between runs, so cases on those carts leave the item list out.
 
 ## Next unit
 
-1. The order's own reads with totals (`decorateOrderTotals`, items formatted) so `GET
-   /store/orders/:id` and the completion answer stop forwarding their default fields.
-2. Admin writes, starting with products and inventory; admin orders (needs 1).
-3. The generic reader: a parent loaded at the root written with its loaded collections (the ORM's
-   identity map), then tax regions with provinces stop forwarding.
-4. Several promotions at once, campaigns and rules; gift cards and credit lines.
-5. The lock shared with Medusa (its locking module) for every cart write.
-6. Workers: the two plain subscribers, then the workflow engine (ADR-019).
+1. Order changes: returns accepted (needs order changes), claims, exchanges, order edits, draft
+   orders (admin), fulfillments and their admin routes.
+2. Admin writes left: product deletes, variants, options, categories; stock location updates and
+   links; fulfillment sets; shipping options; reservations.
+3. The generic reader: nested `fields` keep their `id` (`payment_sessions.data`), join keys in
+   Medusa's order (`id` before `<alias>_id`), `payment_session_id` placement.
+4. Tax lines and adjustments on orders (computed already; their serialized rows not compared).
+5. The workflow engine's queues (ADR-019), `locking-postgres`, and the RBAC module (ADR-013).
 
 ## In progress or broken
 

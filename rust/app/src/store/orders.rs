@@ -27,13 +27,7 @@
 //! variants, rows whose physical order is their id order. Anything else goes to Medusa.
 
 use super::{answerable, or_forward, plain_query, reply, take_fields, take_page};
-use crate::{
-    Shared, auth,
-    fields::Node,
-    graph::Graph,
-    medusa_http,
-    order_totals::format_order,
-};
+use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, order_totals::format_order};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -777,11 +771,12 @@ async fn load(
 /// totals; no query field filter. `None` when the order has any change (applied in the
 /// preview, not ported), or anything [`load`] declines.
 pub async fn preview(db: &PgPool, id: &str) -> Result<Option<Obj>, sqlx::Error> {
-    let changes: i64 =
-        sqlx::query_scalar("select count(*) from order_change where order_id = $1 and deleted_at is null")
-            .bind(id)
-            .fetch_one(db)
-            .await?;
+    let changes: i64 = sqlx::query_scalar(
+        "select count(*) from order_change where order_id = $1 and deleted_at is null",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?;
     if changes > 0 {
         return Ok(None);
     }
@@ -881,10 +876,14 @@ pub async fn retrieve(
     let shape = fields_only(req.uri().query(), RETRIEVE_CONFIG)
         .and_then(|node| Shape::of(&node, &defaults(RETRIEVE_CONFIG)));
     let answer = match shape {
-        Some(shape) if anonymous && super::is_id(&id) && answerable(&state, req.headers()).await => {
+        Some(shape)
+            if anonymous && super::is_id(&id) && answerable(&state, req.headers()).await =>
+        {
             read(&state.db, &id, shape, Mode::Detail, false)
                 .await
-                .map(|found| found.and_then(|order| reply(StatusCode::OK, json!({ "order": order }))))
+                .map(|found| {
+                    found.and_then(|order| reply(StatusCode::OK, json!({ "order": order })))
+                })
         }
         _ => Ok(None),
     };

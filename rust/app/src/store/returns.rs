@@ -38,18 +38,23 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response {
-    auth_routes::with_body(state, req, "create return", |state, parts, body| async move {
-        if parts.uri.query().is_some()
-            || !auth_routes::is_json(&parts.headers)
-            || !answerable(&state, &parts.headers).await
-        {
-            return Ok(None);
-        }
-        let Some(request) = parse(&body) else {
-            return Ok(None);
-        };
-        refusal(&state.db, &request).await
-    })
+    auth_routes::with_body(
+        state,
+        req,
+        "create return",
+        |state, parts, body| async move {
+            if parts.uri.query().is_some()
+                || !auth_routes::is_json(&parts.headers)
+                || !answerable(&state, &parts.headers).await
+            {
+                return Ok(None);
+            }
+            let Some(request) = parse(&body) else {
+                return Ok(None);
+            };
+            refusal(&state.db, &request).await
+        },
+    )
     .await
 }
 

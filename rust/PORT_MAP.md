@@ -12,9 +12,9 @@ In the order `analyze` suggests.
 
 | Unit | Status | Lines | Exports | Readiness |
 | --- | --- | ---: | ---: | ---: |
-| `reference/medusa-config.ts` | ready | 22 | 0 | 89 |
+| `reference/medusa-config.ts` | ready | 42 | 0 | 88 |
 | `reference/src/subscribers/` | ready | 10 | 0 | 92 |
-| `reference/src/scripts/` | blocked | 1396 | 1 | 0 |
+| `reference/src/scripts/` | blocked | 1589 | 1 | 0 |
 
 1 of these unit has no port on purpose (1 blocked, 0 kept in the original), so 2 units are left to port:
 

@@ -158,10 +158,12 @@ fn router(state: Shared) -> Router {
             "/admin/users",
             read(admin::list_route(&admin::users::USERS)),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/users/{id}",
             axum::routing::any(admin::users_writes::user),
         )
+        // ported: GET, POST
         .route(
             "/admin/invites",
             axum::routing::any(admin::users_writes::invites),
@@ -170,6 +172,7 @@ fn router(state: Shared) -> Router {
             "/admin/invites/accept",
             write("POST", admin::users_writes::accept),
         )
+        // ported: GET, DELETE
         .route(
             "/admin/invites/{id}",
             axum::routing::any(admin::users_writes::invite),
@@ -271,6 +274,7 @@ fn router(state: Shared) -> Router {
                 admin::tax_writes::create_region,
             ),
         )
+        // ported: GET, DELETE
         .route(
             "/admin/tax-regions/{id}",
             axum::routing::any(admin::tax_writes::region),
@@ -283,6 +287,7 @@ fn router(state: Shared) -> Router {
                 admin::tax_writes::create_rate,
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/tax-rates/{id}",
             axum::routing::any(admin::tax_writes::rate),
@@ -307,6 +312,7 @@ fn router(state: Shared) -> Router {
                 admin::tax_writes::create_preference,
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/price-preferences/{id}",
             axum::routing::any(admin::tax_writes::preference),
@@ -634,18 +640,22 @@ fn router(state: Shared) -> Router {
             "/admin/price-lists/{id}",
             axum::routing::any(admin_pricing::price_lists::price_list),
         )
+        // ported: GET, POST
         .route(
             "/admin/customers",
             axum::routing::any(admin_customers::writes::customers),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/customers/{id}",
             axum::routing::any(admin_customers::writes::customer),
         )
+        // ported: GET, POST
         .route(
             "/admin/customers/{id}/addresses",
             axum::routing::any(admin_customers::writes::addresses),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/customers/{id}/addresses/{address_id}",
             axum::routing::any(admin_customers::writes::address),
@@ -654,10 +664,12 @@ fn router(state: Shared) -> Router {
             "/admin/customers/{id}/customer-groups",
             write("POST", admin_customers::writes::customer_groups),
         )
+        // ported: GET, POST
         .route(
             "/admin/customer-groups",
             axum::routing::any(admin_customers::writes::groups),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/customer-groups/{id}",
             axum::routing::any(admin_customers::writes::group),

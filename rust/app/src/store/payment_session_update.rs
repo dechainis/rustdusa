@@ -115,7 +115,8 @@ async fn update_session(
     .bind(session_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(found) = found.filter(|s| s.get::<String, _>("payment_collection_id") == collection_id)
+    let Some(found) =
+        found.filter(|s| s.get::<String, _>("payment_collection_id") == collection_id)
     else {
         return Ok(Some(medusa_http::not_found(format!(
             "Payment session with id: {session_id} was not found in payment collection \
@@ -173,7 +174,12 @@ async fn update_session(
             ("payment", "payment_session", "updated"),
             &group,
         );
-        publish(state, vec![event], &format!("payment session {session_id} updated")).await;
+        publish(
+            state,
+            vec![event],
+            &format!("payment session {session_id} updated"),
+        )
+        .await;
     }
     // When the reader declines, Medusa answers the same request: run again, it changes nothing.
     collection(&state.db, collection_id, &node).await

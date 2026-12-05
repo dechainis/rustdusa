@@ -37,7 +37,10 @@ async fn locales(db: &sqlx::PgPool) -> Result<Option<Response>, sqlx::Error> {
             .await?;
     let [store] = stores.as_slice() else {
         // No store: `res.json({ locales: undefined })`.
-        return Ok(stores.is_empty().then(|| reply(StatusCode::OK, json!({}))).flatten());
+        return Ok(stores
+            .is_empty()
+            .then(|| reply(StatusCode::OK, json!({})))
+            .flatten());
     };
     // The locale's name, and how many live locales have that code (one, or the link is unclear).
     let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
