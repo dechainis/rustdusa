@@ -187,6 +187,160 @@ Checked by 13 recorded cases (two answered in Rust with the same row and events,
 forwarded with Medusa's own answers) and by `scenarios/cart-basic.json`: rustdusa creates the
 cart and adds two items, then Medusa changes a quantity and removes an item on those rows.
 
+## `POST /store/carts/:id`
+
+Code: [`store/cart_update.rs`](../rust/app/src/store/cart_update.rs). Medusa's `updateCartWorkflow`
+([research](../rust/research/cart-update.md)), for an email or metadata on a plain cart.
+
+**Answered in Rust when** the request is anonymous, its JSON body is `{"email"}`, `{"metadata"}`
+or both, and:
+
+- the email is plain (letters and digits joined by `._+-`, plain domain labels, a final label of
+  letters) and no customer has it yet, in any case;
+- the metadata is a non-empty object of strings, booleans, nulls, safe integers and arrays or
+  objects of those (so is the cart's), and without an email the merge changes something;
+- the cart is open, has no customer, address or locale, its region and sales channel are live
+  (the channel enabled), its currency is its region's, and without a new email it has no email;
+- the cart has no shipping method, payment collection, promotion, item adjustment or item tax
+  line, and the store has no automatic promotion.
+
+**What it does, as Medusa does:** in one transaction that locks the cart row, creates the guest
+customer for a new email (in lower case) and updates the cart: `email` and `customer_id`, the
+metadata merged as `mergeMetadata` does (a key set to `""` is removed), `updated_at`; then
+publishes `customer.customer.created` (with an email), `cart.cart.updated` and `cart.updated`,
+and answers the cart as a read would.
+
+**Sent to Medusa:** everything else: `region_id`, addresses, `sales_channel_id`, `promo_codes`,
+`locale`, `additional_data`, `null` values, `{}` metadata, a merge that changes nothing (Medusa
+then skips the UPDATE and `cart.cart.updated` but still publishes `cart.updated`), fractions,
+an email a customer already has, a cart with a customer, a completed or unknown cart.
+
+**Quirks kept (in Medusa):** a completed cart answers 400 only after it was updated and
+compensated (its `updated_at` changes, no event); a cart with an email and no customer gets an
+unlinked guest customer on any update; a new `sales_channel_id` is not checked against the
+publishable key; any update sets the cart's currency to its region's.
+
+**Known gap:** the lock, as for the other cart writes.
+
+Checked by 16 recorded cases (`zz-cart-update`; four answered in Rust with the same rows and
+events, plus `writes-012-cart-set-email`) and by `scenarios/cart-update.json`.
+
+## `POST` and `DELETE /store/carts/:id/line-items/:line_id`
+
+Code: [`store/cart_items.rs`](../rust/app/src/store/cart_items.rs). Medusa's
+`updateLineItemInCartWorkflow` and `deleteLineItemsWorkflow`
+([research](../rust/research/add-to-cart.md)).
+
+**Answered in Rust when** the request is anonymous, the cart passes the same checks as an added
+item (open; no shipping address, shipping method, payment collection, promotion or locale; no
+automatic promotion in the store), and the line item is a live item of that cart with no tax
+lines or adjustments; for the update, the JSON body is exactly `{"quantity": <whole number 1 to
+1,000,000, other than the item's>}`, the item has no custom or compare-at price, its product is
+published, re-pricing gives back exactly the item's unit price, raw price and tax inclusiveness,
+and a managed variant has the stock for the new quantity; for the delete, there is no body.
+
+**What it does, as Medusa does:** in one transaction that locks the cart row, the update writes
+the item's `quantity` and `updated_at`; the delete soft-deletes it (`deleted_at`, `updated_at`).
+Then it publishes `cart.line-item.updated` or `cart.line-item.deleted`, and `cart.updated`. The
+update answers the cart as a read would; the delete answers
+`{"id", "object": "line-item", "deleted": true, "parent": <cart>}`. The cart row is not touched.
+
+**Sent to Medusa:** quantity 0 (Medusa runs the delete workflow inside the update), `metadata`
+in the body, a price that changed since the item was added (Medusa re-prices on every update),
+custom or compare-at prices, items with tax lines or adjustments, a cart with an address, a
+completed cart, the same quantity, unknown items (Medusa's 404) and validation errors.
+
+**Quirks kept (in Medusa):** a fractional quantity is stored rounded (the column is an integer);
+Medusa deletes items of a completed cart (rustdusa sends that to Medusa); quantity 0 publishes
+`cart.updated` twice.
+
+**Known gap:** the lock, as for adding an item.
+
+Checked by 21 recorded cases (`zz-cart-items`) and by `scenarios/cart-items.json`.
+
+## `GET /store/shipping-options`, `GET /store/payment-providers`
+
+Code: [`store/shipping_options.rs`](../rust/app/src/store/shipping_options.rs),
+[`store/payment_providers.rs`](../rust/app/src/store/payment_providers.rs); notes in
+[`research/shipping-options.md`](../rust/research/shipping-options.md).
+
+Shipping options take `cart_id` and `is_return` (`true`/`false`): the options of the fulfillment
+sets of the cart's sales channel, by `id`, whose service zone matches the shipping address (country,
+province, city) and whose rules hold for `{is_return, enabled_in_store: "true"}`, each with its
+flat price from the pricing module (`region_id` rules, most rules then lowest amount, the region's
+or currency's tax preference), `amount`, `is_tax_inclusive` and `insufficient_inventory`, written
+by the generic reader from the workflow's own field list (no `fields`: `metadata` is not in the
+answer). `limit` and `offset` are accepted by Medusa and ignored; here they, `fields`, a cart with a
+locale, `calculated` options, other rules, price lists, tiers, ties, a postal code where a zone has
+a `zip` geo zone and soft-deleted rows on the way go to Medusa. An unknown cart answers
+`404 {"type":"not_found","message":"Cart id not found: <id>"}`.
+
+Payment providers take `region_id`, `limit` (default 20), `offset` and `fields` within `id` and
+`is_enabled`: the region's live `region_payment_provider` links in physical order (no ORDER BY),
+counted; an unknown region is an empty page, a disabled provider is listed. A missing or empty
+`region_id` (two different 400s), `order` and a link to a deleted provider go to Medusa.
+
+`POST /store/shipping-options/:id/calculate` asks the fulfillment provider for a price: not ported.
+
+Checked by 22 recorded cases (`zz-shipping-options`, plus `writes-006` and `writes-007`, now
+answered in Rust) and by `scenarios/cart-basic.json`, whose shipping options step is answered in
+Rust.
+
+## `GET /store/products/:id`, `/store/product-variants` (and `/:id`), `/store/return-reasons` (and `/:id`), `GET /store/orders`
+
+Code: [`store/products.rs`](../rust/app/src/store/products.rs) (`retrieve`),
+[`store/variants.rs`](../rust/app/src/store/variants.rs),
+[`store/return_reasons.rs`](../rust/app/src/store/return_reasons.rs),
+[`store/orders.rs`](../rust/app/src/store/orders.rs) ([research](../rust/research/store-reads.md)).
+
+- **One product** takes `fields` and `region_id`, anonymous only, with the list's pricing and
+  inventory rules. The product must be published and linked to one of the key's sales channels
+  even in a store with one channel; otherwise Medusa's 404. **Medusa behavior kept on purpose:**
+  the route always pushes `categories.is_internal`, so every answer has `categories` (with
+  `fields=id,title`, `[{"is_internal": false}, ...]`, internal ones included); internal
+  categories are dropped only when the fields named categories.
+- **Product variants** take `fields`, `region_id`, and on the list `limit` (default 20) and
+  `offset`: variants of published products in the key's channels, by `id`. Answered only when the
+  fields leave out `images`: Medusa builds them from the product's images in the request's ORM
+  context, so the request with no `fields`, whose defaults have `*images`, goes to Medusa.
+- **Return reasons**: not deleted, by `id`, `limit` 20, parent and children.
+  `GET /store/return-reasons/<unknown id>` answers **`200 {}`**, not 404.
+- **Orders**: only the list of a logged-in customer (bearer token) who has no order: an empty
+  page. A customer with any order, filters, `order` and `GET /store/orders/:id` go to Medusa.
+
+Checked by 76 recorded cases (`zz-store-reads`) and by `tools/compare_reads.py
+scenarios/reads-store-2.txt` on a copy of the fixture with return reasons added: 69 paths
+identical byte for byte, 54 answered by rustdusa.
+
+## `POST /auth/customer/emailpass`, `/auth/customer/emailpass/register`, `POST /auth/token/refresh`
+
+Code: [`auth_routes.rs`](../rust/app/src/auth_routes.rs) ([research](../rust/research/auth.md)).
+Medusa's emailpass provider and token routes. Login checks the password against the stored
+scrypt-kdf hash (the 96-byte format, parameters read from the hash) and answers `{ token }` or
+`401 Invalid email or password`; registration creates the `auth_identity` and its
+`provider_identity` with a hash Medusa accepts (logN 15, r 8, p 1, no event), returns the same
+identity again when it has no actor and the password matches, or `401 Identity with email
+already exists`; refresh signs a new token for a valid bearer token with an actor. Tokens are
+HS256 with `JWT_SECRET`, Medusa's claims in Medusa's order, `exp` one day after `iat`.
+
+**Answered in Rust when** the body is JSON with exactly `email` and `password` (non-empty
+strings) and the request has no cookie, `Authorization` (login, register) or query string; for
+refresh, a valid bearer token with an actor id, `auth_provider` emailpass, `mfa_enabled: false`,
+and an empty or JSON-object body.
+
+**Sent to Medusa:** an identity with an enabled MFA factor, soft-deleted identities, a stored hash
+that is not canonical base64 of 96 bytes, metadata whose key order JavaScript would change, a
+refresh without an actor, of another provider, or after a password change
+(`password_updated_at`), every other provider and actor, and sessions (`/auth/session`:
+express-session's Redis store). Assumes Medusa's default auth settings (no
+`requireActorAssociation`, `authVerificationsPerActor`, `authMethodsPerActor.customer`,
+`jwtOptions`, `hashConfig`, no `JWT_PUBLIC_KEY`); see the open question in
+[MAP.md](../rust/MAP.md).
+
+Checked by 16 recorded cases (`zz-auth`) and `scenarios/auth.json` (27 steps, 15 answered by
+rustdusa): Medusa logs in with the hashes rustdusa writes and accepts the tokens it signs, and
+rustdusa logs in with the hashes Medusa writes and refreshes the tokens it signs.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

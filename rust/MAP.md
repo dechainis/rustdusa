@@ -51,30 +51,30 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-21 of 497 endpoints answered by rustdusa (4.2%).
+29 of 497 endpoints answered by rustdusa (5.8%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
-| `store/carts` | partial | 3/12 | session 2026-12-04 | done: `GET /store/carts/:id`, `POST /store/carts` (region only), `POST .../line-items` (new variant, plain cart). Next: update and delete of a line item, `POST /store/carts/:id` |
+| `store/carts` | partial | 2/12 | session 2026-12-04 | done on a plain cart: read, create (region only), update (email, metadata), add/change/remove line items. Next: merge into an existing item, addresses and taxes, shipping methods, promotions, payment collection, complete |
 | `store/collections` | done | 2/2 |  |  |
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | partial | 3/8 |  |  |
 | `store/locales` | open | 0/1 |  |  |
-| `store/orders` | open | 0/6 |  |  |
+| `store/orders` | partial | 1/6 |  |  |
 | `store/payment-collections` | open | 0/3 |  |  |
-| `store/payment-providers` | open | 0/1 |  |  |
+| `store/payment-providers` | done | 1/1 |  |  |
 | `store/product-categories` | done | 2/2 |  |  |
 | `store/product-options` | done | 2/2 |  |  |
 | `store/product-tags` | done | 2/2 |  |  |
 | `store/product-types` | done | 2/2 |  |  |
-| `store/product-variants` | open | 0/2 |  |  |
-| `store/products` | partial | 1/2 |  |  |
+| `store/product-variants` | done | 2/2 |  |  |
+| `store/products` | done | 2/2 |  |  |
 | `store/regions` | done | 2/2 |  |  |
-| `store/return-reasons` | open | 0/2 |  |  |
+| `store/return-reasons` | done | 2/2 |  |  |
 | `store/returns` | open | 0/1 |  |  |
 | `store/search` | open | 0/1 |  |  |
-| `store/shipping-options` | open | 0/2 |  |  |
-| `auth` | open | 0/20 |  |  |
+| `store/shipping-options` | partial | 1/2 |  |  |
+| `auth` | partial | 1/20 |  |  |
 | `hooks` | open | 0/1 |  |  |
 | `cloud` | open | 0/2 |  |  |
 | `rbac` | open | 0/24 |  |  |
@@ -150,6 +150,9 @@ Foundations first, then by what a storefront uses, then the admin:
 5. The route family cannot be listed by `rust-anything obligations` (Medusa's routes live in a
    package, not in the application's source): the list comes from `dump-routes.js` instead
    (497 endpoints). Attesting that family is the user's decision.
+6. Auth settings live in `medusa-config` (token lifetime, hash parameters, methods per actor),
+   which rustdusa cannot read; it assumes Medusa's defaults. Add a switch that forwards only
+   `auth` (recommended), or keep the global `RUSTDUSA_PORTED=off`?
 
 ## Out of scope
 

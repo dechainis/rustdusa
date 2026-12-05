@@ -5,29 +5,31 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints answered by rustdusa: 21 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
-- Recorded cases: 193, replay 193/193 against the front door, fallback rate 20.2% (39/193)
-  ([app-cases/replay-report.md](app-cases/replay-report.md)). The rate went up because the new
-  cases are mostly requests rustdusa must leave to Medusa (errors, merges). The cases include
-  the database rows and events each request leaves; dates are normalized
-  ([ADR-015](DECISIONS.md)).
-- Scenarios: `cart-basic` (6 of 10 steps answered in Rust) and `customer-account` pass
-  (`tools/check.sh`).
+- Endpoints answered by rustdusa: 29 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+- Recorded cases: 344, replay 344/344 against the front door, fallback rate 27.3% (94/344)
+  ([app-cases/replay-report.md](app-cases/replay-report.md)). Most new cases are requests
+  rustdusa must leave to Medusa (errors, unsupported shapes), so the rate rises as cases are
+  added. Dates are normalized ([ADR-015](DECISIONS.md)).
+- Scenarios (`tools/check.sh`), all with the same answers, rows and events: `auth` (15 of 27
+  steps in Rust), `cart-basic` (9 of 10), `cart-items` (10 of 14), `cart-update` (10 of 14),
+  `customer-account` (12 of 20).
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
-- Writes served in Rust: `POST /store/carts` and `POST /store/carts/:id/line-items`, each for
-  its plain case, with their events published on Medusa's bus.
+- Batch of 2026-12-04: five units ported in parallel worktrees (`RUSTDUSA_SLOT`), merged and
+  re-recorded together. Inputs of each unit live in `rust/inputs/zz-<unit>.jsonl`: recording
+  replays all files in name order on one reset, so new files go last.
 
 ## Next unit
 
-`store/carts` is claimed and partial. Next, in this order:
+`store/carts` is still partial. Next, in this order:
 
-1. `POST /store/carts/:id/line-items/:line_id` (quantity) and `DELETE` of a line item
-   (`updateLineItemInCartWorkflow`, `deleteLineItemsWorkflow`): recorded as `writes-011` and
-   `writes-013`. Read both workflows and add to [research/add-to-cart.md](research/add-to-cart.md).
-2. Adding a variant already in the cart (the merge in `getLineItemActionsStep`).
-3. `POST /store/carts/:id` (email, addresses): it creates a guest customer and addresses, then
-   tax lines once there is a country: needs the tax module.
-4. The lock: Medusa's locking module, so a write in each server on one cart is serialized.
+1. Adding a variant already in the cart (the merge in `getLineItemActionsStep`).
+2. Addresses on `POST /store/carts/:id` and tax lines (the tax module), then shipping methods
+   (`POST /store/carts/:id/shipping-methods`).
+3. Payment collections and sessions with the system provider, then `POST /store/carts/:id/complete`
+   (the order module) and `GET /store/orders/:id`.
+4. The lock shared with Medusa (its locking module), so a write in each server on one cart is
+   serialized.
+5. Sessions (`/auth/session`) and the rest of `store/customers` (create, update, addresses).
 
 ## In progress or broken
 

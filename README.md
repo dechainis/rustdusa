@@ -12,13 +12,13 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: 21 of Medusa's 497 endpoints are answered in Rust (the read-only catalog, the
-> customer's profile, reading a cart with its totals, and the first writes: creating a cart and
-> adding items to it); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
+> **Status: 29 of Medusa's 497 endpoints are answered in Rust (the read-only catalog, the
+> customer's profile, customer login and registration, shipping options, and the cart: reading
+> it with its totals, creating it, setting its email, adding, changing and removing items); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
 > currencies, `/store/customers/me` and `/store/carts/:id` are served from Rust and match Medusa:
-> 193/193 cases recorded
+> 344/344 cases recorded
 > on a plain Medusa with rust-anything (answers, database rows and events), 101/101 reads with
-> arbitrary `fields`, two write scenarios, and on a real store 67/67 recorded cases and 814 more
+> arbitrary `fields`, five write scenarios, and on a real store 67/67 recorded cases and 814 more
 > requests. What Rust does not
 > fully understand, and everything that writes, is still forwarded to Medusa. This README keeps
 > what is measured apart from what is planned.
@@ -74,8 +74,14 @@ Medusa would spend *serving that route under load*, and the latency of each answ
 - ✅ `GET /store/regions`, `GET /store/regions/:id`, `GET /store/currencies`, `GET /store/currencies/:code`
 - ✅ `GET /store/product-tags`, `/store/product-types`, `/store/product-options` (and `/:id`)
 - ✅ `GET /store/customers/me` and its addresses, for a customer's bearer token
-- ✅ `POST /store/carts` for a new empty cart and `POST /store/carts/:id/line-items` for a new
-  variant on a plain cart: the rows, and Medusa's events published on its Redis bus
+- ✅ `GET /store/products/:id`, `/store/product-variants` (and `/:id`), `/store/return-reasons`
+  (and `/:id`)
+- ✅ `GET /store/shipping-options?cart_id=` (flat prices) and `GET /store/payment-providers`
+- ✅ `POST /auth/customer/emailpass` (login), `.../register` and `POST /auth/token/refresh`: the
+  same scrypt hashes and JWTs as Medusa, accepted both ways
+- ✅ Cart writes on a plain cart: `POST /store/carts` (empty cart), `POST /store/carts/:id`
+  (email, metadata), `POST /store/carts/:id/line-items` (new variant), and changing or removing
+  a line item: the rows, and Medusa's events published on its Redis bus
 - ✅ `GET /store/carts/:id`, with totals in exact decimals and the customer, region, products,
   promotions and payment collection reached through Medusa's links
 - Next, in [rust/MAP.md](rust/MAP.md): the rest of the Store API (carts, checkout, orders),
