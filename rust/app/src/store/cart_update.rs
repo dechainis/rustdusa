@@ -3,7 +3,8 @@
 //! See `rust/research/cart-update.md` for the whole workflow and what is left to Medusa, and
 //! `rust/research/taxes.md` for the tax lines a new shipping address recomputes.
 //!
-//! Answered here: an anonymous request whose body holds `metadata`, `email`, `shipping_address`
+//! Answered here: an anonymous request (or one with a customer's token, which the route does not
+//! read: see [`super::cart_actor`]) whose body holds `metadata`, `email`, `shipping_address`
 //! and `billing_address` (any of them), on an open cart with no locale, no shipping method, no
 //! payment collection, no promotion and no adjustment or tax line on its items, in a store with
 //! no automatic promotion, whose region and sales channel are live (the channel enabled) and
@@ -181,7 +182,7 @@ fn tax_relevant_change(next: &Map<String, Value>, prev: Option<&[Option<String>;
 /// and tax inclusion from pricing: here the variant's one plain price
 /// ([`cart_items::plain_price`]). An item with a custom or compare-at price, without a live
 /// variant of a published product (Medusa's 400), or with anything else goes to Medusa.
-async fn items_unchanged(
+pub(super) async fn items_unchanged(
     tx: &mut Transaction<'_, Postgres>,
     cart_id: &str,
     currency: &str,
@@ -327,8 +328,8 @@ async fn update_cart(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    // The route never reads the actor: a customer's token is answered as no token.
+    let anonymous = super::cart_actor::anonymous_or_customer(headers);
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
