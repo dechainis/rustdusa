@@ -8,6 +8,7 @@
   writes.jsonl   single write requests on rows of the fixture (a cart, an address, a login)
   zz-auth.jsonl  customer login, registration and token refresh, with emails of its own
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
+  zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -322,4 +323,48 @@ write("zz-shipping-options.jsonl", [
     ("providers no region", "GET", "/store/payment-providers", KEY, None),
     ("providers order", "GET", pp + "${REGION}&order=id", KEY, None),
     ("providers star", "GET", pp + "${REGION}&fields=*", KEY, None),
+])
+
+# Addresses and tax lines (rust/app/src/store/cart_update.rs, cart_taxes.rs). Named to record after
+# the files above (one reset for all): CART_EMPTY then holds one item, a guest customer with the
+# cart's email and no address; CART_ITEMS a guest customer and no live item; CART_READY a German
+# address and a shipping method. The fixture has tax regions without rates, so no tax line exists.
+taxes = "/store/carts/${CART_READY}/taxes"
+berlin = {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Berlin", "country_code": "de",
+          "postal_code": "10115", "phone": "+49 30 000000"}
+paris = {"first_name": "Ana", "address_1": "Rue 1", "city": "Paris", "country_code": "fr", "postal_code": "75001"}
+write("zz-taxes-addresses.jsonl", [
+    ("taxes", "POST", taxes, KEY, None),
+    ("taxes with fields", "POST", taxes + "?fields=id,total,tax_total,*items", KEY, None),
+    ("taxes empty body", "POST", taxes, KEY, {}),
+    ("taxes body with fields", "POST", taxes, KEY, {"fields": "id"}),
+    ("taxes body unknown key", "POST", taxes, KEY, {"foo": 1}),
+    ("taxes raw totals", "POST", taxes + "?fields=id,raw_total", KEY, None),
+    ("taxes logged in", "POST", taxes, AUTH, None),
+    ("taxes no key", "POST", taxes, {}, None),
+    ("taxes without address", "POST", "/store/carts/${CART_EMPTY}/taxes", KEY, None),
+    ("taxes completed cart", "POST", "/store/carts/${CART_DONE}/taxes", KEY, None),
+    ("taxes missing cart", "POST", "/store/carts/cart_missing/taxes", KEY, None),
+    ("shipping address", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": berlin}),
+    ("billing address", "POST", "/store/carts/${CART_EMPTY}?fields=id,*billing_address,*shipping_address", KEY,
+     {"billing_address": {**berlin, "country_code": "DE", "company": "", "metadata": {"door": "2B", "n": 3}}}),
+    ("taxes after address", "POST", "/store/carts/${CART_EMPTY}/taxes?fields=id,total,*items", KEY, None),
+    ("same address again", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": berlin}),
+    ("both addresses", "POST", "/store/carts/${CART_ITEMS}?fields=id,email,*customer,*shipping_address", KEY,
+     {"shipping_address": paris, "billing_address": paris}),
+    ("address and metadata", "POST", "/store/carts/${CART_ITEMS}", KEY,
+     {"shipping_address": {"city": "Lyon", "country_code": "fr"}, "metadata": {"step": "address"}}),
+    ("address and email of a customer", "POST", "/store/carts/${CART_ITEMS}", KEY,
+     {"email": "ana@example.com", "shipping_address": paris}),
+    ("address on cart with shipping method", "POST", "/store/carts/${CART_READY}", KEY, {"shipping_address": paris}),
+    ("address on completed cart", "POST", "/store/carts/${CART_DONE}", KEY, {"shipping_address": paris}),
+    ("address upper case country", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"country_code": "DE"}}),
+    ("address outside region", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"country_code": "us"}}),
+    ("address with id", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"id": "caaddr_missing"}}),
+    ("address null", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": None}),
+    ("address unknown key", "POST", "/store/carts/${CART_EMPTY}", KEY, {"shipping_address": {"street": "Main 1"}}),
+    ("address null in metadata array", "POST", "/store/carts/${CART_EMPTY}", KEY,
+     {"billing_address": {"first_name": "Bo", "metadata": {"tags": ["a", None]}}}),
+    ("address missing cart", "POST", "/store/carts/cart_missing", KEY, {"shipping_address": paris}),
+    ("read after addresses", "GET", "/store/carts/${CART_EMPTY}", KEY, None),
 ])

@@ -1,27 +1,43 @@
 //! `POST /store/carts/:id`, as Medusa 2.23 answers it: `updateCartWorkflow`
-//! (`@medusajs/core-flows`), for the two changes a storefront makes on a plain cart. See
-//! `rust/research/cart-update.md` for the whole workflow and what is left to Medusa.
+//! (`@medusajs/core-flows`), for the changes a storefront makes on a plain cart up to checkout.
+//! See `rust/research/cart-update.md` for the whole workflow and what is left to Medusa, and
+//! `rust/research/taxes.md` for the tax lines a new shipping address recomputes.
 //!
-//! Answered here: an anonymous request whose body is `{ metadata }`, `{ email }` or both, on an
-//! open cart with no customer, no addresses, no locale, no shipping method, no payment
-//! collection, no promotion and no adjustment or tax line on its items, in a store with no
-//! automatic promotion, whose region and sales channel are live (the channel enabled) and whose
-//! currency is its region's. Then Medusa's workflow comes down to:
+//! Answered here: an anonymous request whose body holds `metadata`, `email`, `shipping_address`
+//! and `billing_address` (any of them), on an open cart with no locale, no shipping method, no
+//! payment collection, no promotion and no adjustment or tax line on its items, in a store with
+//! no automatic promotion, whose region and sales channel are live (the channel enabled) and
+//! whose currency is its region's. Then Medusa's workflow comes down to:
 //! - `email`: no customer has it yet (`findOrCreateCustomerStep`), so a guest customer is
-//!   created with it in lower case, and the cart takes that customer and its email;
+//!   created with it in lower case, and the cart takes that customer and its email; a cart that
+//!   already has a customer goes to Medusa;
+//! - without `email`, the cart's customer is looked up and kept: answered when the cart has no
+//!   email, or its customer is registered or a guest with the cart's email (otherwise Medusa
+//!   would create a guest customer for the cart's email);
 //! - `metadata`: merged into the cart's (`mergeMetadata`: a key set to `""` is removed);
+//! - each address: a new `cart_address` row with the fields given (an address is never updated
+//!   in place without an `id`: the old row stays, unlinked), and `cart.address.created`; a
+//!   shipping country must be one of the region's (compared as given: `DE` is Medusa's 400);
 //! - one `UPDATE` of the cart, with `cart.cart.updated` (the module's) and `cart.updated`;
 //!
-//! and the refresh of the cart (`refreshCartItemsWorkflow`, not forced) writes nothing. That is
-//! what this writes, in one transaction that locks the cart row.
+//! then the refresh of the cart (`refreshCartItemsWorkflow`). It is forced when the shipping
+//! address changes what taxes depend on (its country, province, postal code or city): every item
+//! is priced again and the tax lines are recomputed. Answered only when that writes nothing:
+//! each item gets back exactly the price and the product data it has (see [`items_unchanged`]),
+//! the cart has no tax line yet and the tax module has no rate for the new country
+//! ([`cart_taxes::no_tax_lines`]). Not forced, it writes nothing on such a cart. That is what
+//! this writes, in one transaction that locks the cart row.
 //!
-//! Everything else goes to Medusa: a region, addresses, a sales channel, promo codes, a locale,
-//! `additional_data`, `null` for a field, a metadata that would not change the row or holds a
-//! value JavaScript could write differently, an email some customer already has, or a cart with
-//! a customer (Medusa then looks the customer up, and a cart with an email and no customer would
-//! get a guest customer created for its old email even on a metadata change).
+//! Everything else goes to Medusa: a region, a sales channel, promo codes, a locale,
+//! `additional_data`, `null` for a field, an address with an `id` or unknown keys, an empty
+//! address, an empty country, a shipping address without a country in a region of one country
+//! (Medusa then fills it in), a metadata that would not change the row or holds a value
+//! JavaScript could write differently, an email some customer already has, and any rate for the
+//! shipping country.
 
-use super::{answerable, carts, is_id, new_id, or_forward, plain_query, take_fields};
+use super::{
+    answerable, cart_items, cart_taxes, carts, is_id, new_id, or_forward, plain_query, take_fields,
+};
 use crate::{Shared, events::Event, medusa_http};
 use axum::{
     body::Body,
@@ -30,7 +46,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Map, Value, json};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 
 pub async fn update(
     State(state): State<Shared>,
@@ -54,14 +70,64 @@ struct Change {
     /// The email as the customer is created with it (`validateEmail`: lower case).
     email: Option<String>,
     metadata: Option<Map<String, Value>>,
+    shipping: Option<Map<String, Value>>,
+    billing: Option<Map<String, Value>>,
+}
+
+/// The keys of an address (`AddressPayload`) other than `metadata`, in the order of the
+/// `cart_address` columns they are written to.
+const ADDRESS_TEXT: [&str; 10] = [
+    "company",
+    "first_name",
+    "last_name",
+    "address_1",
+    "address_2",
+    "city",
+    "country_code",
+    "province",
+    "postal_code",
+    "phone",
+];
+
+/// An address as `StoreCartUpsertAddress` accepts it and the cart module stores it unchanged:
+/// some of the keys of [`ADDRESS_TEXT`], each a string (without NUL) or `null`, and `metadata`
+/// as an object [`plain_object`] accepts or `null`. Not empty, no `id` (an update in place), no
+/// empty country (Medusa treats it as none but stores it).
+fn address(v: &Value) -> Option<Map<String, Value>> {
+    let m = v.as_object()?;
+    let fine = !m.is_empty()
+        && m.iter().all(|(k, v)| match (k.as_str(), v) {
+            ("metadata", Value::Null) => true,
+            ("metadata", Value::Object(o)) => plain_object(o),
+            ("country_code", Value::String(s)) if s.is_empty() => false,
+            (k, Value::Null) => ADDRESS_TEXT.contains(&k),
+            (k, Value::String(s)) => ADDRESS_TEXT.contains(&k) && !s.contains('\0'),
+            _ => false,
+        });
+    fine.then(|| m.clone())
 }
 
 fn change(body: &[u8]) -> Option<Change> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let body = value.as_object()?;
-    if body.is_empty() || body.keys().any(|k| k != "email" && k != "metadata") {
+    if body.is_empty()
+        || body.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "email" | "metadata" | "shipping_address" | "billing_address"
+            )
+        })
+    {
         return None;
     }
+    let shipping = match body.get("shipping_address") {
+        None => None,
+        Some(v) => Some(address(v)?),
+    };
+    let billing = match body.get("billing_address") {
+        None => None,
+        Some(v) => Some(address(v)?),
+    };
     let email = match body.get("email") {
         None => None,
         Some(v) => Some(plain_email(v.as_str()?)?.to_lowercase()),
@@ -73,7 +139,129 @@ fn change(body: &[u8]) -> Option<Change> {
         Some(Value::Object(m)) if !m.is_empty() && plain_object(m) => Some(m.clone()),
         Some(_) => return None,
     };
-    Some(Change { email, metadata })
+    Some(Change {
+        email,
+        metadata,
+        shipping,
+        billing,
+    })
+}
+
+/// A text field of an address in the body: `None` when the key is absent (JavaScript's
+/// `undefined`), `Some(None)` for `null`.
+fn field<'a>(address: &'a Map<String, Value>, key: &str) -> Option<Option<&'a str>> {
+    address.get(key).map(Value::as_str)
+}
+
+/// `taxRelevantAddressChanged`: whether the new shipping address differs from the cart's
+/// current one (`prev`, `None` when there is none) in a field taxes depend on. A field counts
+/// only when given (`null` included) and different; the country is compared in lower case, and
+/// a `null` country counts as not given (`null?.toLowerCase()` is `undefined`).
+fn tax_relevant_change(next: &Map<String, Value>, prev: Option<&[Option<String>; 4]>) -> bool {
+    let country = field(next, "country_code").flatten().is_some_and(|c| {
+        let prev = prev.and_then(|p| p[0].as_deref()).map(str::to_lowercase);
+        prev.as_deref() != Some(c.to_lowercase().as_str())
+    });
+    country
+        || ["province", "postal_code", "city"]
+            .iter()
+            .enumerate()
+            .any(|(i, key)| match field(next, key) {
+                None => false,
+                Some(value) => prev.is_none_or(|p| p[i + 1].as_deref() != value),
+            })
+}
+
+/// `getVariantsAndItemsWithPrices` and `updateLineItemsStep`, on a forced refresh: whether
+/// pricing every live item of the cart again and preparing it from its variant
+/// (`prepareLineItemData`) gives back exactly the row it is, so that nothing is written. The
+/// item's own fields win over the variant's (`item.title ?? product.title`), so a field can
+/// only change where the item holds `null` and the variant has a value; besides, the product id
+/// and gift card flag come from the product, `metadata` becomes `{}` when `null`, and the price
+/// and tax inclusion from pricing: here the variant's one plain price
+/// ([`cart_items::plain_price`]). An item with a custom or compare-at price, without a live
+/// variant of a published product (Medusa's 400), or with anything else goes to Medusa.
+async fn items_unchanged(
+    tx: &mut Transaction<'_, Postgres>,
+    cart_id: &str,
+    currency: &str,
+) -> Result<bool, sqlx::Error> {
+    let items = sqlx::query(
+        "select i.variant_id, i.quantity, i.unit_price::text as unit_price, i.raw_unit_price, \
+           i.is_tax_inclusive, coalesce(not i.is_custom_price \
+             and i.compare_at_unit_price is null and i.raw_compare_at_unit_price is null \
+             and i.metadata is not null and i.variant_id is not null and v.id is not null \
+             and p.status = 'published' and i.product_id is not distinct from p.id \
+             and i.is_giftcard = p.is_giftcard \
+             and (i.subtitle is not null or v.title is null) \
+             and (i.thumbnail is not null or coalesce(v.thumbnail, p.thumbnail) is null) \
+             and (i.product_title is not null or p.title is null) \
+             and (i.product_description is not null or p.description is null) \
+             and (i.product_subtitle is not null or p.subtitle is null) \
+             and (i.product_type is not null or t.value is null) \
+             and (i.product_type_id is not null or t.id is null) \
+             and (i.product_collection is not null or col.title is null) \
+             and (i.product_handle is not null or p.handle is null) \
+             and (i.variant_sku is not null or v.sku is null) \
+             and (i.variant_barcode is not null or v.barcode is null) \
+             and (i.variant_title is not null or v.title is null), false) as same \
+         from cart_line_item i \
+         left join product_variant v on v.id = i.variant_id and v.deleted_at is null \
+         left join product p on p.id = v.product_id and p.deleted_at is null \
+         left join product_type t on t.id = p.type_id and t.deleted_at is null \
+         left join product_collection col on col.id = p.collection_id and col.deleted_at is null \
+         where i.cart_id = $1 and i.deleted_at is null",
+    )
+    .bind(cart_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for item in &items {
+        let Some(variant_id) = item
+            .get::<Option<String>, _>("variant_id")
+            .filter(|_| item.get::<bool, _>("same"))
+        else {
+            return Ok(false);
+        };
+        let quantity = i64::from(item.get::<i32, _>("quantity"));
+        let Some((unit_price, tax_inclusive)) =
+            cart_items::plain_price(tx, &variant_id, currency, quantity).await?
+        else {
+            return Ok(false);
+        };
+        if item.get::<String, _>("unit_price") != unit_price
+            || item.get::<Value, _>("raw_unit_price")
+                != json!({ "value": unit_price, "precision": 20 })
+            || item.get::<bool, _>("is_tax_inclusive") != tax_inclusive
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `createAddresses` through the cart's relation: a new `cart_address` row with the fields
+/// given, the rest `null`.
+async fn insert_address(
+    tx: &mut Transaction<'_, Postgres>,
+    address: &Map<String, Value>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<String, sqlx::Error> {
+    let id = new_id("caaddr");
+    let mut insert = sqlx::query(
+        "insert into cart_address (id, company, first_name, last_name, address_1, address_2, \
+           city, country_code, province, postal_code, phone, metadata, created_at, updated_at) \
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)",
+    )
+    .bind(&id);
+    for key in ADDRESS_TEXT {
+        insert = insert.bind(field(address, key).flatten());
+    }
+    insert
+        .bind(address.get("metadata").filter(|v| !v.is_null()))
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    Ok(id)
 }
 
 /// An address every validator on the way accepts the same: zod's `email()`, Medusa's
@@ -100,7 +288,8 @@ fn plain_email(s: &str) -> Option<&str> {
 
 /// A metadata object whose values go through `JSON.parse`, the merge and back to Postgres
 /// unchanged: strings without NUL, booleans, `null`, whole numbers JavaScript holds exactly,
-/// and objects and arrays of those. No `__proto__` key (the merge would set the prototype).
+/// and objects and arrays of those (no `null` directly in an array). No `__proto__` key (the
+/// merge would set the prototype).
 fn plain_object(m: &Map<String, Value>) -> bool {
     m.iter()
         .all(|(k, v)| k != "__proto__" && !k.contains('\0') && plain_value(v))
@@ -111,7 +300,9 @@ fn plain_value(v: &Value) -> bool {
         Value::Null | Value::Bool(_) => true,
         Value::String(s) => !s.contains('\0'),
         Value::Number(n) => n.as_i64().is_some_and(|i| i.unsigned_abs() < 1 << 53),
-        Value::Array(a) => a.iter().all(plain_value),
+        // `updateCartsStep` walks the update for its selects (`getSelectsAndRelationsFromObjectArray`)
+        // and throws on a `null` inside an array: Medusa answers 500.
+        Value::Array(a) => a.iter().all(|e| !e.is_null() && plain_value(e)),
         Value::Object(m) => plain_object(m),
     }
 }
@@ -161,13 +352,18 @@ async fn update_cart(
     }
 
     let mut tx = state.db.begin().await?;
-    // The cart, locked for this transaction. Whatever makes the workflow read or write more
-    // than the cart row (and the customer) sends the request to Medusa.
+    // The cart, locked for this transaction, with its customer and current shipping address.
+    // Whatever makes the workflow read or write more than the cart, its customer, its addresses
+    // and (on a forced refresh) its items sends the request to Medusa.
     let cart = sqlx::query(
-        "select c.email, c.metadata, \
-           c.completed_at is not null or c.customer_id is not null \
-           or c.shipping_address_id is not null or c.billing_address_id is not null \
-           or c.locale is not null \
+        "select c.email, c.metadata, c.currency_code, c.region_id, c.customer_id, \
+           cu.email as customer_email, cu.has_account, \
+           a.id is not null as has_shipping, a.country_code, a.province, a.postal_code, a.city, \
+           (select count(*) from region_country rc where rc.region_id = c.region_id \
+              and rc.deleted_at is null) as countries, \
+           c.completed_at is not null or c.locale is not null \
+           or (c.customer_id is not null and cu.id is null) \
+           or (c.shipping_address_id is not null and a.id is null) \
            or not exists(select 1 from region r where r.id = c.region_id and r.deleted_at is null \
                          and lower(r.currency_code) = c.currency_code) \
            or not exists(select 1 from sales_channel s where s.id = c.sales_channel_id \
@@ -182,7 +378,10 @@ async fn update_cart(
            or exists(select 1 from cart_line_item i join cart_line_item_tax_line t \
                        on t.item_id = i.id and t.deleted_at is null \
                      where i.cart_id = c.id and i.deleted_at is null) as more \
-         from cart c where c.id = $1 and c.deleted_at is null for update of c",
+         from cart c \
+         left join customer cu on cu.id = c.customer_id and cu.deleted_at is null \
+         left join cart_address a on a.id = c.shipping_address_id and a.deleted_at is null \
+         where c.id = $1 and c.deleted_at is null for update of c",
     )
     .bind(cart_id)
     .fetch_optional(&mut *tx)
@@ -193,10 +392,71 @@ async fn update_cart(
     if cart.get::<bool, _>("more") {
         return Ok(None);
     }
-    // Without a new email, `findOrCreateCustomerStep` looks for the cart's own email and would
-    // create a customer for it.
-    if change.email.is_none() && cart.get::<Option<String>, _>("email").is_some() {
-        return Ok(None);
+    let cart_email = cart.get::<Option<String>, _>("email");
+    match (
+        cart.get::<Option<String>, _>("customer_id"),
+        &change.email,
+        &cart_email,
+    ) {
+        // An email in the body, on a cart that has a customer: Medusa links that customer or
+        // another one.
+        (Some(_), Some(_), _) => return Ok(None),
+        // Without a new email, `findOrCreateCustomerStep` looks for the cart's own email and
+        // would create a customer for it.
+        (None, None, Some(_)) => return Ok(None),
+        // The cart's customer is kept when it is registered or a guest with the cart's email
+        // (`validateEmail`: lower case); otherwise a guest would be created.
+        (Some(_), None, Some(email)) => {
+            let kept = plain_email(email).is_some()
+                && (cart.get::<Option<bool>, _>("has_account") == Some(true)
+                    || cart.get::<Option<String>, _>("customer_email").as_deref()
+                        == Some(email.to_lowercase().as_str()));
+            if !kept {
+                return Ok(None);
+            }
+        }
+        _ => {}
+    }
+
+    // `prepareCartToUpdateStep`: a shipping country must be one of the region's, as given; with
+    // none, a region of one country would fill it in.
+    if let Some(shipping) = &change.shipping {
+        match field(shipping, "country_code").flatten() {
+            Some(country) => {
+                let in_region: bool = sqlx::query_scalar(
+                    "select exists(select 1 from region_country where region_id = $1 \
+                     and iso_2 = $2 and deleted_at is null)",
+                )
+                .bind(cart.get::<Option<String>, _>("region_id"))
+                .bind(country)
+                .fetch_one(&mut *tx)
+                .await?;
+                if !in_region {
+                    return Ok(None);
+                }
+            }
+            None if cart.get::<i64, _>("countries") == 1 => return Ok(None),
+            None => {}
+        }
+        // A forced refresh: answered only when it writes nothing (no item changes, no tax line
+        // before or after).
+        let prev = cart
+            .get::<bool, _>("has_shipping")
+            .then(|| ["country_code", "province", "postal_code", "city"].map(|c| cart.get(c)));
+        if tax_relevant_change(shipping, prev.as_ref()) {
+            let currency: String = cart.get("currency_code");
+            let no_taxes = match field(shipping, "country_code").flatten() {
+                Some(country) => cart_taxes::no_tax_lines(&mut tx, &country.to_lowercase()).await?,
+                // No country: the tax module is not asked, and no line is set.
+                None => true,
+            };
+            if !no_taxes
+                || cart_taxes::has_tax_lines(&mut tx, cart_id).await?
+                || !items_unchanged(&mut tx, cart_id, &currency).await?
+            {
+                return Ok(None);
+            }
+        }
     }
 
     // The merged metadata. What the cart holds must also come back from JavaScript unchanged,
@@ -210,7 +470,9 @@ async fn update_cart(
                 Some(_) => return Ok(None),
             };
             let merged = merge(&base, new);
-            if change.email.is_none() && merged == base {
+            let other_change =
+                change.email.is_some() || change.shipping.is_some() || change.billing.is_some();
+            if !other_change && merged == base {
                 return Ok(None);
             }
             Some(Value::Object(merged))
@@ -249,13 +511,25 @@ async fn update_cart(
         }
     };
 
+    // The cart's new addresses, as the ORM creates them with the cart's update.
+    let billing = match &change.billing {
+        Some(address) => Some(insert_address(&mut tx, address, now).await?),
+        None => None,
+    };
+    let shipping = match &change.shipping {
+        Some(address) => Some(insert_address(&mut tx, address, now).await?),
+        None => None,
+    };
+
     // `updateCartsStep`: the columns that change, and `updated_at`.
     sqlx::query(
         "update cart set \
            email = case when $2 then $3 else email end, \
            customer_id = case when $2 then $4 else customer_id end, \
            metadata = case when $5 then $6::jsonb else metadata end, \
-           updated_at = $7 \
+           shipping_address_id = coalesce($7, shipping_address_id), \
+           billing_address_id = coalesce($8, billing_address_id), \
+           updated_at = $9 \
          where id = $1",
     )
     .bind(cart_id)
@@ -264,6 +538,8 @@ async fn update_cart(
     .bind(&customer)
     .bind(metadata.is_some())
     .bind(&metadata)
+    .bind(&shipping)
+    .bind(&billing)
     .bind(now)
     .execute(&mut *tx)
     .await?;
@@ -287,6 +563,14 @@ async fn update_cart(
             name: "customer.customer.created",
             data: json!({ "id": id }),
             metadata: module("customer", "customer", "created"),
+            internal: true,
+        });
+    }
+    for id in billing.iter().chain(&shipping) {
+        published.push(Event {
+            name: "cart.address.created",
+            data: json!({ "id": id }),
+            metadata: module("cart", "address", "created"),
             internal: true,
         });
     }
@@ -345,13 +629,15 @@ mod tests {
     #[test]
     fn bodies_understood() {
         assert!(change(br#"{"email":"A@B.co"}"#).unwrap().email.as_deref() == Some("a@b.co"));
-        assert!(change(br#"{"metadata":{"a":1,"b":[true,null,"x"]}}"#).is_some());
+        assert!(change(br#"{"metadata":{"a":1,"b":[true,"x",{"c":null}]}}"#).is_some());
         for bad in [
             &br#"{}"#[..],
             br#"{"email":null}"#,
             br#"{"metadata":null}"#,
             br#"{"metadata":{}}"#,
             br#"{"metadata":{"a":1.5}}"#,
+            br#"{"metadata":{"b":[true,null]}}"#,
+            br#"{"metadata":{"b":[[{"c":[null]}]]}}"#,
             br#"{"metadata":{"a":2.0}}"#,
             br#"{"metadata":{"a":9007199254740993}}"#,
             br#"{"metadata":{"__proto__":{"x":1}}}"#,
@@ -362,6 +648,62 @@ mod tests {
         ] {
             assert!(change(bad).is_none(), "{}", String::from_utf8_lossy(bad));
         }
+    }
+
+    #[test]
+    fn addresses_understood() {
+        let c = change(
+            br#"{"email":"a@b.co","shipping_address":{"first_name":"Ana","country_code":"de",
+                "province":null,"metadata":{}},"billing_address":{"company":"","metadata":null}}"#,
+        )
+        .unwrap();
+        assert!(c.shipping.is_some() && c.billing.is_some());
+        for bad in [
+            &br#"{"shipping_address":{}}"#[..],
+            br#"{"shipping_address":null}"#,
+            br#"{"shipping_address":"caaddr_1"}"#,
+            br#"{"shipping_address":{"id":"caaddr_1","city":"X"}}"#,
+            br#"{"shipping_address":{"country_code":""}}"#,
+            br#"{"shipping_address":{"city":1}}"#,
+            br#"{"shipping_address":{"street":"x"}}"#,
+            br#"{"billing_address":{"metadata":{"a":1.5}}}"#,
+            br#"{"billing_address":{"city":"a\u0000b"}}"#,
+        ] {
+            assert!(change(bad).is_none(), "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn tax_relevant_changes_as_medusa() {
+        let next = |v: Value| v.as_object().unwrap().clone();
+        let prev = [Some("de".to_owned()), None, Some("10115".to_owned()), None];
+        // No address yet: any given field counts, `null` included, but not a `null` country.
+        assert!(tax_relevant_change(&next(json!({"city": null})), None));
+        assert!(!tax_relevant_change(
+            &next(json!({"country_code": null})),
+            None
+        ));
+        assert!(!tax_relevant_change(
+            &next(json!({"first_name": "Ana"})),
+            None
+        ));
+        // Against the current address: the country in any case, the rest as written.
+        assert!(!tax_relevant_change(
+            &next(json!({"country_code": "DE", "postal_code": "10115", "province": null})),
+            Some(&prev)
+        ));
+        assert!(tax_relevant_change(
+            &next(json!({"country_code": "fr"})),
+            Some(&prev)
+        ));
+        assert!(tax_relevant_change(
+            &next(json!({"city": "Berlin"})),
+            Some(&prev)
+        ));
+        assert!(tax_relevant_change(
+            &next(json!({"postal_code": null})),
+            Some(&prev)
+        ));
     }
 
     #[test]

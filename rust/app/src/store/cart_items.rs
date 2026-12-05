@@ -150,7 +150,7 @@ async fn lock_cart(
 /// `rust/research/pricing-and-inventory.md`) as the raw decimal Medusa stores, and whether the
 /// currency's prices include tax. `None` for anything else (price lists, rules, tiers, several
 /// prices, an amount a JavaScript number does not hold exactly).
-async fn plain_price(
+pub(super) async fn plain_price(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,
     currency: &str,

@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/store/carts/cart_01M91E1KN9NF7RH9B1PHC4VJXA?fields=id,*billing_address,*shipping_address"
+body = '{"billing_address": {"first_name": "Ana", "last_name": "Paz", "address_1": "Weg 3", "city": "Berlin", "country_code": "DE", "postal_code": "10115", "phone": "+49 30 000000", "company": "", "metadata": {"door": "2B", "n": 3}}}'
+
+[request.headers]
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
