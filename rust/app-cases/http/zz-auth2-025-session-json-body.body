@@ -1,0 +1,1 @@
+{"user":{"actor_id":"cus_01M91E1KFA7PM9ZC9KEV86NZNA","actor_type":"customer","auth_identity_id":"authid_01M91E1KDH7DJFNG253CP65RMH","auth_provider":"emailpass","mfa_enabled":false,"mfa_challenge_completed_at":null,"app_metadata":{"customer_id":"cus_01M91E1KFA7PM9ZC9KEV86NZNA"},"user_metadata":{},"iat":1796400000,"exp":4102444800}}

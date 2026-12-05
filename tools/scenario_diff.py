@@ -20,13 +20,19 @@ A scenario is JSON:
 
   {"headers": {...}, "settle_seconds": 2, "opaque_columns": ["table.column.path"],
    "steps": [{"name", "method", "path", "headers", "body", "capture": {"var": "cart.id"},
-              "direct": false}]}
+              "direct": false, "capture_event": {"var": "event.name:data.token"}}]}
 
 `${var}` in a path, header or body is replaced by a `--var`, a `--var-sql` or a value captured
 from an earlier answer (a dotted path into the JSON; `items.0.id` indexes a list). A step with
 `"direct": true` goes straight to the candidate's Medusa, bypassing rustdusa: it checks that
 Medusa accepts what rustdusa wrote (a token, a password hash). `opaque_columns` names values
 that are random on both sides (a salted hash): only their presence is compared.
+
+A capture path `header:<name>` takes a response header up to its first `;` (a cookie to send
+back). `capture_event` waits for the last event of that name in the run's event log and takes a
+path into it (a password reset token travels only in its event). A `set-cookie` header named in
+`compare_headers` is compared with the session id, its signature and a future expiry date blanked;
+a JWT's `jti` is random on both sides and compared only as present.
 """
 
 import argparse
@@ -109,7 +115,42 @@ def dig(doc, path):
     return doc
 
 
-def run_steps(base, direct_base, scenario, variables):
+SET_COOKIE_SID = re.compile(r"=s%3A[A-Za-z0-9_-]+\.[A-Za-z0-9%]+;")
+COOKIE_DATE = re.compile(r"Expires=([A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT)")
+
+
+def cookie_header(value):
+    """A Set-Cookie header with what is random per run blanked: the signed session id, and an
+    expiry date in the future (the clearing date of 1970 is kept)."""
+    if value is None:
+        return None
+    value = SET_COOKIE_SID.sub("=s%3A<sid>.<signature>;", value)
+
+    def date(m):
+        when = dt.datetime.strptime(m.group(1), "%a, %d %b %Y %H:%M:%S GMT").replace(tzinfo=dt.timezone.utc)
+        return "Expires=<future>" if when > dt.datetime.now(dt.timezone.utc) else m.group(0)
+    return COOKIE_DATE.sub(date, value)
+
+
+def logged_events(events_log, name):
+    if not events_log or not os.path.exists(events_log):
+        return []
+    found = (json.loads(l) for l in open(events_log).read().splitlines() if l)
+    return [e for e in found if e.get("name") == name]
+
+
+def wait_event(events_log, name, path, seen, timeout=15):
+    """The first event of that name logged after the `seen` ones (those before the step)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        found = logged_events(events_log, name)
+        if len(found) > seen:
+            return dig(found[seen], path)
+        time.sleep(0.3)
+    raise RuntimeError(f"no event {name} in {events_log} after {timeout}s")
+
+
+def run_steps(base, direct_base, scenario, variables, events_log=None):
     env, answers = dict(variables), []
     for step in scenario["steps"]:
         headers = {**scenario.get("headers", {}), **step.get("headers", {})}
@@ -120,6 +161,8 @@ def run_steps(base, direct_base, scenario, variables):
             data = json.dumps(subst(body, env)).encode()
             headers.setdefault("content-type", "application/json")
         target = direct_base if step.get("direct") else base
+        seen = {spec: len(logged_events(events_log, spec.split(":", 1)[0]))
+                for spec in step.get("capture_event", {}).values()}
         req = urllib.request.Request(target + subst(step["path"], env), data=data,
                                      method=step.get("method", "GET"), headers=headers)
         try:
@@ -134,13 +177,23 @@ def run_steps(base, direct_base, scenario, variables):
         answer = {"step": step["name"], "status": status, "body": doc,
                   "_served": got.get("x-rustdusa-served") == "1"}
         for h in step.get("compare_headers", scenario.get("compare_headers", [])):
-            answer.setdefault("headers", {})[h] = got.get(h)
+            value = got.get(h)
+            answer.setdefault("headers", {})[h] = cookie_header(value) if h.lower() == "set-cookie" else value
         answers.append(answer)
         for var, path in step.get("capture", {}).items():
+            if path.startswith("header:"):
+                value = got.get(path[len("header:"):])
+                if value is None:
+                    raise RuntimeError(f"step {step['name']}: no {path} in answer ({status})")
+                env[var] = value.split(";")[0]
+                continue
             try:
                 env[var] = dig(doc, path)
             except (KeyError, IndexError, TypeError):
                 raise RuntimeError(f"step {step['name']}: no {path} in answer ({status}): {str(doc)[:300]}")
+        for var, spec in step.get("capture_event", {}).items():
+            name, path = spec.split(":", 1)
+            env[var] = wait_event(events_log, name, path, seen[spec])
     return answers
 
 
@@ -206,6 +259,8 @@ class Normalizer:
             if isinstance(claims.get("exp"), (int, float)):
                 claims["exp"] = f"iat+{claims['exp'] - iat}"
             claims["iat"] = "<now>" if iat >= self.since.timestamp() - 1 else iat
+        if isinstance(claims.get("jti"), str) and claims["jti"]:
+            claims["jti"] = "<jti>"
         return "<jwt " + json.dumps({"header": header, "claims": self.value(claims)}, ensure_ascii=False) + ">"
 
     def text(self, s):
@@ -217,6 +272,11 @@ class Normalizer:
         if isinstance(v, list):
             return [self.value(x) for x in v]
         if isinstance(v, dict):
+            # Token claims sent as JSON (`POST /auth/session` answers `{ user: <claims> }`): `iat`
+            # and `exp` as in a decoded JWT.
+            if isinstance(v.get("iat"), int) and isinstance(v.get("exp"), int) and "actor_type" in v:
+                v = {**v, "exp": f"iat+{v['exp'] - v['iat']}",
+                     "iat": "<now>" if v["iat"] >= self.since.timestamp() - 1 else v["iat"]}
             return {k: self.value(x) for k, x in v.items()}
         return v
 
@@ -405,7 +465,7 @@ def main():
                                                      fallback_log=shlex.quote(fallback_log)), log))
                 base = f"http://127.0.0.1:{p_rust}"
                 wait_ready(base, 30)
-            answers = run_steps(base, direct, scenario, variables)
+            answers = run_steps(base, direct, scenario, variables, events)
             time.sleep(scenario.get("settle_seconds", 2))  # subscribers and async work
             if side == "candidate" and a.plant_sql:
                 psql(a.container, db, a.plant_sql)

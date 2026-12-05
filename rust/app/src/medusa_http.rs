@@ -12,6 +12,19 @@ use sha1::{Digest, Sha1};
 /// A JSON answer as Medusa (Express `res.json`) sends it.
 pub fn json(status: StatusCode, value: &serde_json::Value) -> Response {
     let body = serde_json::to_vec(value).expect("json");
+    answer(status, body, "application/json; charset=utf-8")
+}
+
+/// A plain text answer as Express's `res.sendStatus` sends it (`201 Created`).
+pub fn text(status: StatusCode, body: &str) -> Response {
+    answer(
+        status,
+        body.as_bytes().to_vec(),
+        "text/plain; charset=utf-8",
+    )
+}
+
+fn answer(status: StatusCode, body: Vec<u8>, content_type: &'static str) -> Response {
     let mut res = Response::new(Body::from(body.clone()));
     *res.status_mut() = status;
     let h = res.headers_mut();
@@ -29,10 +42,7 @@ pub fn json(status: StatusCode, value: &serde_json::Value) -> Response {
         header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
         HeaderValue::from_static("true"),
     );
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json; charset=utf-8"),
-    );
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     h.insert(
         header::ETAG,
         HeaderValue::from_str(&etag(&body)).expect("etag"),

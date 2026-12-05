@@ -42,7 +42,9 @@ impl Events {
         })
     }
 
-    async fn connection(&self) -> Result<redis::aio::MultiplexedConnection, redis::RedisError> {
+    pub(crate) async fn connection(
+        &self,
+    ) -> Result<redis::aio::MultiplexedConnection, redis::RedisError> {
         let mut slot = self.connection.lock().await;
         if let Some(connection) = slot.as_ref() {
             return Ok(connection.clone());
