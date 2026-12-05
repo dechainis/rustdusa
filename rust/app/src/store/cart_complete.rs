@@ -871,9 +871,10 @@ async fn complete_cart(
         eprintln!("rustdusa: order {order_id} placed, but its events were not published: {err}");
     }
 
-    // The answer: the order with the request's fields, when they are the ones read here.
-    if let Some(fields) = orders::order_fields(&node)
-        && let Some(order) = orders::order_object(db, &order_id, &fields).await?
+    // The answer: the order read with the request's fields (`query.graph`), when they are ones
+    // the reader takes.
+    if let Some(shape) = orders::Shape::of(&node, &orders::defaults(orders::RETRIEVE_CONFIG))
+        && let Some(order) = orders::read(db, &order_id, shape, orders::Mode::Graph, true).await?
         && let Some(res) = reply(StatusCode::OK, json!({ "type": "order", "order": order }))
     {
         return Ok(Some(Outcome::Answer(res)));
@@ -901,7 +902,7 @@ async fn already_placed(
     order_id: &str,
     node: &crate::fields::Node,
 ) -> Result<Option<Outcome>, sqlx::Error> {
-    let Some(fields) = orders::order_fields(node) else {
+    let Some(shape) = orders::Shape::of(node, &orders::defaults(orders::RETRIEVE_CONFIG)) else {
         return Ok(None);
     };
     let cart = sqlx::query(
@@ -967,7 +968,7 @@ async fn already_placed(
     if usable.is_empty() || usable.iter().any(|ok| !ok) {
         return Ok(None);
     }
-    let Some(order) = orders::order_object(db, order_id, &fields).await? else {
+    let Some(order) = orders::read(db, order_id, shape, orders::Mode::Graph, true).await? else {
         return Ok(None);
     };
     Ok(reply(StatusCode::OK, json!({ "type": "order", "order": order })).map(Outcome::Answer))

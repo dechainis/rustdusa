@@ -18,6 +18,7 @@
 
 pub mod api_keys;
 pub mod currencies;
+pub mod orders;
 pub mod regions;
 pub mod sales_channels;
 pub mod shipping_profiles;
