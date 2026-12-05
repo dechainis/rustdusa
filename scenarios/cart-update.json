@@ -1,0 +1,76 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "products",
+      "path": "/store/products?limit=1&region_id=${region}",
+      "capture": { "variant": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "set metadata on empty cart",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "metadata": { "source": "newsletter", "visits": 1 } }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${variant}", "quantity": 1 }
+    },
+    {
+      "name": "merge metadata",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,metadata,total",
+      "body": { "metadata": { "visits": 2, "source": "", "gift": true } }
+    },
+    {
+      "name": "metadata unchanged",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "metadata": { "gift": true } }
+    },
+    {
+      "name": "set email",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id,email,customer_id,*customer",
+      "body": { "email": "Guest.Buyer@Example.com" }
+    },
+    {
+      "name": "metadata once there is a customer",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "metadata": { "visits": 3 } }
+    },
+    {
+      "name": "second cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart2": "cart.id" }
+    },
+    {
+      "name": "email of an existing guest",
+      "method": "POST",
+      "path": "/store/carts/${cart2}",
+      "body": { "email": "guest.buyer@example.com" }
+    },
+    {
+      "name": "invalid email",
+      "method": "POST",
+      "path": "/store/carts/${cart2}",
+      "body": { "email": "nope" }
+    },
+    { "name": "read cart", "path": "/store/carts/${cart}" },
+    { "name": "read second cart", "path": "/store/carts/${cart2}" }
+  ]
+}
