@@ -70,7 +70,10 @@ pub async fn promotions(
         (_, None) => None,
     };
     let answer = match action {
-        Some(action) => update(&state, &cart_id, &parts.headers, parts.uri.query(), action).await,
+        Some(action) => {
+            let work = update(&state, &cart_id, &parts.headers, parts.uri.query(), action);
+            crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await
+        }
         None => Ok(None),
     };
     let req = Request::from_parts(parts, Body::from(bytes));

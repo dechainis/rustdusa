@@ -47,7 +47,8 @@ pub async fn add(
     let Ok(bytes) = axum::body::to_bytes(body, 2 << 20).await else {
         return unreadable();
     };
-    let answer = add_item(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes).await;
+    let work = add_item(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
+    let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
     or_forward(&state, req, "add line item", answer).await
 }
@@ -67,10 +68,13 @@ pub async fn line_item(
         return unreadable();
     };
     let (headers, query) = (&parts.headers, parts.uri.query());
+    let (locking, wait) = (&state.locking, crate::locking::CART);
     let answer = if method == Method::POST {
-        update_item(&state, &cart_id, &item_id, headers, query, &bytes).await
+        let work = update_item(&state, &cart_id, &item_id, headers, query, &bytes);
+        crate::locking::hold(locking, &cart_id, wait, work).await
     } else {
-        delete_item(&state, &cart_id, &item_id, headers, query, &bytes).await
+        let work = delete_item(&state, &cart_id, &item_id, headers, query, &bytes);
+        crate::locking::hold(locking, &cart_id, wait, work).await
     };
     let req = Request::from_parts(parts, Body::from(bytes));
     let what = if method == Method::POST {

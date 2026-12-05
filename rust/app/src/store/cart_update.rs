@@ -62,7 +62,8 @@ pub async fn update(
             &json!({ "type": "invalid_data", "message": "request body could not be read" }),
         );
     };
-    let answer = update_cart(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes).await;
+    let work = update_cart(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
+    let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
     or_forward(&state, req, "update cart", answer).await
 }

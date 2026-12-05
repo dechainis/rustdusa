@@ -7,7 +7,9 @@
 //! BullMQ 6.7.6 (`protocol.rs`: BullMQ's own Lua scripts, the same keys, tokens, locks and stalled
 //! checks), one job at a time as Medusa's worker (concurrency 1). Each job's event goes to the
 //! subscribers in `subscribers.rs`: an event no plain-Medusa subscriber listens to is completed,
-//! an event with a subscriber that is not ported is failed with a reason.
+//! as is one whose subscriber does nothing for its data (a system-provider webhook, an
+//! `order.created` without an address); an event whose subscriber would do work that is not
+//! ported is failed with a reason.
 //!
 //! Run it as the queue's only consumer: Medusa in `server` mode. Next to a Medusa worker, the two
 //! would compete for the same jobs, and a job meant for a Node subscriber could land here.

@@ -101,8 +101,8 @@ notification-local and file-local have no background work.
 
 | Subscriber (`subscriberId`) | Events | Effect |
 |---|---|---|
-| `configurable-notifications-handler` | `order.created` | `notificationService.createNotifications` (template `order-created-template`, channel email). No core workflow of 2.23 emits `order.created` (only `order.placed`): dead in practice. |
-| `payment-webhook-handler` | `payment.webhook_received` | provider's `getWebhookActionAndData`, then `processPaymentWorkflow`. Emitted by `POST /hooks/payment/:provider`; never with only the `system` provider. |
+| `configurable-notifications-handler` | `order.created` | `notificationService.createNotifications` (template `order-created-template`, channel email, `to` = `data.order.email`), errors caught and logged. No core workflow of 2.23 emits `order.created` (only `order.placed`): dead in practice. Without `order.email` MikroORM refuses the row (`Value for Notification.to is required`) and nothing is written; with it a `notification` row is written and marked `failure` (no provider for `email`; the local one is on `feed`). |
+| `payment-webhook-handler` | `payment.webhook_received` | provider's `getWebhookActionAndData`, then `processPaymentWorkflow` unless the action has no `session_id` or is one it ignores. Emitted by `POST /hooks/payment/:provider` for any enabled provider (delay 5 s, 3 attempts), `system_default` included; the system provider answers `{action: "not_supported"}` with no data, so nothing runs. |
 | `search-ingestion` | the events of the indexes declared in `src/search/` (`MedusaModule.getSearchIndexes()`) | `searchModule.ingest(event)`. None in a plain Medusa: subscribes to nothing. |
 | `record-events` (reference only) | `*` | appends the event to `EVENT_LOG` |
 | caching module strategy | `*` | only when the caching module is loaded |
@@ -145,9 +145,14 @@ transactions and touch none of this.
   concurrency 1 and BullMQ's default timings, as Medusa's worker.
 - Subscribers (`worker/subscribers.rs`): an event without a plain-Medusa subscriber is completed
   (`[]`); with `EVENT_LOG` set it runs the port of the reference's `record-events` (`[null]`).
-  `order.created` and `payment.webhook_received` are **failed** with a reason naming the
-  subscriber, so they stay in the failed set for a Node worker to retry, instead of being
-  completed without their work. This is where it departs from Medusa, which would run them.
+  The two plain-Medusa subscribers are ported where they write nothing: `payment.webhook_received`
+  for the system provider, and `order.created` without an `order.email` (both `[null]`, then the
+  wildcard's result). The rest of their cases (another payment provider, a notification with an
+  address) are **failed** with a reason naming the subscriber, so they stay in the failed set for
+  a Node worker to retry, instead of being completed without their work. This is where it departs
+  from Medusa, which would run them. Checked by `tools/subscribers-check.sh` (both webhooks and
+  two address-less notifications give the same jobs and return values as Medusa's worker and
+  write nothing; the one with an address is a failure row in Medusa and a failed job here).
 - Must be the queue's only consumer: Medusa in `server` mode. BullMQ has no way to leave a job to
   another worker; next to a Medusa worker, each would take jobs meant for the other.
 - Does not consume the workflow engine's queues, run scheduled jobs or clean
@@ -167,9 +172,9 @@ as for this one; subscribers cannot rely on that order.
 
 ## Plan for the rest of phase 5
 
-1. Port the two plain-Medusa subscribers when their routes are ported: the notification
-   (`notification` table + local provider) and the payment webhook (with `processPaymentWorkflow`,
-   after cart completion).
+1. The rest of the two plain-Medusa subscribers: the notification with an address (a
+   `notification` row marked `failure`, needs Postgres in the worker) and the webhooks of other
+   providers (`processPaymentWorkflow`, under the cart lock: see [locking.md](locking.md)).
 2. A subscriber registry a store can extend (its own subscribers in Rust), and for stores that
    still have Node subscribers, a way to hand their events over (a second queue fed by the Rust
    worker, consumed by a Node `worker` whose bus listens to it).

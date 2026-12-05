@@ -15,6 +15,9 @@
 //! - `RUSTDUSA_AUTH=off`: forward every `/auth` route to Medusa (the rest stays ported)
 //! - `COOKIE_SECRET`: Medusa's `http.cookieSecret`, to sign and read session cookies
 //! - `RUSTDUSA_WORKER=on`: also consume Medusa's event bus queue (see [`worker`]); off by default
+//! - `RUSTDUSA_LOCKING=redis`: Medusa locks carts with `@medusajs/locking-redis`; the cart writes
+//!   served here take the same locks (see [`locking`]; also `RUSTDUSA_LOCKING_REDIS_URL`,
+//!   `RUSTDUSA_LOCKING_PREFIX`)
 
 mod admin;
 mod admin_catalog;
@@ -27,6 +30,7 @@ mod decimal;
 mod events;
 mod fields;
 mod graph;
+mod locking;
 mod medusa_http;
 mod model;
 mod proxy;
@@ -53,6 +57,8 @@ pub struct AppState {
     pub jwt_secret: Option<String>,
     /// Medusa's event bus (`REDIS_URL`). Without it, routes that write are forwarded.
     pub events: Option<events::Events>,
+    /// Medusa's locking provider (`RUSTDUSA_LOCKING`), for the cart writes.
+    pub locking: locking::Locking,
 }
 
 pub type Shared = Arc<AppState>;
@@ -85,7 +91,13 @@ async fn main() {
             .ok()
             .filter(|url| !url.is_empty())
             .and_then(|url| events::Events::new(&url).ok()),
+        locking: locking::Locking::from_env(),
     });
+    if std::env::var("RUSTDUSA_LOCKING").is_err()
+        && let Some(url) = std::env::var("REDIS_URL").ok().filter(|u| !u.is_empty())
+    {
+        tokio::spawn(locking::warn_if_shared(url));
+    }
 
     if worker::enabled() {
         match std::env::var("REDIS_URL")
