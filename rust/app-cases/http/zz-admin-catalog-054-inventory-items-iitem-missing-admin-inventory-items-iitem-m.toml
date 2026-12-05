@@ -1,0 +1,19 @@
+[request]
+method = "GET"
+path = "/admin/inventory-items/iitem_missing"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFBRE1JTkNBVEFMT0ciLCJhY3Rvcl90eXBlIjoidXNlciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFBRE1JTkNBVEFMT0ciLCJhdXRoX3Byb3ZpZGVyIjoiZW1haWxwYXNzIiwiYXBwX21ldGFkYXRhIjp7InVzZXJfaWQiOiJ1c2VyXzAxQURNSU5DQVRBTE9HIn0sInVzZXJfbWV0YWRhdGEiOnt9LCJpYXQiOjE3OTY0MDAwMDAsImV4cCI6NDEwMjQ0NDgwMH0.jBCp3Avt5YaDk4-umT0h-E1dBSvp_ICp9dVH_0RCX1U"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
