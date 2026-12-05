@@ -411,6 +411,20 @@
     "zz-taxes-addresses-025-address-unknown-key",
     "zz-taxes-addresses-026-address-null-in-metadata-array",
     "zz-taxes-addresses-027-address-missing-cart",
-    "zz-taxes-addresses-028-read-after-addresses"
+    "zz-taxes-addresses-028-read-after-addresses",
+    "zz-store-shipping-methods-001-method-on-cart-with-items",
+    "zz-store-shipping-methods-002-replace-with-fields",
+    "zz-store-shipping-methods-003-same-option-again",
+    "zz-store-shipping-methods-004-method-on-cart-with-address",
+    "zz-store-shipping-methods-005-method-on-cart-with-customer",
+    "zz-store-shipping-methods-006-method-on-completed-cart",
+    "zz-store-shipping-methods-007-method-on-missing-cart",
+    "zz-store-shipping-methods-008-unknown-option",
+    "zz-store-shipping-methods-009-no-option",
+    "zz-store-shipping-methods-010-options-as-array",
+    "zz-store-shipping-methods-011-method-with-data",
+    "zz-store-shipping-methods-012-method-no-key",
+    "zz-store-shipping-methods-013-method-logged-in",
+    "zz-store-shipping-methods-014-read-after-methods"
   ]
 }

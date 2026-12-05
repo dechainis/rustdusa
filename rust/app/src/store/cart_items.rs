@@ -90,7 +90,11 @@ fn unreadable() -> Response {
 /// What every route here needs of the request: no customer (anonymous), a JSON body when there
 /// is one, a query of only `fields` (no raw totals), and the bus to publish on. The field tree of
 /// the answer, or `None`.
-fn plain_request(headers: &HeaderMap, query: Option<&str>, has_body: bool) -> Option<Node> {
+pub(super) fn plain_request(
+    headers: &HeaderMap,
+    query: Option<&str>,
+    has_body: bool,
+) -> Option<Node> {
     let anonymous =
         !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
     let is_json = headers
@@ -221,7 +225,7 @@ async fn enough_stock(
 }
 
 /// Now, as Medusa writes it: JavaScript dates hold milliseconds.
-fn now() -> chrono::DateTime<chrono::Utc> {
+pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
     let now = chrono::Utc::now();
     now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1_000_000))
 }

@@ -9,6 +9,7 @@
   zz-auth.jsonl  customer login, registration and token refresh, with emails of its own
   zz-cart-update.jsonl  updating a cart (email, metadata), after the chain above
   zz-taxes-addresses.jsonl  cart addresses and tax lines, after all of the above
+  zz-store-shipping-methods.jsonl  choosing a shipping method, after the chain above
 
 The ids are read from the template database (tools/db.py load), so run it after the fixture
 changes. The token is signed with the reference Medusa's default JWT secret.
@@ -367,6 +368,8 @@ write("zz-zcart-merge.jsonl", [
     ("create with zero", "POST", "/store/carts", KEY, cart(("VARIANT_WRAP", 0))),
     ("create with items and email", "POST", "/store/carts", KEY,
      {**cart(("VARIANT_WRAP", 1)), "email": "zz-merge@example.com"}),
+])
+
 # Addresses and tax lines (rust/app/src/store/cart_update.rs, cart_taxes.rs). Named to record after
 # the files above (one reset for all): CART_EMPTY then holds one item, a guest customer with the
 # cart's email and no address; CART_ITEMS a guest customer and no live item; CART_READY a German
@@ -409,4 +412,34 @@ write("zz-taxes-addresses.jsonl", [
      {"billing_address": {"first_name": "Bo", "metadata": {"tags": ["a", None]}}}),
     ("address missing cart", "POST", "/store/carts/cart_missing", KEY, {"shipping_address": paris}),
     ("read after addresses", "GET", "/store/carts/${CART_EMPTY}", KEY, None),
+])
+
+# Choosing a shipping method (POST /store/carts/:id/shipping-methods). Named so it records after
+# every other file (one reset for all), so none of their cases sees its writes. The carts are
+# as the files before left them: CART_ITEMS has items
+# and an email, CART_READY a German address and the fixture's Express method, CART_EMPTY items
+# and a guest customer. Both options share the default shipping profile, so each choice replaces
+# the cart's method.
+V["SO_STANDARD"] = first("shipping_option", "name = 'Standard Shipping'")
+V["SO_EXPRESS"] = first("shipping_option", "name = 'Express Shipping'")
+sm = "/store/carts/${%s}/shipping-methods"
+write("zz-store-shipping-methods.jsonl", [
+    ("method on cart with items", "POST", sm % "CART_ITEMS", KEY, {"option_id": "${SO_STANDARD}"}),
+    ("replace with fields", "POST", sm % "CART_ITEMS" + "?fields=id,total,shipping_total,*shipping_methods", KEY,
+     {"option_id": "${SO_EXPRESS}"}),
+    ("same option again", "POST", sm % "CART_ITEMS", KEY, {"option_id": "${SO_EXPRESS}"}),
+    ("method on cart with address", "POST", sm % "CART_READY", KEY, {"option_id": "${SO_STANDARD}"}),
+    ("method on cart with customer", "POST", sm % "CART_EMPTY" + "?fields=id,item_total,shipping_total,total", KEY,
+     {"option_id": "${SO_EXPRESS}"}),
+    ("method on completed cart", "POST", sm % "CART_DONE", KEY, {"option_id": "${SO_STANDARD}"}),
+    ("method on missing cart", "POST", "/store/carts/cart_missing/shipping-methods", KEY,
+     {"option_id": "${SO_STANDARD}"}),
+    ("unknown option", "POST", sm % "CART_ITEMS", KEY, {"option_id": "so_missing"}),
+    ("no option", "POST", sm % "CART_ITEMS", KEY, {}),
+    ("options as array", "POST", sm % "CART_ITEMS", KEY, [{"option_id": "${SO_STANDARD}"}]),
+    ("method with data", "POST", sm % "CART_ITEMS", KEY, {"option_id": "${SO_EXPRESS}", "data": {"door": "back"}}),
+    ("method no key", "POST", sm % "CART_ITEMS", {}, {"option_id": "${SO_STANDARD}"}),
+    ("method logged in", "POST", sm % "CART_READY", AUTH, {"option_id": "${SO_EXPRESS}"}),
+    ("read after methods", "GET", "/store/carts/${CART_ITEMS}?fields=id,total,shipping_total,*shipping_methods",
+     KEY, None),
 ])

@@ -98,20 +98,20 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     or_forward(&state, req, "shipping options", answer).await
 }
 
-struct Cart {
-    region_id: String,
-    sales_channel_id: String,
+pub(super) struct Cart {
+    pub(super) region_id: String,
+    pub(super) sales_channel_id: String,
     currency_code: String,
     /// The shipping address, as the workflow passes it to the fulfillment module.
-    address: Address,
+    pub(super) address: Address,
 }
 
 /// The parts of the shipping address that pick geo zones, each `None` when absent or empty
 /// (Medusa's `isPresent`).
 #[derive(Default)]
-struct Address {
-    country_code: Option<String>,
-    province_code: Option<String>,
+pub(super) struct Address {
+    pub(super) country_code: Option<String>,
+    pub(super) province_code: Option<String>,
     city: Option<String>,
     postal_expression: Option<String>,
 }
@@ -205,7 +205,7 @@ async fn build(db: &PgPool, q: &Query) -> Result<Option<Response>, sqlx::Error> 
 
 /// The cart as the workflow needs it: `Ok(Some(None))` when there is no such cart (Medusa's
 /// 404), `Ok(None)` when it holds something left to Medusa.
-async fn cart(db: &PgPool, id: &str) -> Result<Option<Option<Cart>>, sqlx::Error> {
+pub(super) async fn cart(db: &PgPool, id: &str) -> Result<Option<Option<Cart>>, sqlx::Error> {
     let row = sqlx::query(
         "select c.region_id, c.sales_channel_id, c.currency_code, c.locale, \
          c.shipping_address_id, a.id as address_id, a.country_code, a.province, a.city, \
@@ -253,7 +253,10 @@ async fn cart(db: &PgPool, id: &str) -> Result<Option<Option<Cart>>, sqlx::Error
 
 /// The fulfillment sets of the stock locations of the sales channel, or `None` when the channel
 /// is gone, has none, or a link, location or set on the way is soft-deleted.
-async fn fulfillment_sets(db: &PgPool, channel: &str) -> Result<Option<Vec<String>>, sqlx::Error> {
+pub(super) async fn fulfillment_sets(
+    db: &PgPool,
+    channel: &str,
+) -> Result<Option<Vec<String>>, sqlx::Error> {
     let channel_live: Option<bool> =
         sqlx::query_scalar("select deleted_at is null from sales_channel where id = $1")
             .bind(channel)
@@ -292,7 +295,7 @@ async fn fulfillment_sets(db: &PgPool, channel: &str) -> Result<Option<Vec<Strin
 
 /// The ids of the shipping options Medusa lists, by `id`, or `None` when one of them needs what
 /// is left to Medusa.
-async fn options(
+pub(super) async fn options(
     db: &PgPool,
     sets: &[String],
     address: &Address,
@@ -400,7 +403,7 @@ async fn options(
 /// The calculated price of each option's price set (by price set id) and each option's price
 /// set, or `None` when the prices need what is left to Medusa.
 #[allow(clippy::type_complexity)]
-async fn prices(
+pub(super) async fn prices(
     db: &PgPool,
     options: &[String],
     cart: &Cart,
