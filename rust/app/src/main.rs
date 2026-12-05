@@ -131,6 +131,14 @@ fn router(state: Shared) -> Router {
             "/store/payment-providers",
             read(store::payment_providers::list),
         )
+        .route(
+            "/store/payment-collections",
+            write("POST", store::payment_collections::create),
+        )
+        .route(
+            "/store/payment-collections/{id}/payment-sessions",
+            write("POST", store::payment_collections::create_session),
+        )
         .route("/store/products", read(store::products::list))
         .route("/store/products/{id}", read(store::products::retrieve))
         .route("/store/product-variants", read(store::variants::list))

@@ -101,7 +101,7 @@ fn plain_email(s: &str) -> Option<&str> {
 /// A metadata object whose values go through `JSON.parse`, the merge and back to Postgres
 /// unchanged: strings without NUL, booleans, `null`, whole numbers JavaScript holds exactly,
 /// and objects and arrays of those. No `__proto__` key (the merge would set the prototype).
-fn plain_object(m: &Map<String, Value>) -> bool {
+pub fn plain_object(m: &Map<String, Value>) -> bool {
     m.iter()
         .all(|(k, v)| k != "__proto__" && !k.contains('\0') && plain_value(v))
 }

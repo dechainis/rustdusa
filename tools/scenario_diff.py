@@ -169,9 +169,19 @@ class Normalizer:
         self.new_ids = new_ids  # None: every id looking generated is treated as new
         self.ids = {}
 
+    def _generated_during_run(self, ulid):
+        """A ULID's first ten characters are its creation time in milliseconds: an id written
+        and deleted during the run (a replaced payment session) is in no changed row, but its
+        time says it is new."""
+        ms = 0
+        for c in ulid[:10]:
+            ms = ms * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".index(c)
+        return ms >= self.since.timestamp() * 1000
+
     def _id(self, m):
         key = m.group(0)
-        if self.new_ids is not None and key not in self.new_ids:
+        if self.new_ids is not None and key not in self.new_ids \
+                and not self._generated_during_run(m.group(2)):
             return key
         if key not in self.ids:
             prefix = m.group(1) or "ulid"

@@ -428,7 +428,7 @@ fn raw_name(total: &str) -> &'static str {
 
 /// What the totals are computed from: the cart's live items and shipping methods with their tax
 /// lines and adjustments, and its credit lines. `None` when an amount is not a plain decimal.
-async fn totals_input(
+pub async fn totals_input(
     db: &PgPool,
     cart_id: &str,
     currency: &str,
