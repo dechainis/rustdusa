@@ -1,0 +1,206 @@
+{
+  "headers": {},
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {"email": "admin@example.com", "password": "admin password 1"},
+      "capture": {"admin": "token"}
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "headers": {"x-publishable-api-key": "${PK}"},
+      "capture": {"region": "regions.0.id"}
+    },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&fields=id,*variants",
+      "headers": {"x-publishable-api-key": "${PK}"},
+      "capture": {"variant": "products.0.variants.0.id"}
+    },
+    {
+      "name": "gift wrap",
+      "path": "/store/products?handle=gift-wrap&fields=id,*variants",
+      "headers": {"x-publishable-api-key": "${PK}"},
+      "capture": {"wrap": "products.0.variants.0.id"}
+    },
+    {
+      "name": "list, no drafts yet",
+      "path": "/admin/draft-orders",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "create draft with an item and addresses",
+      "method": "POST",
+      "path": "/admin/draft-orders",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-dos-1@example.com",
+        "items": [{"variant_id": "${variant}", "quantity": 2}],
+        "shipping_address": {"first_name": "Ana", "last_name": "Paz", "address_1": "Hauptstr. 1", "city": "Berlin", "country_code": "de", "postal_code": "10115"},
+        "billing_address": {"first_name": "Ana", "last_name": "Paz", "address_1": "Hauptstr. 1", "city": "Berlin", "country_code": "de", "postal_code": "10115"},
+        "metadata": {"src": "scenario", "n": 1.0}
+      },
+      "capture": {"d1": "draft_order.id"}
+    },
+    {
+      "name": "create empty draft",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"region_id": "${region}", "email": "zz-dos-2@example.com"},
+      "capture": {"d2": "draft_order.id"}
+    },
+    {
+      "name": "create draft with a custom item price",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-dos-3@example.com",
+        "items": [{"variant_id": "${wrap}", "quantity": 3, "unit_price": 1.5}],
+        "shipping_address": {"address_1": "Rue 2", "city": "Paris", "country_code": "fr"}
+      },
+      "capture": {"d3": "draft_order.id"}
+    },
+    {
+      "name": "create draft to convert",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"region_id": "${region}", "email": "zz-dos-4@example.com"},
+      "capture": {"d4": "draft_order.id"}
+    },
+    {
+      "name": "list default",
+      "path": "/admin/draft-orders",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list fields",
+      "path": "/admin/draft-orders?fields=id,email,total,subtotal,summary,status,payment_status",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list page",
+      "path": "/admin/draft-orders?limit=2&offset=1",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list items without totals (Medusa)",
+      "path": "/admin/draft-orders?fields=id,*items",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list search (Medusa)",
+      "path": "/admin/draft-orders?q=dos-1",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft default",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft fields",
+      "path": "/admin/draft-orders/${d1}?fields=id,email,total,item_total,summary,metadata,currency_code",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft plus fields",
+      "path": "/admin/draft-orders/${d1}?fields=%2Bcustomer_id,%2Bsales_channel_id",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "empty draft default",
+      "path": "/admin/draft-orders/${d2}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "custom price draft default",
+      "path": "/admin/draft-orders/${d3}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft as an admin order",
+      "path": "/admin/orders/${d1}?fields=id,status,total",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "update draft (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"metadata": {"src": "updated"}}
+    },
+    {
+      "name": "draft after the update",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "delete updated draft (an order change: Medusa)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "delete empty draft",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d2}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "delete draft with an item",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d3}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "delete deleted draft (Medusa 404)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d3}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "read deleted draft (Medusa 404)",
+      "path": "/admin/draft-orders/${d3}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list after the deletes",
+      "path": "/admin/draft-orders",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "convert a draft (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d4}/convert-to-order",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "read converted order as a draft (Medusa 404)",
+      "path": "/admin/draft-orders/${d4}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "delete converted order (not a draft: Medusa)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d4}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "list after the conversion",
+      "path": "/admin/draft-orders",
+      "headers": {"authorization": "Bearer ${admin}"}
+    }
+  ]
+}

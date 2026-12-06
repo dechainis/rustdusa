@@ -306,7 +306,13 @@ pub async fn read(
             },
             "shipping_address" | "billing_address" => {
                 let column = format!("{name}_id");
-                match address(db, row.get::<Option<String>, _>(column.as_str())).await? {
+                let Some(address_id) = row.get::<Option<String>, _>(column.as_str()) else {
+                    // No address: `*shipping_address` without its key selected (no `_id` column
+                    // is a field here) leaves the relation out, as Medusa does for a draft order
+                    // with no address (`rust/research/draft-orders.md`).
+                    continue;
+                };
+                match address(db, Some(address_id)).await? {
                     Some(v) => v,
                     None => return Ok(None),
                 }
@@ -815,7 +821,9 @@ async fn items_with_variants(
         return Ok(None);
     };
     let Some(variant_node) = items_node.child("variant") else {
-        return Ok(None);
+        // `*items` alone (the draft order list's default): the formatted items as they are.
+        let plain = items_node.children.is_empty() && items_node.fields == ["*"];
+        return Ok(plain.then(|| Value::Array(items.clone())));
     };
     let mut ids: Vec<String> = Vec::new();
     for item in items {

@@ -1709,3 +1709,46 @@ write("a-orders.jsonl", [
     ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
     ("admin changes no token", "GET", ao + "/changes", {}, None),
 ])
+
+# Draft orders (rust/app/src/admin/draft_orders.rs): drafts created through Medusa (createOrderWorkflow,
+# forwarded), then the list answered in Rust and what the routes leave to Medusa. Named zzzzzzz- to
+# record after every other file; no other file creates a draft, so the list holds only these. Each
+# draft has at most one item: several items made in one millisecond have ULIDs in no stable order,
+# and Medusa reads them with no ORDER BY. A draft's id is made during the run and no input can name
+# it: reading one draft and deleting it are chained in scenarios/draft-orders.json. Here the fixture
+# order (not a draft) and missing ids show the errors Medusa keeps.
+ado = "/admin/draft-orders"
+do_address = {"first_name": "Ana", "last_name": "Paz", "address_1": "Hauptstr. 1", "city": "Berlin",
+              "country_code": "de", "postal_code": "10115"}
+write("zzzzzzz-draft-orders.jsonl", [
+    ("list no drafts", "GET", ado, ADMIN, None),
+    ("create draft", "POST", ado, ADMIN,
+     {"region_id": "${REGION}", "email": "zz-do-1@example.com", "items": [{"variant_id": "${VARIANT}", "quantity": 2}],
+      "shipping_address": do_address, "billing_address": do_address, "metadata": {"src": "cases", "n": 1.0}}),
+    ("create empty draft", "POST", ado + "?fields=id,status,is_draft_order", ADMIN,
+     {"region_id": "${REGION}", "email": "zz-do-2@example.com"}),
+    ("create draft fixture customer", "POST", ado + "?fields=id,email,customer_id", ADMIN,
+     {"region_id": "${REGION}", "customer_id": "${CUSTOMER}",
+      "items": [{"variant_id": "${VARIANT_WRAP}", "quantity": 1, "unit_price": 4.25}]}),
+    ("list default", "GET", ado, ADMIN, None),
+    ("list fields", "GET", ado + "?fields=id,email,display_id,total,subtotal,summary,metadata,payment_status", ADMIN,
+     None),
+    ("list page", "GET", ado + "?limit=1&offset=1", ADMIN, None),
+    ("list past the end", "GET", ado + "?offset=10", ADMIN, None),
+    ("list items without totals", "GET", ado + "?fields=id,*items", ADMIN, None),
+    ("list search", "GET", ado + "?q=zz-do-1", ADMIN, None),
+    ("list region filter", "GET", ado + "?region_id=${REGION}", ADMIN, None),
+    ("list ordered", "GET", ado + "?order=-created_at", ADMIN, None),
+    ("list no token", "GET", ado, {}, None),
+    ("list customer token", "GET", ado, {"authorization": f"Bearer {V['TOKEN']}"}, None),
+    ("order not a draft", "GET", ado + "/${ORDER}", ADMIN, None),
+    ("draft missing", "GET", ado + "/order_missing", ADMIN, None),
+    ("draft version", "GET", ado + "/${ORDER}?version=1", ADMIN, None),
+    ("delete order not a draft", "DELETE", ado + "/${ORDER}", ADMIN, None),
+    ("delete missing", "DELETE", ado + "/order_missing", ADMIN, None),
+    ("delete missing query", "DELETE", ado + "/order_missing?x=1", ADMIN, None),
+    ("delete no token", "DELETE", ado + "/order_missing", {}, None),
+    ("update missing", "POST", ado + "/order_missing", ADMIN, {"email": "zz-do-x@example.com"}),
+    ("convert missing", "POST", ado + "/order_missing/convert-to-order", ADMIN, None),
+    ("list at the end", "GET", ado + "?fields=id,email,total", ADMIN, None),
+])

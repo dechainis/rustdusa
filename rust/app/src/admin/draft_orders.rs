@@ -1,0 +1,275 @@
+//! The Admin API's draft orders (`@medusajs/medusa/dist/api/admin/draft-orders`): the list, one
+//! draft and its deletion. A draft order is an order row with `is_draft_order` and status
+//! `draft`; the reads share the order reader of [`crate::store::orders`] (see
+//! `rust/research/orders.md` and `rust/research/draft-orders.md`).
+//!
+//! - `GET /admin/draft-orders`: `getOrdersListWorkflow` filtered `is_draft_order: true`, ordered
+//!   by id, `limit` 50 by default (`AdminGetDraftOrdersParams`'s, not the query config's 20). The
+//!   default fields keep `*items` (the formatted items with their totals, no variant). Filters,
+//!   `q`, `order` go to Medusa.
+//! - `GET /admin/draft-orders/:id`: `getOrderDetailWorkflow` filtered `is_draft_order: true`; the
+//!   validator takes `fields` only (`?version=` is a 400 of Medusa's). An order that is not a
+//!   draft is Medusa's 404.
+//! - `DELETE /admin/draft-orders/:id`: `deleteDraftOrdersWorkflow`, answered for a draft (status
+//!   `draft`, `is_draft_order`) with items, addresses and its summary only: no shipping method,
+//!   change, tax line, adjustment, transaction, credit line, return, claim, exchange or link
+//!   (`removeRemoteLinkStep` would detach those). The order module's `deleteOrders` hard deletes
+//!   the addresses, then the order (Postgres cascades to its items and summary), then the line
+//!   items, publishing `order.order-address.deleted`, `order.order.deleted` and
+//!   `order.order-line-item.deleted` for the rows each `DELETE ... RETURNING` gives back.
+//!
+//! Every route answers only the plain bearer token of a user ([`super::admin_user`]). Creating,
+//! updating and converting a draft and the edit routes (order changes) stay Medusa's.
+
+use super::{admin_user, writes};
+use crate::{
+    Shared,
+    auth_routes::with_body,
+    store::{
+        is_id, or_forward,
+        orders::{self, Mode, Shape},
+        plain_query, reply, take_fields, take_page,
+    },
+};
+use axum::{
+    body::Body,
+    extract::{Path, Request, State},
+    http::{StatusCode, request::Parts},
+    response::Response,
+};
+use serde_json::json;
+
+pub const RETRIEVE_CONFIG: &str = "admin/draft-orders#retrieveTransformQueryConfig";
+pub const LIST_CONFIG: &str = "admin/draft-orders#listTransformQueryConfig";
+
+/// `GET /admin/draft-orders`.
+pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
+        let page = take_page(&mut q, 50)?;
+        let node = take_fields(&mut q, LIST_CONFIG);
+        q.is_empty().then_some((page, node))
+    });
+    let answer = match parsed {
+        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
+            let db = &state.db;
+            let defaults = orders::defaults(LIST_CONFIG);
+            if Shape::of(&node, &defaults).is_none() {
+                return Ok(None);
+            }
+            let count: i64 = sqlx::query_scalar(
+                "select count(*) from \"order\" where deleted_at is null and is_draft_order = true",
+            )
+            .fetch_one(db)
+            .await?;
+            let ids: Vec<String> = sqlx::query_scalar(
+                "select id from \"order\" where deleted_at is null and is_draft_order = true \
+                 order by id limit $1 offset $2",
+            )
+            .bind(page.limit)
+            .bind(page.offset)
+            .fetch_all(db)
+            .await?;
+            let mut rows = Vec::new();
+            for id in &ids {
+                let Some(shape) = Shape::of(&node, &defaults) else {
+                    return Ok(None);
+                };
+                match orders::read(db, id, shape, Mode::List, true).await? {
+                    Some(order) => rows.push(serde_json::Value::Object(order)),
+                    None => return Ok(None),
+                }
+            }
+            Ok(reply(
+                StatusCode::OK,
+                json!({ "draft_orders": rows, "count": count, "offset": page.offset, "limit": page.limit }),
+            ))
+        }
+        .await,
+        _ => Ok(None),
+    };
+    or_forward(&state, req, "admin draft orders", answer).await
+}
+
+/// Whether `id` is a live draft order (`is_draft_order`, not deleted).
+async fn is_draft(db: &sqlx::PgPool, id: &str) -> Result<bool, sqlx::Error> {
+    let draft: Option<bool> = sqlx::query_scalar(
+        "select is_draft_order from \"order\" where id = $1 and deleted_at is null",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(draft == Some(true))
+}
+
+/// `GET /admin/draft-orders/:id`.
+async fn retrieve(
+    state: &Shared,
+    id: &str,
+    query: Option<&str>,
+    headers: &axum::http::HeaderMap,
+) -> Result<Option<Response>, sqlx::Error> {
+    let shape = plain_query(query)
+        .and_then(|mut q| {
+            let node = take_fields(&mut q, RETRIEVE_CONFIG);
+            q.is_empty().then_some(node)
+        })
+        .and_then(|node| Shape::of(&node, &orders::defaults(RETRIEVE_CONFIG)));
+    let Some(shape) = shape else {
+        return Ok(None);
+    };
+    if !is_id(id) || admin_user(state, headers).await.is_none() || !is_draft(&state.db, id).await? {
+        return Ok(None);
+    }
+    Ok(orders::read(&state.db, id, shape, Mode::Detail, true)
+        .await?
+        .and_then(|order| reply(StatusCode::OK, json!({ "draft_order": order }))))
+}
+
+/// The tables whose rows make a deletion one this port has not checked: what the order module
+/// would delete or cascade beyond items, addresses and the summary, and the links
+/// `removeRemoteLinkStep` would detach.
+const BLOCKERS: [&str; 12] = [
+    "order_shipping",
+    "order_change",
+    "order_transaction",
+    "order_credit_line",
+    "order_claim",
+    "order_exchange",
+    "return",
+    "order_cart",
+    "order_payment_collection",
+    "order_promotion",
+    "order_fulfillment",
+    "order_change_action",
+];
+
+/// `DELETE /admin/draft-orders/:id`.
+async fn delete(
+    state: Shared,
+    parts: Parts,
+    body: bytes::Bytes,
+    id: String,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !is_id(&id) {
+        return Ok(None);
+    }
+    let Some(events) = writes::delete_prelude(&state, &parts, &body).await else {
+        return Ok(None);
+    };
+    let mut tx = state.db.begin().await?;
+    let row: Option<(String, bool, Option<String>, Option<String>)> = sqlx::query_as(
+        "select status::text, is_draft_order, shipping_address_id, billing_address_id \
+         from \"order\" where id = $1 and deleted_at is null for update",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    // A missing order is Medusa's 404, an order that is not a draft its error.
+    let Some((status, true, shipping, billing)) = row else {
+        return Ok(None);
+    };
+    if status != "draft" {
+        return Ok(None);
+    }
+    let blockers = BLOCKERS
+        .iter()
+        .map(|t| format!("(select count(*) from \"{t}\" where order_id = $1)"))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let extra: i64 = sqlx::query_scalar(&format!(
+        "select {blockers} \
+         + (select count(*) from order_line_item_tax_line t join order_item i on i.item_id = t.item_id \
+             where i.order_id = $1) \
+         + (select count(*) from order_line_item_adjustment a join order_item i on i.item_id = a.item_id \
+             where i.order_id = $1)"
+    ))
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if extra > 0 {
+        return Ok(None);
+    }
+    // `deleteOrders`: the order items (any version) give the line items to delete.
+    let line_items: Vec<String> =
+        sqlx::query_scalar("select item_id from order_item where order_id = $1 order by id")
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let shared: i64 = sqlx::query_scalar(
+        "select count(*) from order_item where item_id = any($1) and order_id <> $2",
+    )
+    .bind(&line_items)
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if shared > 0 {
+        return Ok(None);
+    }
+    let addresses: Vec<String> = [shipping, billing].into_iter().flatten().collect();
+    let mut published = writes::Published::new();
+    if !addresses.is_empty() {
+        let deleted: Vec<String> =
+            sqlx::query_scalar("delete from order_address where id = any($1) returning id")
+                .bind(&addresses)
+                .fetch_all(&mut *tx)
+                .await?;
+        for a in &deleted {
+            published.module(
+                "order.order-address.deleted",
+                ("order", "order_address", "deleted"),
+                a,
+            );
+        }
+    }
+    let deleted: Vec<String> =
+        sqlx::query_scalar("delete from \"order\" where id = $1 returning id")
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for o in &deleted {
+        published.module("order.order.deleted", ("order", "order", "deleted"), o);
+    }
+    if !line_items.is_empty() {
+        let deleted: Vec<String> =
+            sqlx::query_scalar("delete from order_line_item where id = any($1) returning id")
+                .bind(&line_items)
+                .fetch_all(&mut *tx)
+                .await?;
+        for l in &deleted {
+            published.module(
+                "order.order-line-item.deleted",
+                ("order", "order_line_item", "deleted"),
+                l,
+            );
+        }
+    }
+    tx.commit().await?;
+    published.publish(events, "draft order deleted").await;
+    Ok(reply(
+        StatusCode::OK,
+        json!({ "id": id, "object": "draft-order", "deleted": true }),
+    ))
+}
+
+/// `/admin/draft-orders/:id`: the read and the deletion here; the update goes to Medusa.
+pub async fn draft_order(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    match req.method().as_str() {
+        "GET" => {
+            let query = req.uri().query().map(str::to_owned);
+            let headers = req.headers().clone();
+            let answer = retrieve(&state, &id, query.as_deref(), &headers).await;
+            or_forward(&state, req, "admin draft order", answer).await
+        }
+        "DELETE" => {
+            with_body(state, req, "admin draft order delete", |s, p, b| {
+                delete(s, p, b, id)
+            })
+            .await
+        }
+        _ => state.upstream.forward(req).await,
+    }
+}
