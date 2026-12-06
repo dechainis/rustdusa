@@ -2514,6 +2514,26 @@
     "zzzzzzzzz-validation-086-left-valid-body-missing-payment",
     "zzzzzzzzz-validation-087-left-no-token",
     "zzzzzzzzz-validation-088-left-dotted-query",
-    "zzzzzzzzz-validation-089-left-boolean-string"
+    "zzzzzzzzz-validation-089-left-boolean-string",
+    "zzzzzzzzz-config-001-feature-flags-no-token",
+    "zzzzzzzzz-config-002-feature-flags-query",
+    "zzzzzzzzz-config-003-feature-flags-bad-token",
+    "zzzzzzzzz-config-004-plugins-query",
+    "zzzzzzzzz-config-005-plugins-no-token",
+    "zzzzzzzzz-config-006-search-indexes-query",
+    "zzzzzzzzz-config-007-search-index-delete-other",
+    "zzzzzzzzz-config-008-search-index-delete-no-token",
+    "zzzzzzzzz-config-009-translation-settings-of-a-type",
+    "zzzzzzzzz-config-010-translation-settings-active",
+    "zzzzzzzzz-config-011-translation-settings-inactive",
+    "zzzzzzzzz-config-012-translation-settings-unknown-type",
+    "zzzzzzzzz-config-013-translation-settings-bad-flag",
+    "zzzzzzzzz-config-014-translation-statistics-products",
+    "zzzzzzzzz-config-015-translation-statistics-variants",
+    "zzzzzzzzz-config-016-translation-statistics-unknown-type",
+    "zzzzzzzzz-config-017-translation-statistics-two-locales",
+    "zzzzzzzzz-config-018-translation-entities-variants-page",
+    "zzzzzzzzz-config-019-translation-entities-regions",
+    "zzzzzzzzz-config-020-translation-entities-by-id"
   ]
 }

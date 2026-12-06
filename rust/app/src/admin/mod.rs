@@ -19,6 +19,7 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod campaign_promotions;
+pub mod configuration;
 pub mod claims;
 pub mod currencies;
 pub mod draft_order_writes;
@@ -57,6 +58,7 @@ pub mod translations;
 pub mod user_writes;
 pub mod users;
 pub mod users_writes;
+pub mod view_writes;
 pub mod workflow_execution_writes;
 pub mod workflow_executions;
 pub mod writes;

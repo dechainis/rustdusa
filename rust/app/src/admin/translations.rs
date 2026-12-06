@@ -3,9 +3,8 @@
 //! The route passes cache options to `query.graph`, which only act with the caching feature flag
 //! (off by default); its own writes invalidate the tag it uses.
 //!
-//! Left to Medusa: `/admin/translations/settings`, `/statistics` and `/entities`, which read the
-//! module's translatable fields (built from the other modules' models at startup) and count
-//! rows of whatever entity is named.
+//! `/admin/translations/settings` and `/statistics` are [`super::configuration`], `/entities`
+//! is [`super::settings_reads::translation_entities`].
 
 use super::{NotFound, Resource};
 

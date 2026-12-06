@@ -475,8 +475,8 @@ def main():
             events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
             if os.path.exists(events):
                 os.remove(events)
-            # A scenario may start both Medusas with feature flags on: `"medusa_env":
-            # {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}` (only MEDUSA_FF_* variables).
+            # A scenario may start both Medusas (and rustdusa) with feature flags on:
+            # `"medusa_env": {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}` (only MEDUSA_FF_* variables).
             menv = "".join(f"{k}={shlex.quote(str(v))} " for k, v in scenario.get("medusa_env", {}).items()
                            if re.fullmatch(r"MEDUSA_FF_[A-Z0-9_]+", k))
             if side == "reference":
@@ -489,7 +489,8 @@ def main():
                 procs.append(start(menv + a.medusa_cmd.format(port=p_med, db_url=url, redis_url=redis,
                                                        event_log=shlex.quote(events)), log))
                 wait_ready(direct)
-                procs.append(start(a.rust_cmd.format(port=p_rust, db_url=url, redis_url=redis,
+                # rustdusa reads the feature flags itself, from the same environment.
+                procs.append(start(menv + a.rust_cmd.format(port=p_rust, db_url=url, redis_url=redis,
                                                      medusa_url=shlex.quote(direct),
                                                      fallback_log=shlex.quote(fallback_log)), log))
                 base = f"http://127.0.0.1:{p_rust}"

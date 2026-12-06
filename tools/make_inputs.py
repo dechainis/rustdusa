@@ -3885,3 +3885,41 @@ write("zzzzzzzzz-validation.jsonl", [
     ("left dotted query", "POST", "/admin/payments/pay_missing/capture?a.b=1", VA, {"amount": "5"}),
     ("left boolean string", "POST", pm, VA, {"discountable": "maybe"}),
 ])
+
+# --- Batch 7: configuration read by Rust (rust/app/src/config.rs, admin/configuration.rs) -------
+# Feature flags, plugins and the search indexes from the configuration rustdusa reads itself
+# (rust/app/medusa-config.json, written by reference/src/scripts/dump-config.ts), and the
+# translation settings, statistics and entities. Named zzzzzzzzz- to record after every other
+# file. Nothing here writes (translations with values are in scenarios/config-views.json).
+# `GET /admin/modules` is left out: Medusa lists the module keys in the order they finished
+# loading, which changes between runs.
+CF_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+CF_TAG = sql("select id from product_tag where deleted_at is null and value = 'cotton'")
+tr = "/admin/translations"
+write("zzzzzzzzz-config.jsonl", [
+    ("feature flags no token", "GET", "/admin/feature-flags", {}, None),
+    ("feature flags query", "GET", "/admin/feature-flags?x=1&fields=id", CF_ADMIN, None),
+    ("feature flags bad token", "GET", "/admin/feature-flags", {"authorization": "Bearer nope"}, None),
+    ("plugins query", "GET", "/admin/plugins?limit=1", CF_ADMIN, None),
+    ("plugins no token", "GET", "/admin/plugins", {}, None),
+    ("search indexes query", "GET", "/admin/search-indexes?x=1", CF_ADMIN, None),
+    ("search index delete other", "DELETE", "/admin/search-indexes/customer-index", CF_ADMIN, None),
+    ("search index delete no token", "DELETE", "/admin/search-indexes/product", {}, None),
+    ("translation settings of a type", "GET", f"{tr}/settings?entity_type=product", CF_ADMIN, None),
+    ("translation settings active", "GET", f"{tr}/settings?is_active=true", CF_ADMIN, None),
+    ("translation settings inactive", "GET", f"{tr}/settings?is_active=FALSE", CF_ADMIN, None),
+    ("translation settings unknown type", "GET", f"{tr}/settings?entity_type=nope", CF_ADMIN, None),
+    ("translation settings bad flag", "GET", f"{tr}/settings?is_active=maybe", CF_ADMIN, None),
+    ("translation statistics products", "GET", f"{tr}/statistics?locales=fr-fr&entity_types=product",
+     CF_ADMIN, None),
+    ("translation statistics variants", "GET",
+     f"{tr}/statistics?locales=de-DE&entity_types=product_variant", CF_ADMIN, None),
+    ("translation statistics unknown type", "GET", f"{tr}/statistics?locales=fr-FR&entity_types=nope",
+     CF_ADMIN, None),
+    ("translation statistics two locales", "GET",
+     f"{tr}/statistics?locales=fr-FR&locales=de-DE&entity_types=product_tag", CF_ADMIN, None),
+    ("translation entities variants page", "GET", f"{tr}/entities?type=product_variant&limit=2&offset=1",
+     CF_ADMIN, None),
+    ("translation entities regions", "GET", f"{tr}/entities?type=region", CF_ADMIN, None),
+    ("translation entities by id", "GET", f"{tr}/entities?type=product_tag&id={CF_TAG}", CF_ADMIN, None),
+])

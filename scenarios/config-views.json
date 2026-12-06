@@ -1,0 +1,186 @@
+{
+  "medusa_env": { "MEDUSA_FF_VIEW_CONFIGURATIONS": "true" },
+  "headers": { "x-publishable-api-key": null },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    { "name": "feature flags (flag from the environment)", "method": "GET", "path": "/admin/feature-flags" },
+    { "name": "plugins", "method": "GET", "path": "/admin/plugins", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "create a label",
+      "method": "POST",
+      "path": "/admin/property-labels",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "entity": "product", "property": "title", "label": "Name", "description": null },
+      "capture": { "label1": "property_label.id" }
+    },
+    {
+      "name": "create a label with fields",
+      "method": "POST",
+      "path": "/admin/property-labels?fields=id,label",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "entity": "order", "property": "email", "label": "E-mail", "description": "Who ordered" },
+      "capture": { "label2": "property_label.id" }
+    },
+    {
+      "name": "create a duplicate label (Medusa)",
+      "method": "POST",
+      "path": "/admin/property-labels",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "entity": "product", "property": "title", "label": "Again" }
+    },
+    {
+      "name": "create a label with an empty label (Medusa)",
+      "method": "POST",
+      "path": "/admin/property-labels",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "entity": "product", "property": "handle", "label": "" }
+    },
+    {
+      "name": "update a label",
+      "method": "POST",
+      "path": "/admin/property-labels/${label1}",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "label": "Product name" }
+    },
+    {
+      "name": "update a description",
+      "method": "POST",
+      "path": "/admin/property-labels/${label1}",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "description": "Shown in lists" }
+    },
+    {
+      "name": "update with a null description (Medusa)",
+      "method": "POST",
+      "path": "/admin/property-labels/${label2}",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "description": null }
+    },
+    {
+      "name": "update a missing label (Medusa)",
+      "method": "POST",
+      "path": "/admin/property-labels/plbl_missing",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "label": "X" }
+    },
+    { "name": "labels", "method": "GET", "path": "/admin/property-labels", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "batch create one",
+      "method": "POST",
+      "path": "/admin/property-labels/batch",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "create": [{ "entity": "customer", "property": "email", "label": "Mail" }], "update": [], "delete": [] },
+      "capture": { "label3": "created.0.id" }
+    },
+    {
+      "name": "batch update one",
+      "method": "POST",
+      "path": "/admin/property-labels/batch",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "update": [{ "id": "${label3}", "label": "Customer mail", "description": "Login" }] }
+    },
+    {
+      "name": "batch delete one",
+      "method": "POST",
+      "path": "/admin/property-labels/batch?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "delete": ["${label3}"] }
+    },
+    {
+      "name": "batch of two (Medusa)",
+      "method": "POST",
+      "path": "/admin/property-labels/batch",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "create": [{ "entity": "region", "property": "name", "label": "Area" }], "delete": ["${label2}"] }
+    },
+    { "name": "delete a label", "method": "DELETE", "path": "/admin/property-labels/${label1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete it again (Medusa)", "method": "DELETE", "path": "/admin/property-labels/${label1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "labels after", "method": "GET", "path": "/admin/property-labels", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "create a personal view",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Mine", "configuration": { "visible_columns": ["id", "email"], "column_order": ["email", "id"], "column_widths": { "id": 120 }, "filters": { "has_account": true }, "extra": { "kept": "raw" } } },
+      "capture": { "view1": "view_configuration.id" }
+    },
+    { "name": "active after create", "method": "GET", "path": "/admin/views/customers/configurations/active", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "create and set active",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations?fields=id,name,configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Second", "set_active": true, "configuration": { "visible_columns": ["id"], "column_order": ["id"], "sorting": { "id": "email", "desc": false }, "search": "a" } },
+      "capture": { "view2": "view_configuration.id" }
+    },
+    { "name": "active after set", "method": "GET", "path": "/admin/views/customers/configurations/active", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "set the first active again",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Third", "set_active": true, "configuration": { "visible_columns": [], "column_order": [] } }
+    },
+    {
+      "name": "create a system default",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "is_system_default": true, "set_active": true, "configuration": { "visible_columns": ["id"], "column_order": ["id"], "sorting": null } },
+      "capture": { "view3": "view_configuration.id" }
+    },
+    {
+      "name": "a second system default (Medusa)",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "is_system_default": true, "configuration": { "visible_columns": ["id"], "column_order": ["id"] } }
+    },
+    {
+      "name": "a view without a name (Medusa)",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "configuration": { "visible_columns": ["id"], "column_order": ["id"] } }
+    },
+    {
+      "name": "a view with a fraction width (Medusa)",
+      "method": "POST",
+      "path": "/admin/views/customers/configurations",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Frac", "configuration": { "visible_columns": ["id"], "column_order": ["id"], "column_widths": { "id": 1.5 } } }
+    },
+    { "name": "views", "method": "GET", "path": "/admin/views/customers/configurations", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete the first view", "method": "DELETE", "path": "/admin/views/customers/configurations/${view1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete a view of another entity", "method": "DELETE", "path": "/admin/views/orders/configurations/${view2}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete a missing view", "method": "DELETE", "path": "/admin/views/customers/configurations/vconf_missing", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete the system default", "method": "DELETE", "path": "/admin/views/customers/configurations/${view3}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "views after delete", "method": "GET", "path": "/admin/views/customers/configurations", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "tags", "method": "GET", "path": "/admin/product-tags?limit=2&order=value&fields=id", "headers": { "authorization": "Bearer ${admin}" }, "capture": { "tag1": "product_tags.0.id", "tag2": "product_tags.1.id" } },
+    {
+      "name": "create translations (Medusa)",
+      "method": "POST",
+      "path": "/admin/translations/batch",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "create": [{ "reference_id": "${tag1}", "reference": "product_tag", "locale_code": "fr-FR", "translations": { "value": "coton" } }] }
+    },
+    {
+      "name": "create a translation with an extra key (Medusa)",
+      "method": "POST",
+      "path": "/admin/translations/batch",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "create": [{ "reference_id": "${tag2}", "reference": "product_tag", "locale_code": "fr-FR", "translations": { "note": "not translatable", "value": "été" } }] }
+    },
+    { "name": "statistics", "method": "GET", "path": "/admin/translations/statistics?locales=fr-FR&entity_types=product_tag", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "statistics other locale", "method": "GET", "path": "/admin/translations/statistics?locales=es-ES&entity_types=product_tag", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "entities with translations", "method": "GET", "path": "/admin/translations/entities?type=product_tag&limit=4", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "settings of tags", "method": "GET", "path": "/admin/translations/settings?entity_type=product_tag", "headers": { "authorization": "Bearer ${admin}" } }
+  ]
+}
