@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Value for field 'amount' too small, expected at least: '0'"}
