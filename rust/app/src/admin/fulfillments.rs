@@ -103,7 +103,7 @@ fn parse_body(parts: &Parts, body: &[u8]) -> Option<(Vec<Wanted>, Option<bool>)>
 }
 
 /// A whole quantity as Postgres prints a `numeric` Medusa wrote from a JavaScript number.
-fn quantity(text: &str) -> Option<i64> {
+pub(crate) fn quantity(text: &str) -> Option<i64> {
     (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) && !text.starts_with("00"))
         .then(|| text.parse().ok())
         .flatten()
@@ -150,8 +150,8 @@ pub(crate) struct Item {
 pub(crate) struct Versioned {
     pub version: i32,
     pub items: Vec<Item>,
-    shipping: Vec<sqlx::postgres::PgRow>,
-    total: String,
+    pub(crate) shipping: Vec<sqlx::postgres::PgRow>,
+    pub(crate) total: String,
 }
 
 /// The order's current version, for `applyChangesToOrder` with actions that change no total
@@ -161,12 +161,22 @@ pub(crate) async fn versioned(
     order_id: &str,
     version: i32,
 ) -> Result<Option<Versioned>, sqlx::Error> {
+    versioned_with(state, order_id, version, None).await
+}
+
+/// [`versioned`] for the confirmation of the order's one active change, `confirming`.
+pub(crate) async fn versioned_with(
+    state: &Shared,
+    order_id: &str,
+    version: i32,
+    confirming: Option<&str>,
+) -> Result<Option<Versioned>, sqlx::Error> {
     let db = &state.db;
     let blockers: i64 = sqlx::query_scalar(
         "select (select count(*) from order_transaction where order_id = $1 and deleted_at is null) \
            + (select count(*) from order_credit_line where order_id = $1 and deleted_at is null) \
            + (select count(*) from order_change where order_id = $1 and deleted_at is null \
-                and status in ('pending', 'requested')) \
+                and status in ('pending', 'requested') and id is distinct from $3) \
            + (select count(*) from order_line_item_adjustment a join order_item i \
                 on i.item_id = a.item_id where i.order_id = $1 and a.deleted_at is null) \
            + (select count(*) from order_shipping_method_adjustment a join order_shipping s \
@@ -177,6 +187,7 @@ pub(crate) async fn versioned(
     )
     .bind(order_id)
     .bind(version)
+    .bind(confirming)
     .fetch_one(db)
     .await?;
     if blockers != 0 {
@@ -302,6 +313,9 @@ fn js_number(v: &Value) -> Option<String> {
 pub(crate) enum Counter {
     Fulfilled,
     Shipped,
+    Delivered,
+    /// A fulfillment canceled: its quantity taken off the fulfilled one.
+    Unfulfilled,
 }
 
 /// `createOrderChange_` + `confirmOrderChange_` for actions that change no total: the change
@@ -359,9 +373,11 @@ pub(crate) async fn apply_new_version(
             .filter(|(id, _, _)| *id == item.line_item_id)
             .map(|(_, n, _)| n)
             .sum();
-        let (fulfilled, shipped) = match counter {
-            Counter::Fulfilled => (item.fulfilled + added, item.shipped),
-            Counter::Shipped => (item.fulfilled, item.shipped + added),
+        let (fulfilled, shipped, delivered) = match counter {
+            Counter::Fulfilled => (item.fulfilled + added, item.shipped, item.delivered),
+            Counter::Shipped => (item.fulfilled, item.shipped + added, item.delivered),
+            Counter::Delivered => (item.fulfilled, item.shipped, item.delivered + added),
+            Counter::Unfulfilled => (item.fulfilled - added, item.shipped, item.delivered),
         };
         let n = |v: i64| v.to_string();
         sqlx::query(
@@ -396,8 +412,8 @@ pub(crate) async fn apply_new_version(
         .bind(raw(&n(item.written_off)))
         .bind(item.metadata.clone())
         .bind(at)
-        .bind(n(item.delivered))
-        .bind(raw(&n(item.delivered)))
+        .bind(n(delivered))
+        .bind(raw(&n(delivered)))
         .bind(&item.unit_price)
         .bind(raw(&item.unit_price))
         .execute(&mut **tx)
@@ -990,7 +1006,7 @@ pub async fn create_shipment(
 }
 
 /// `safeHttpUrl` for the URLs taken here: empty, `#`, or a plain `http(s)://host/path`.
-fn safe_url(s: &str) -> bool {
+pub(crate) fn safe_url(s: &str) -> bool {
     if s.is_empty() || s == "#" {
         return true;
     }

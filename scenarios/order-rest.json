@@ -1,0 +1,2163 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "admin login",
+      "path": "/auth/user/emailpass",
+      "method": "POST",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      },
+      "headers": {
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "capture": {
+        "option": "shipping_options.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "locations",
+      "path": "/admin/stock-locations?fields=id",
+      "capture": {
+        "location": "stock_locations.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_a": "cart.id"
+      }
+    },
+    {
+      "name": "a: item",
+      "path": "/store/carts/${cart_a}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 3
+      }
+    },
+    {
+      "name": "a: address",
+      "path": "/store/carts/${cart_a}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "a: method",
+      "path": "/store/carts/${cart_a}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "a: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_a}"
+      },
+      "capture": {
+        "pc_a": "payment_collection.id"
+      }
+    },
+    {
+      "name": "a: session",
+      "path": "/store/payment-collections/${pc_a}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "a: complete",
+      "path": "/store/carts/${cart_a}/complete",
+      "method": "POST",
+      "capture": {
+        "order_a": "order.id",
+        "item_a": "order.items.0.id"
+      }
+    },
+    {
+      "name": "b: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_b": "cart.id"
+      }
+    },
+    {
+      "name": "b: item",
+      "path": "/store/carts/${cart_b}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "b: address",
+      "path": "/store/carts/${cart_b}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "b: method",
+      "path": "/store/carts/${cart_b}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "b: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_b}"
+      },
+      "capture": {
+        "pc_b": "payment_collection.id"
+      }
+    },
+    {
+      "name": "b: session",
+      "path": "/store/payment-collections/${pc_b}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "b: complete",
+      "path": "/store/carts/${cart_b}/complete",
+      "method": "POST",
+      "capture": {
+        "order_b": "order.id",
+        "item_b": "order.items.0.id"
+      }
+    },
+    {
+      "name": "c: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_c": "cart.id"
+      }
+    },
+    {
+      "name": "c: item",
+      "path": "/store/carts/${cart_c}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "c: address",
+      "path": "/store/carts/${cart_c}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "c: method",
+      "path": "/store/carts/${cart_c}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "c: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_c}"
+      },
+      "capture": {
+        "pc_c": "payment_collection.id"
+      }
+    },
+    {
+      "name": "c: session",
+      "path": "/store/payment-collections/${pc_c}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "c: complete",
+      "path": "/store/carts/${cart_c}/complete",
+      "method": "POST",
+      "capture": {
+        "order_c": "order.id",
+        "item_c": "order.items.0.id"
+      }
+    },
+    {
+      "name": "d: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_d": "cart.id"
+      }
+    },
+    {
+      "name": "d: item",
+      "path": "/store/carts/${cart_d}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "d: address",
+      "path": "/store/carts/${cart_d}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "d: method",
+      "path": "/store/carts/${cart_d}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "d: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_d}"
+      },
+      "capture": {
+        "pc_d": "payment_collection.id"
+      }
+    },
+    {
+      "name": "d: session",
+      "path": "/store/payment-collections/${pc_d}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "d: complete",
+      "path": "/store/carts/${cart_d}/complete",
+      "method": "POST",
+      "capture": {
+        "order_d": "order.id",
+        "item_d": "order.items.0.id"
+      }
+    },
+    {
+      "name": "e: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_e": "cart.id"
+      }
+    },
+    {
+      "name": "e: item",
+      "path": "/store/carts/${cart_e}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "e: address",
+      "path": "/store/carts/${cart_e}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "e: method",
+      "path": "/store/carts/${cart_e}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "e: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_e}"
+      },
+      "capture": {
+        "pc_e": "payment_collection.id"
+      }
+    },
+    {
+      "name": "e: session",
+      "path": "/store/payment-collections/${pc_e}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "e: complete",
+      "path": "/store/carts/${cart_e}/complete",
+      "method": "POST",
+      "capture": {
+        "order_e": "order.id",
+        "item_e": "order.items.0.id"
+      }
+    },
+    {
+      "name": "g: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_g": "cart.id"
+      }
+    },
+    {
+      "name": "g: item",
+      "path": "/store/carts/${cart_g}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "g: address",
+      "path": "/store/carts/${cart_g}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "g: method",
+      "path": "/store/carts/${cart_g}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "g: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_g}"
+      },
+      "capture": {
+        "pc_g": "payment_collection.id"
+      }
+    },
+    {
+      "name": "g: session",
+      "path": "/store/payment-collections/${pc_g}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "g: complete",
+      "path": "/store/carts/${cart_g}/complete",
+      "method": "POST",
+      "capture": {
+        "order_g": "order.id",
+        "item_g": "order.items.0.id"
+      }
+    },
+    {
+      "name": "a: fulfill 1",
+      "path": "/admin/orders/${order_a}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: fulfillment ids",
+      "path": "/admin/orders/${order_a}?fields=id,fulfillments.id",
+      "capture": {
+        "f_a1": "order.fulfillments.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: deliver missing",
+      "path": "/admin/orders/${order_a}/fulfillments/ful_missing/mark-as-delivered",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: deliver",
+      "path": "/admin/orders/${order_a}/fulfillments/${f_a1}/mark-as-delivered",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: deliver again",
+      "path": "/admin/orders/${order_a}/fulfillments/${f_a1}/mark-as-delivered",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: cancel delivered",
+      "path": "/admin/orders/${order_a}/fulfillments/${f_a1}/cancel",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: fulfill 2",
+      "path": "/admin/orders/${order_a}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: fulfillment ids 2",
+      "path": "/admin/orders/${order_a}?fields=id,fulfillments.id,fulfillments.created_at",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: line items",
+      "path": "/admin/orders/${order_a}/line-items",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: shipping options",
+      "path": "/admin/orders/${order_a}/shipping-options",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: credit line",
+      "path": "/admin/orders/${order_a}/credit-lines",
+      "method": "POST",
+      "body": {
+        "amount": 3,
+        "reference": "manual",
+        "reference_id": "note-1"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: credit line too big",
+      "path": "/admin/orders/${order_a}/credit-lines",
+      "method": "POST",
+      "body": {
+        "amount": 100000,
+        "reference": "manual",
+        "reference_id": "note-2"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: cancel order (fulfillments)",
+      "path": "/admin/orders/${order_a}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: final",
+      "path": "/admin/orders/${order_a}?fields=id,version,summary,items.detail.*",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: guest",
+      "path": "/admin/orders/${order_b}/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "Guest.B@example.com",
+        "description": "phone"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: guest again",
+      "path": "/admin/orders/${order_b}/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "guest.b@example.com"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: guest bad email",
+      "path": "/admin/orders/${order_b}/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "nope"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: guest missing",
+      "path": "/admin/orders/order_missing/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "x@example.com"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: after",
+      "path": "/admin/orders/${order_b}?fields=id,email,customer_id,version",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: changes",
+      "path": "/admin/orders/${order_b}/changes",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "c: register",
+      "path": "/auth/customer/emailpass/register",
+      "method": "POST",
+      "body": {
+        "email": "taker5@example.com",
+        "password": "transfers are fine"
+      },
+      "capture": {
+        "registration": "token"
+      },
+      "headers": {
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "c: customer",
+      "path": "/store/customers",
+      "method": "POST",
+      "body": {
+        "email": "taker5@example.com",
+        "first_name": "Tom"
+      },
+      "capture": {
+        "customer": "customer.id"
+      },
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      }
+    },
+    {
+      "name": "c: login",
+      "path": "/auth/customer/emailpass",
+      "method": "POST",
+      "body": {
+        "email": "taker5@example.com",
+        "password": "transfers are fine"
+      },
+      "capture": {
+        "token": "token"
+      },
+      "headers": {
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "c: request",
+      "path": "/admin/orders/${order_c}/transfer?fields=id",
+      "method": "POST",
+      "body": {
+        "customer_id": "${customer}"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "c: changes",
+      "path": "/admin/orders/${order_c}/changes?status=requested",
+      "capture": {
+        "token_c": "order_changes.0.actions.0.details.token"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "c: accept bad",
+      "path": "/store/orders/${order_c}/transfer/accept",
+      "method": "POST",
+      "body": {
+        "token": "nope"
+      }
+    },
+    {
+      "name": "c: accept",
+      "path": "/store/orders/${order_c}/transfer/accept",
+      "method": "POST",
+      "body": {
+        "token": "${token_c}"
+      }
+    },
+    {
+      "name": "c: accept again",
+      "path": "/store/orders/${order_c}/transfer/accept",
+      "method": "POST",
+      "body": {
+        "token": "${token_c}"
+      }
+    },
+    {
+      "name": "c: guest to registered",
+      "path": "/admin/orders/${order_c}/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "taker5@example.com"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "d: cancel",
+      "path": "/admin/orders/${order_d}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "d: cancel again",
+      "path": "/admin/orders/${order_d}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "d: after",
+      "path": "/admin/orders/${order_d}?fields=id,status,version,summary,*payment_collections,*credit_lines",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "d: credit line on canceled",
+      "path": "/admin/orders/${order_d}/credit-lines",
+      "method": "POST",
+      "body": {
+        "amount": 1,
+        "reference": "manual",
+        "reference_id": "x"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: payments",
+      "path": "/admin/orders/${order_e}?fields=id,*payment_collections,*payment_collections.payments",
+      "capture": {
+        "pay_e": "order.payment_collections.0.payments.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: refund uncaptured",
+      "path": "/admin/payments/${pay_e}/refund",
+      "method": "POST",
+      "body": {
+        "amount": 1
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: capture",
+      "path": "/admin/payments/${pay_e}/capture?fields=id",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: refund",
+      "path": "/admin/payments/${pay_e}/refund",
+      "method": "POST",
+      "body": {
+        "amount": 5,
+        "note": "scratched"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: refund all",
+      "path": "/admin/payments/${pay_e}/refund",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: refund more",
+      "path": "/admin/payments/${pay_e}/refund",
+      "method": "POST",
+      "body": {
+        "amount": 1
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: refund missing",
+      "path": "/admin/payments/pay_missing/refund",
+      "method": "POST",
+      "body": {
+        "amount": 1
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: after",
+      "path": "/admin/orders/${order_e}?fields=id,version,summary,payment_status",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "e: authorize missing",
+      "path": "/admin/orders/${order_e}/payment-sessions/authorize",
+      "method": "POST",
+      "body": {
+        "payment_session_id": "payses_missing"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: create",
+      "path": "/admin/fulfillments",
+      "method": "POST",
+      "body": {
+        "location_id": "${location}",
+        "provider_id": "manual_manual",
+        "order_id": "${order_g}",
+        "delivery_address": {
+          "first_name": "Rita",
+          "country_code": "de"
+        },
+        "items": [
+          {
+            "title": "Box",
+            "sku": "BOX-1",
+            "quantity": 1,
+            "barcode": "123"
+          }
+        ],
+        "labels": [
+          {
+            "tracking_number": "T-0",
+            "tracking_url": "https://t.example.com/0",
+            "label_url": "https://l.example.com/0"
+          }
+        ],
+        "shipping_option_id": "${option}",
+        "data": null,
+        "metadata": null
+      },
+      "capture": {
+        "f_s": "fulfillment.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: ship",
+      "path": "/admin/fulfillments/${f_s}/shipment",
+      "method": "POST",
+      "body": {
+        "labels": [
+          {
+            "tracking_number": "TRK-2",
+            "tracking_url": "https://track.example.com/2",
+            "label_url": "https://label.example.com/2"
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: ship again",
+      "path": "/admin/fulfillments/${f_s}/shipment",
+      "method": "POST",
+      "body": {
+        "labels": []
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: cancel shipped",
+      "path": "/admin/fulfillments/${f_s}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: create 2",
+      "path": "/admin/fulfillments?fields=id,canceled_at",
+      "method": "POST",
+      "body": {
+        "location_id": "${location}",
+        "provider_id": "manual_manual",
+        "order_id": "${order_g}",
+        "delivery_address": {
+          "first_name": "Rita",
+          "country_code": "de"
+        },
+        "items": [],
+        "labels": [],
+        "data": null,
+        "metadata": null
+      },
+      "capture": {
+        "f_t": "fulfillment.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: ship no option",
+      "path": "/admin/fulfillments/${f_t}/shipment",
+      "method": "POST",
+      "body": {
+        "labels": []
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: cancel",
+      "path": "/admin/fulfillments/${f_t}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: cancel again",
+      "path": "/admin/fulfillments/${f_t}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "f: cancel missing",
+      "path": "/admin/fulfillments/ful_missing/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: add method no edit",
+      "path": "/admin/order-edits/${order_g}/shipping-method",
+      "method": "POST",
+      "body": {
+        "shipping_option_id": "${option}"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: delete method no edit",
+      "path": "/admin/order-edits/${order_g}/shipping-method/ordchact_missing",
+      "method": "DELETE",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: begin",
+      "path": "/admin/order-edits",
+      "method": "POST",
+      "body": {
+        "order_id": "${order_g}"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: add method",
+      "path": "/admin/order-edits/${order_g}/shipping-method",
+      "method": "POST",
+      "body": {
+        "shipping_option_id": "${option}",
+        "custom_amount": 4
+      },
+      "capture": {
+        "act_g": "order_preview.shipping_methods.1.actions.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: update method",
+      "path": "/admin/order-edits/${order_g}/shipping-method/${act_g}",
+      "method": "POST",
+      "body": {
+        "custom_amount": 6
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: delete missing action",
+      "path": "/admin/order-edits/${order_g}/shipping-method/ordchact_missing",
+      "method": "DELETE",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "g: delete method",
+      "path": "/admin/order-edits/${order_g}/shipping-method/${act_g}",
+      "method": "DELETE",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_h": "cart.id"
+      }
+    },
+    {
+      "name": "h: item",
+      "path": "/store/carts/${cart_h}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 3
+      }
+    },
+    {
+      "name": "h: address",
+      "path": "/store/carts/${cart_h}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "h: method",
+      "path": "/store/carts/${cart_h}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "h: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_h}"
+      },
+      "capture": {
+        "pc_h": "payment_collection.id"
+      }
+    },
+    {
+      "name": "h: session",
+      "path": "/store/payment-collections/${pc_h}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "h: complete",
+      "path": "/store/carts/${cart_h}/complete",
+      "method": "POST",
+      "capture": {
+        "order_h": "order.id",
+        "item_h": "order.items.0.id"
+      }
+    },
+    {
+      "name": "i: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_i": "cart.id"
+      }
+    },
+    {
+      "name": "i: item",
+      "path": "/store/carts/${cart_i}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "i: address",
+      "path": "/store/carts/${cart_i}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "i: method",
+      "path": "/store/carts/${cart_i}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "i: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_i}"
+      },
+      "capture": {
+        "pc_i": "payment_collection.id"
+      }
+    },
+    {
+      "name": "i: session",
+      "path": "/store/payment-collections/${pc_i}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "i: complete",
+      "path": "/store/carts/${cart_i}/complete",
+      "method": "POST",
+      "capture": {
+        "order_i": "order.id",
+        "item_i": "order.items.0.id"
+      }
+    },
+    {
+      "name": "j: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_j": "cart.id"
+      }
+    },
+    {
+      "name": "j: item",
+      "path": "/store/carts/${cart_j}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "j: address",
+      "path": "/store/carts/${cart_j}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "j: method",
+      "path": "/store/carts/${cart_j}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "j: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_j}"
+      },
+      "capture": {
+        "pc_j": "payment_collection.id"
+      }
+    },
+    {
+      "name": "j: session",
+      "path": "/store/payment-collections/${pc_j}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "j: complete",
+      "path": "/store/carts/${cart_j}/complete",
+      "method": "POST",
+      "capture": {
+        "order_j": "order.id",
+        "item_j": "order.items.0.id"
+      }
+    },
+    {
+      "name": "k: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_k": "cart.id"
+      }
+    },
+    {
+      "name": "k: item",
+      "path": "/store/carts/${cart_k}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "k: address",
+      "path": "/store/carts/${cart_k}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "k: method",
+      "path": "/store/carts/${cart_k}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "k: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_k}"
+      },
+      "capture": {
+        "pc_k": "payment_collection.id"
+      }
+    },
+    {
+      "name": "k: session",
+      "path": "/store/payment-collections/${pc_k}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "k: complete",
+      "path": "/store/carts/${cart_k}/complete",
+      "method": "POST",
+      "capture": {
+        "order_k": "order.id",
+        "item_k": "order.items.0.id"
+      }
+    },
+    {
+      "name": "l: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_l": "cart.id"
+      }
+    },
+    {
+      "name": "l: item",
+      "path": "/store/carts/${cart_l}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "l: address",
+      "path": "/store/carts/${cart_l}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "l: method",
+      "path": "/store/carts/${cart_l}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "l: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_l}"
+      },
+      "capture": {
+        "pc_l": "payment_collection.id"
+      }
+    },
+    {
+      "name": "l: session",
+      "path": "/store/payment-collections/${pc_l}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "l: complete",
+      "path": "/store/carts/${cart_l}/complete",
+      "method": "POST",
+      "capture": {
+        "order_l": "order.id",
+        "item_l": "order.items.0.id"
+      }
+    },
+    {
+      "name": "m: cart",
+      "path": "/store/carts",
+      "method": "POST",
+      "body": {
+        "region_id": "${region}",
+        "email": "rita@example.com"
+      },
+      "capture": {
+        "cart_m": "cart.id"
+      }
+    },
+    {
+      "name": "m: item",
+      "path": "/store/carts/${cart_m}/line-items?fields=id",
+      "method": "POST",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "m: address",
+      "path": "/store/carts/${cart_m}?fields=id",
+      "method": "POST",
+      "body": {
+        "shipping_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        },
+        "billing_address": {
+          "first_name": "Rita",
+          "last_name": "Moss",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 333333"
+        }
+      }
+    },
+    {
+      "name": "m: method",
+      "path": "/store/carts/${cart_m}/shipping-methods?fields=id",
+      "method": "POST",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "m: collection",
+      "path": "/store/payment-collections?fields=id",
+      "method": "POST",
+      "body": {
+        "cart_id": "${cart_m}"
+      },
+      "capture": {
+        "pc_m": "payment_collection.id"
+      }
+    },
+    {
+      "name": "m: session",
+      "path": "/store/payment-collections/${pc_m}/payment-sessions?fields=id",
+      "method": "POST",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "m: complete",
+      "path": "/store/carts/${cart_m}/complete",
+      "method": "POST",
+      "capture": {
+        "order_m": "order.id",
+        "item_m": "order.items.0.id"
+      }
+    },
+    {
+      "name": "h: fulfill 1",
+      "path": "/admin/orders/${order_h}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_h}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: fulfillment ids",
+      "path": "/admin/orders/${order_h}?fields=id,fulfillments.id",
+      "capture": {
+        "f_h1": "order.fulfillments.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: cancel missing order",
+      "path": "/admin/orders/order_missing/fulfillments/${f_h1}/cancel",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: cancel other order",
+      "path": "/admin/orders/${order_i}/fulfillments/${f_h1}/cancel",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: cancel",
+      "path": "/admin/orders/${order_h}/fulfillments/${f_h1}/cancel",
+      "method": "POST",
+      "body": {
+        "no_notification": true
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: cancel again",
+      "path": "/admin/orders/${order_h}/fulfillments/${f_h1}/cancel",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "h: deliver canceled",
+      "path": "/admin/orders/${order_h}/fulfillments/${f_h1}/mark-as-delivered",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "i: fulfill all",
+      "path": "/admin/orders/${order_i}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_i}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "i: fulfillment ids",
+      "path": "/admin/orders/${order_i}?fields=id,fulfillments.id",
+      "capture": {
+        "f_i1": "order.fulfillments.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "i: cancel",
+      "path": "/admin/orders/${order_i}/fulfillments/${f_i1}/cancel?fields=id,version",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "i: fulfill again",
+      "path": "/admin/orders/${order_i}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_i}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "i: fulfillment ids 2",
+      "path": "/admin/orders/${order_i}?fields=id,fulfillments.id,fulfillments.canceled_at",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: fulfill",
+      "path": "/admin/orders/${order_j}/fulfillments?fields=id",
+      "method": "POST",
+      "body": {
+        "items": [
+          {
+            "id": "${item_j}",
+            "quantity": 1
+          }
+        ]
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: fulfillment ids",
+      "path": "/admin/orders/${order_j}?fields=id,fulfillments.id",
+      "capture": {
+        "f_j1": "order.fulfillments.0.id"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: deliver other order",
+      "path": "/admin/orders/${order_i}/fulfillments/${f_j1}/mark-as-delivered",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: deliver",
+      "path": "/admin/orders/${order_j}/fulfillments/${f_j1}/mark-as-delivered?fields=id,version",
+      "method": "POST",
+      "body": {
+        "no_notification": false
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: shipping options",
+      "path": "/admin/orders/${order_j}/shipping-options",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "j: shipping options missing",
+      "path": "/admin/orders/order_missing/shipping-options",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "k: register",
+      "path": "/auth/customer/emailpass/register",
+      "method": "POST",
+      "body": {
+        "email": "taker6@example.com",
+        "password": "transfers are fine"
+      },
+      "capture": {
+        "registration2": "token"
+      },
+      "headers": {
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "k: customer",
+      "path": "/store/customers",
+      "method": "POST",
+      "body": {
+        "email": "taker6@example.com",
+        "first_name": "Tom"
+      },
+      "capture": {
+        "customer2": "customer.id"
+      },
+      "headers": {
+        "authorization": "Bearer ${registration2}"
+      }
+    },
+    {
+      "name": "k: request",
+      "path": "/admin/orders/${order_k}/transfer?fields=id",
+      "method": "POST",
+      "body": {
+        "customer_id": "${customer2}",
+        "update_order_email": true
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "k: changes",
+      "path": "/admin/orders/${order_k}/changes?status=requested",
+      "capture": {
+        "token_k": "order_changes.0.actions.0.details.token"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "k: accept missing",
+      "path": "/store/orders/order_missing/transfer/accept",
+      "method": "POST",
+      "body": {
+        "token": "x"
+      }
+    },
+    {
+      "name": "k: accept",
+      "path": "/store/orders/${order_k}/transfer/accept?fields=id,email,customer_id,version",
+      "method": "POST",
+      "body": {
+        "token": "${token_k}"
+      }
+    },
+    {
+      "name": "l: guest",
+      "path": "/admin/orders/${order_l}/transfer/guest",
+      "method": "POST",
+      "body": {
+        "email": "rita@example.com"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "l: guest2",
+      "path": "/admin/orders/${order_l}/transfer/guest?fields=id,email,customer_id",
+      "method": "POST",
+      "body": {
+        "email": "new.guest@example.com",
+        "internal_note": "n"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: edit begin",
+      "path": "/admin/order-edits",
+      "method": "POST",
+      "body": {
+        "order_id": "${order_m}"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: update missing action",
+      "path": "/admin/order-edits/${order_m}/shipping-method/ordchact_missing",
+      "method": "POST",
+      "body": {
+        "custom_amount": 2
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: edit cancel",
+      "path": "/admin/order-edits/${order_m}",
+      "method": "DELETE",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: update no edit",
+      "path": "/admin/order-edits/${order_m}/shipping-method/ordchact_missing",
+      "method": "POST",
+      "body": {
+        "custom_amount": 2
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: update missing order",
+      "path": "/admin/order-edits/order_missing/shipping-method/ordchact_missing",
+      "method": "POST",
+      "body": {
+        "custom_amount": 2
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: delete missing order",
+      "path": "/admin/order-edits/order_missing/shipping-method/ordchact_missing",
+      "method": "DELETE",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: add missing order",
+      "path": "/admin/order-edits/order_missing/shipping-method",
+      "method": "POST",
+      "body": {
+        "shipping_option_id": "${option}"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: credit missing",
+      "path": "/admin/orders/order_missing/credit-lines",
+      "method": "POST",
+      "body": {
+        "amount": 1,
+        "reference": "r",
+        "reference_id": "x"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: cancel missing",
+      "path": "/admin/orders/order_missing/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: complete order",
+      "path": "/admin/orders/${order_m}/complete",
+      "method": "POST",
+      "body": {},
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: cancel completed",
+      "path": "/admin/orders/${order_m}/cancel",
+      "method": "POST",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "m: authorize missing order",
+      "path": "/admin/orders/order_missing/payment-sessions/authorize",
+      "method": "POST",
+      "body": {
+        "payment_session_id": "payses_missing"
+      },
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
