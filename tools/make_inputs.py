@@ -2440,3 +2440,66 @@ write("zzzzzzz-promo-misc.jsonl", [
     ("views entities flag off", "GET", "/admin/views/entities", PROMO_ADMIN, None),
     ("index details not configured", "GET", "/admin/index/details", PROMO_ADMIN, None),
 ])
+
+# Admin exchanges (rust/app/src/admin/exchanges.rs): the list and retrieve on the fixture, which has
+# no exchange, and the refusals every write route makes before it writes (a missing exchange, a
+# missing order), then what those routes leave to Medusa (bodies the validators refuse, a query
+# string, other credentials). Nothing here writes: an exchange begun on the fixture's order would leave an active
+# change on it. Exchanges with items, the order change checks and the canceled request are in
+# scenarios/admin-exchanges.json, on an order made there.
+x = "/admin/exchanges"
+xm = x + "/oexc_missing"
+write("zzzzzzzz-exchanges.jsonl", [
+    ("list default", "GET", x, ORDERS_ADMIN, None),
+    ("list fields and page", "GET", x + "?fields=id,display_id,return_id,metadata&limit=5&offset=1", ORDERS_ADMIN,
+     None),
+    ("list items", "GET", x + "?fields=id,*additional_items", ORDERS_ADMIN, None),
+    ("list filter", "GET", x + "?order_id=${ORDER}", ORDERS_ADMIN, None),
+    ("list star", "GET", x + "?fields=*", ORDERS_ADMIN, None),
+    ("list difference due", "GET", x + "?fields=id,difference_due", ORDERS_ADMIN, None),
+    ("list no token", "GET", x, {}, None),
+    ("one missing", "GET", xm, ORDERS_ADMIN, None),
+    ("one missing fields", "GET", xm + "?fields=id,display_id", ORDERS_ADMIN, None),
+    ("one missing order fields", "GET", xm + "?fields=id,order.id", ORDERS_ADMIN, None),
+    ("one no token", "GET", xm, {}, None),
+    ("begin missing order", "POST", x, ORDERS_ADMIN, {"order_id": "order_missing", "description": "d",
+                                                     "internal_note": "n", "metadata": {"a": 1}}),
+    ("begin missing order null metadata", "POST", x, ORDERS_ADMIN, {"order_id": "order_missing", "metadata": None}),
+    ("begin missing order id", "POST", x, ORDERS_ADMIN, {"description": "d"}),
+    ("begin unknown key", "POST", x, ORDERS_ADMIN, {"order_id": "order_missing", "no_notification": True}),
+    ("begin missing order query", "POST", x + "?fields=id", ORDERS_ADMIN, {"order_id": "order_missing"}),
+    ("begin no token", "POST", x, {}, {"order_id": "order_missing"}),
+    ("cancel missing", "POST", xm + "/cancel", ORDERS_ADMIN, {"no_notification": True}),
+    ("cancel bad body", "POST", xm + "/cancel", ORDERS_ADMIN, {"no_notification": "yes"}),
+    ("confirm request missing", "POST", xm + "/request", ORDERS_ADMIN, {}),
+    ("confirm request missing no body", "POST", xm + "/request", ORDERS_ADMIN, None),
+    ("confirm request missing query", "POST", xm + "/request?fields=id", ORDERS_ADMIN, {}),
+    ("cancel request missing", "DELETE", xm + "/request", ORDERS_ADMIN, None),
+    ("inbound items missing", "POST", xm + "/inbound/items", ORDERS_ADMIN,
+     {"location_id": "sloc_1", "items": [{"id": "ordli_1", "quantity": 1, "reason_id": "rr_1", "metadata": {}}]}),
+    ("inbound items bad body", "POST", xm + "/inbound/items", ORDERS_ADMIN, {"items": [{"id": "ordli_1"}]}),
+    ("update inbound item missing", "POST", xm + "/inbound/items/ordchact_1", ORDERS_ADMIN,
+     {"quantity": 2, "internal_note": None, "reason_id": None, "metadata": None}),
+    ("remove inbound item missing", "DELETE", xm + "/inbound/items/ordchact_1", ORDERS_ADMIN, None),
+    ("inbound shipping missing", "POST", xm + "/inbound/shipping-method", ORDERS_ADMIN,
+     {"shipping_option_id": "${SO_STANDARD}", "custom_amount": 5}),
+    ("update inbound shipping missing", "POST", xm + "/inbound/shipping-method/ordchact_1", ORDERS_ADMIN,
+     {"custom_amount": None}),
+    ("remove inbound shipping missing", "DELETE", xm + "/inbound/shipping-method/ordchact_1", ORDERS_ADMIN, None),
+    ("outbound items missing", "POST", xm + "/outbound/items", ORDERS_ADMIN,
+     {"items": [{"variant_id": "${VARIANT}", "quantity": 1, "unit_price": 5, "allow_backorder": False}]}),
+    ("outbound items bad body", "POST", xm + "/outbound/items", ORDERS_ADMIN, {"items": [{"quantity": 1}]}),
+    ("update outbound item missing", "POST", xm + "/outbound/items/ordchact_1", ORDERS_ADMIN,
+     {"quantity": 2, "internal_note": None}),
+    ("update outbound item bad body", "POST", xm + "/outbound/items/ordchact_1", ORDERS_ADMIN, {"reason_id": "x"}),
+    ("remove outbound item missing", "DELETE", xm + "/outbound/items/ordchact_1", ORDERS_ADMIN, None),
+    ("outbound shipping missing", "POST", xm + "/outbound/shipping-method", ORDERS_ADMIN,
+     {"shipping_option_id": "${SO_STANDARD}"}),
+    ("outbound shipping bad body", "POST", xm + "/outbound/shipping-method", ORDERS_ADMIN, {"custom_amount": 5}),
+    ("update outbound shipping missing", "POST", xm + "/outbound/shipping-method/ordchact_1", ORDERS_ADMIN,
+     {"custom_amount": 5, "metadata": None}),
+    ("update outbound shipping missing null amount", "POST", xm + "/outbound/shipping-method/ordchact_1",
+     ORDERS_ADMIN, {"custom_amount": None}),
+    ("remove outbound shipping missing", "DELETE", xm + "/outbound/shipping-method/ordchact_1", ORDERS_ADMIN, None),
+    ("outbound items missing no token", "POST", xm + "/outbound/items", {}, {"items": []}),
+])
