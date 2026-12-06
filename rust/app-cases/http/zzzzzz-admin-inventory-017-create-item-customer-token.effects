@@ -138,7 +138,7 @@ db
 + product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,0,,"[..]+00","[..]+00",,,)
 + product_category	(pcat_01M91AJXR3YCJK1893SED2NPQ1,Sweatshirts,"",sweatshirts,pcat_01M91AJXR3YCJK1893SED2NPQ1,t,f,1,,"[..]+00","[..]+00",,,)
 + product_category	(pcat_01M91CWE839028JHZHB2SMF4TX,Tops,"",tops,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX,t,f,0,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
-+ provider_identity	([..],new@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
++ provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + stock_location	(sloc_[..],"[..]+00","[..]+00",,"Lima Warehouse",laddr_[..],"{""dock"": 2, ""zone"": ""east""}")

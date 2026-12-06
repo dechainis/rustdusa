@@ -1744,7 +1744,7 @@ write("zzzzzzz-order-edits.jsonl", [
     ("begin", "POST", "/admin/order-edits", ADMIN, {"order_id": "${ORDER}", "description": "phone call"}),
     ("begin again", "POST", "/admin/order-edits", ADMIN, {"order_id": "${ORDER}"}),
     ("preview with the edit", "GET", "/admin/orders/${ORDER}/preview", ADMIN, None),
-    ("quantity", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN, {"quantity": 3, "internal_note": "more"}),
+    ("quantity", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN, {"quantity": 4, "internal_note": "more"}),
     ("request", "POST", oe + "/request", ADMIN, {}),
     ("quantity with metadata", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN,
      {"quantity": 3, "metadata": {"a": 1}}),

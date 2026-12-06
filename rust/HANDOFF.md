@@ -1,24 +1,24 @@
 # Handoff
 
 For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stands today
-(2026-12-04) and points to the rest. Skill to load: `rust-anything` (whole-app flow).
+(2026-12-05) and points to the rest. Skill to load: `rust-anything` (whole-app flow).
 
 ## Where it stands
 
-- Endpoints with a route in rustdusa: 197 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+- Endpoints with a route in rustdusa: 307 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
   Each answers the cases it fully understands and forwards the rest. `any(...)` routes declare
   their methods with a `// ported:` comment for `map.py`.
-- Recorded cases: 1322, replay 1322/1322 against the front door, fallback rate 38.0% (502/1322).
+- Recorded cases: 1755, replay 1755/1755 against the front door, fallback rate 41.8% (734/1755).
   `tools/db.py` lists a case's rows by content with ids masked (rows made in one millisecond no
   longer change order between runs) and writes JWTs in events by their claims.
-- Twenty-five scenarios (`tools/check.sh`), all with the same answers, rows and events.
+- Thirty-five scenarios (`tools/check.sh`), all with the same answers, rows and events.
 - Workers: `tools/worker-check.sh`, `tools/subscribers-check.sh`; the shared lock:
   `tools/locking-check.sh`.
 - On a real store (private recordings, [ADR-002](DECISIONS.md)): 67/67 cases, 814/814 requests.
 - **Production requirement:** Medusa on `@medusajs/locking-redis` and `RUSTDUSA_LOCKING=redis`
   ([ADR-020](DECISIONS.md)); without it, concurrent writes on one cart, one served by each, lose
   updates.
-- Four batches on 2026-12-04/05 (5, 5, 10 and 10 units), in worktrees with `RUSTDUSA_SLOT` and a
+- Five batches on 2026-12-04/05 (5, 5, 10, 10 and 10 units), in worktrees with `RUSTDUSA_SLOT` and a
   shared limit on heavy steps, merged and re-recorded together.
 
 ## Recording order (read before adding inputs)
@@ -34,10 +34,15 @@ is not stable between runs, so cases on those carts leave the item list out.
 
 ## Next unit
 
-1. Order changes: returns accepted (needs order changes), claims, exchanges, order edits, draft
-   orders (admin), fulfillments and their admin routes.
-2. Admin writes left: product deletes, variants, options, categories; stock location updates and
-   links; fulfillment sets; shipping options; reservations.
+1. Order changes on the shared core (`order_changes.rs`, [research](research/order-changes.md)):
+   confirming an edit, added items and shipping methods; returns past their refusals (begin,
+   request items, receive, confirm); claims and exchanges; draft order create, update, convert and
+   edits; refunds, credit lines, transfer accept. Fold the simplified version applier of
+   `admin/fulfillments.rs` (`apply_new_version`) and the change guard of `admin/returns.rs`
+   (`checked`, `active_changes`) into the core.
+2. Admin writes left: product deletes and batches, category moves and reranks, price list price
+   batches, promotion rule updates, level batches; cancel and mark-as-delivered of fulfillments
+   (the order lock, ADR-020).
 3. The generic reader: nested `fields` keep their `id` (`payment_sessions.data`), join keys in
    Medusa's order (`id` before `<alias>_id`), `payment_session_id` placement.
 4. Tax lines and adjustments on orders (computed already; their serialized rows not compared).
@@ -51,6 +56,13 @@ Nothing is half done. Known and decided for now:
   parent and the children in full makes Medusa **write** (every category's `updated_at`).
   rustdusa forwards that request so the side effect stays Medusa's
   (`rust/app/src/store/categories.rs`, `checked`). Open question for the user in MAP.md.
+- Many admin return routes answer only their refusals in Rust (see `docs/routes.md`): `map.py`
+  counts a route with any answer, so its numbers say where Rust has a route, not how much of it.
+- The auth routes assume Medusa's default auth module (emailpass alone): a store with other
+  providers runs with `RUSTDUSA_AUTH=off`.
+- `tools/make_inputs.py`: the admin token of a later section names an auth identity that does
+  not exist (`authid_01ADMINFIXTURE…`), so one auth-users case gets Medusa's 404 and is
+  forwarded. Harmless, to tidy.
 - `rust-anything obligations` cannot list Medusa's routes (they live in a package):
   `tools/map.py` counts endpoints from `rust/app/medusa-routes.json` instead. Nothing is waived
   or attested; that is the user's call.

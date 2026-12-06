@@ -157,7 +157,7 @@ db
 + promotion_promotion_rule	(promo_[..],prorul_[..]
 + promotion_rule	(prorul_[..],,currency_code,eq,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
-+ provider_identity	([..],new@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
++ provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + stock_location	(sloc_[..],"[..]+00","[..]+00",,"Lima Warehouse",laddr_[..],"{""dock"": 2, ""zone"": ""east""}")

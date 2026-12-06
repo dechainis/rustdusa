@@ -160,29 +160,44 @@ db
 + product	(prod_[..],"Case Cup",case-cup,,,f,published,,,,,,,,,,,,t,,"[..]+00","[..]+00",,)
 + product	(prod_[..],"Case Mug",case-mug,"A mug",,f,draft,,,,,,,,,,,,t,,"[..]+00","[..]+00",,)
 + product	(prod_[..],"Case Tagged",case-tagged,,,f,draft,,,,,,,,,,,,t,,"[..]+00","[..]+00",,)
++ product_category	(pcat_[..],"Lab Cuffs","",lab-cuffs,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35.pcat_[..],f,t,0,pcat_01M91CWE8A274C465H2KH7AP35,"[..]+00","[..]+00",,"{""a"": 1}",ext-1)
++ product_category	(pcat_[..],"Lab First","",lab-first,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_[..],f,f,0,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_[..],"Lab Shoes","",lab-shoes,pcat_[..],f,f,6,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_[..],"Lab Socks",Warm,lab-socks,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_[..],t,f,3,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
 + product_category	(pcat_01M91CWE8A274C465H2KH7AP35,"Long sleeves","",long-sleeves,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35,t,f,0,pcat_01M91CWE839028JHZHB2SMF4TX,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91CWE7WPV45C3WCW600M6NH,Apparel,"",apparel,pcat_01M91CWE7WPV45C3WCW600M6NH,t,f,4,,"[..]+00","[..]+00",,"{""menu"": true}",)
-+ product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91AJXR3VXJWZB9TA34X15XQ,Merch,"",merch,pcat_01M91AJXR3VXJWZB9TA34X15XQ,t,f,3,,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91AJXR3RM594MCTYDNRBFVS,Pants,"",pants,pcat_01M91AJXR3RM594MCTYDNRBFVS,t,f,2,,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,0,,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91AJXR3YCJK1893SED2NPQ1,Sweatshirts,"",sweatshirts,pcat_01M91AJXR3YCJK1893SED2NPQ1,t,f,1,,"[..]+00","[..]+00",,,)
-+ product_category	(pcat_01M91CWE839028JHZHB2SMF4TX,Tops,"",tops,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX,t,f,0,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE7WPV45C3WCW600M6NH,Apparel,"",apparel,pcat_01M91CWE7WPV45C3WCW600M6NH,t,f,5,,"[..]+00","[..]+00",,"{""menu"": true}",)
++ product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,2,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_[..],Café,"",café,pcat_[..],f,f,7,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_[..],Extra,"",extra,pcat_[..],f,f,8,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE7W4PV9010NVT4G4MTR,Hidden,"",hidden,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE7W4PV9010NVT4G4MTR,f,f,4,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE7WWVAMHBEAGTPCASDF,Internal,"Staff only",internal,pcat_01M91CWE7WWVAMHBEAGTPCASDF,t,t,0,,"[..]+00","[..]+00",,"{""team"": ""ops""}",int-1)
++ product_category	(pcat_01M91AJXR3VXJWZB9TA34X15XQ,Merch,"",merch,pcat_01M91AJXR3VXJWZB9TA34X15XQ,t,f,4,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR3RM594MCTYDNRBFVS,Pants,"",pants,pcat_01M91AJXR3RM594MCTYDNRBFVS,t,f,3,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,1,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91AJXR3YCJK1893SED2NPQ1,Sweatshirts,"",sweatshirts,pcat_01M91AJXR3YCJK1893SED2NPQ1,t,f,2,,"[..]+00","[..]+00",,,)
++ product_category	(pcat_01M91CWE839028JHZHB2SMF4TX,Tops,"",tops,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
 + product_collection	(pcol_[..],"Case Collection",case-collection,,"[..]+00","[..]+00",,)
 + product_collection	(pcol_[..],"Case Two",case-two-handle,,"[..]+00","[..]+00",,)
 + product_collection	(pcol_[..],"Colección Única",colección-única,,"[..]+00","[..]+00",,)
++ product_option	(opt_[..],"Case Empty",,"[..]+00","[..]+00",,f)
++ product_option	(opt_[..],"Case Finish",,"[..]+00","[..]+00",,t)
++ product_option	(opt_[..],"Case Material",,"[..]+00","[..]+00",,f)
++ product_option	(opt_[..],"Case Meta","{""a"": 1}","[..]+00","[..]+00",,f)
 + product_option	(opt_[..],Kind,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
++ product_option_value	(optval_[..],A,opt_[..],,"[..]+00","[..]+00",,)
++ product_option_value	(optval_[..],Matte,opt_[..],,"[..]+00","[..]+00",,3)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],Plain,opt_[..],,"[..]+00","[..]+00",,)
++ product_option_value	(optval_[..],Wood,opt_[..],,"[..]+00","[..]+00",,)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
@@ -206,6 +221,7 @@ db
 + product_variant	(variant_[..],One,,,,,f,t,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
 + product_variant	(variant_[..],One,,,,,f,t,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
 + product_variant	(variant_[..],Plain,CASE-CUP,,,,t,f,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
++ product_variant_inventory_item	(variant_missing,iitem_missing,pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
@@ -244,12 +260,20 @@ db
 + promotion_rule	(prorul_[..],,currency_code,eq,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
-+ provider_identity	([..],new@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..]""}","[..]+00","[..]+00",)
++ refund_reason	(refr_01M91AJQ2D9GC6VXVNE8ABT5EZ,"Customer Care Adjustment","Kept the customer happy",,"[..]+00","[..]+00",,care)
++ refund_reason	(refr_[..],"Late delivery",,,"[..]+00","[..]+00",,late_delivery)
++ refund_reason	(refr_01M91AJQ2DHMXNX5CWH5D3AYYS,"Pricing Error","Refund to correct an overcharge, missing discount, or incorrect price",,"[..]+00","[..]+00","[..]+00",pricing_error)
++ refund_reason	(refr_01M91AJQ2D0QMHQDCY5XNK2Q23,"Shipping problem","Refund due to lost, delayed, or misdelivered shipment",,"[..]+00","[..]+00",,shipping_issue)
++ refund_reason	(refr_[..],Goodwill,,,"[..]+00","[..]+00",,goodwill)
 + region	(reg_[..],Andes,pen,"{""a"": 1}","[..]+00","[..]+00",,f)
 + region	(reg_[..],Island,usd,,"[..]+00","[..]+00",,t)
 + region_payment_provider	(reg_[..],pp_system_default,regpp_[..],"[..]+00","[..]+00",)
++ return_reason	(rr_[..],damaged,Damaged,,"{""n"": 1, ""source"": ""admin""}",,"[..]+00","[..]+00",)
++ return_reason	(rr_[..],too_big,"Too big",,,,"[..]+00","[..]+00",)
++ return_reason	(rr_[..],too_small,"Too small","Smaller than expected",,,"[..]+00","[..]+00",)
 + sales_channel	(sc_[..],Andes,Highlands,t,"{""tier"": 1}","[..]+00","[..]+00",)
 + sales_channel	(sc_[..],Costa,,f,,"[..]+00","[..]+00",)
 + sales_channel	(sc_[..],Origin,,f,,"[..]+00","[..]+00",)
@@ -290,6 +314,8 @@ db
 - product_category	(pcat_01M91CWE8A274C465H2KH7AP35,"Long sleeves","",long-sleeves,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35,t,f,0,pcat_01M91CWE839028JHZHB2SMF4TX,"[..]+00","[..]+00",,,)
 - product_category	(pcat_01M91CWE7WPV45C3WCW600M6NH,Apparel,"",apparel,pcat_01M91CWE7WPV45C3WCW600M6NH,t,f,4,,"[..]+00","[..]+00",,"{""menu"": true}",)
 - product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91CWE7W4PV9010NVT4G4MTR,Hidden,"",hidden,pcat_01M91CWE7W4PV9010NVT4G4MTR,f,f,5,,"[..]+00","[..]+00",,,)
+- product_category	(pcat_01M91CWE7WWVAMHBEAGTPCASDF,Internal,"",internal,pcat_01M91CWE7WWVAMHBEAGTPCASDF,t,t,6,,"[..]+00","[..]+00",,,)
 - product_category	(pcat_01M91AJXR3VXJWZB9TA34X15XQ,Merch,"",merch,pcat_01M91AJXR3VXJWZB9TA34X15XQ,t,f,3,,"[..]+00","[..]+00",,,)
 - product_category	(pcat_01M91AJXR3RM594MCTYDNRBFVS,Pants,"",pants,pcat_01M91AJXR3RM594MCTYDNRBFVS,t,f,2,,"[..]+00","[..]+00",,,)
 - product_category	(pcat_01M91AJXR31WXN60F2WS869XR2,Shirts,"",shirts,pcat_01M91AJXR31WXN60F2WS869XR2,t,f,0,,"[..]+00","[..]+00",,,)
@@ -301,6 +327,9 @@ db
 - promotion	(promo_01M925J7H05V35KFP09C239AD8,ORDER15,,f,standard,"[..]+00","[..]+00",,active,f,,0,)
 - promotion	(promo_01M925J7H0EX2J4MMCXTJZRZ67,SHIPFREE,,f,standard,"[..]+00","[..]+00",,active,f,,0,)
 - promotion_application_method	(proappmet_01M925J7H19FYX40AD5M2P3RRD,10,"{""value"": ""10"", ""precision"": 20}",,,,percentage,items,across,promo_01M925J7H0KW31AF90V4AYF88V,"[..]+00","[..]+00",,,most_expensive_first)
+- refund_reason	(refr_01M91AJQ2D9GC6VXVNE8ABT5EZ,"Customer Care Adjustment","Refund given as goodwill or compensation for inconvenience",,"[..]+00","[..]+00",,customer_care_adjustment)
+- refund_reason	(refr_01M91AJQ2DHMXNX5CWH5D3AYYS,"Pricing Error","Refund to correct an overcharge, missing discount, or incorrect price",,"[..]+00","[..]+00",,pricing_error)
+- refund_reason	(refr_01M91AJQ2D0QMHQDCY5XNK2Q23,"Shipping Issue","Refund due to lost, delayed, or misdelivered shipment",,"[..]+00","[..]+00",,shipping_issue)
 - tax_region	(txreg_01M91AJXMHQ86E6BCS0BNV5CYR,tp_system,se,,,,"[..]+00","[..]+00",,)
 - user	(user_01M91E8Z20GNMDARKSGSYNG40N,,,admin@example.com,,,"[..]+00","[..]+00",)
 event {"name":"LinkCartPaymentCollection.attached","data":{"id":"capaycol_[..]"},"metadata":{"source":"CartCartPaymentPaymentCollectionLink","object":"LinkCartPaymentCollection","action":"attached","grouped":true}}
@@ -326,6 +355,7 @@ event {"name":"LinkCartPromotion.detached","data":{"id":"cartpromo_[..]"},"metad
 event {"name":"LinkCartPromotion.detached","data":{"id":"cartpromo_[..]"},"metadata":{"source":"CartCartPromotionPromotionLink","object":"LinkCartPromotion","action":"detached","grouped":true}}
 event {"name":"LinkProductSalesChannel.attached","data":{"id":"prodsc_[..]"},"metadata":{"source":"ProductProductSalesChannelSalesChannelLink","object":"LinkProductSalesChannel","action":"attached","grouped":true}}
 event {"name":"LinkProductShippingProfile.attached","data":{"id":"prodsp_[..]"},"metadata":{"source":"ProductProductFulfillmentShippingProfileLink","object":"LinkProductShippingProfile","action":"attached","grouped":true}}
+event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
@@ -667,9 +697,17 @@ event {"name":"inventory.inventory-level.updated","data":{"id":"ilev_[..]"},"met
 event {"name":"inventory.inventory-level.updated","data":{"id":"ilev_[..]"},"metadata":{"source":"inventory","object":"inventory_level","action":"updated","grouped":true}}
 event {"name":"inventory.inventory-level.updated","data":{"id":"ilev_[..]"},"metadata":{"source":"inventory","object":"inventory_level","action":"updated","grouped":true}}
 event {"name":"invite.deleted","data":{"id":"invite_missing"},"metadata":{"grouped":true}}
+event {"name":"order.return-reason.created","data":{"id":"rr_[..]"},"metadata":{"source":"order","object":"return_reason","action":"created","grouped":true}}
+event {"name":"order.return-reason.created","data":{"id":"rr_[..]"},"metadata":{"source":"order","object":"return_reason","action":"created","grouped":true}}
+event {"name":"order.return-reason.created","data":{"id":"rr_[..]"},"metadata":{"source":"order","object":"return_reason","action":"created","grouped":true}}
 event {"name":"payment.payment-collection.created","data":{"id":"pay_col_[..]"},"metadata":{"source":"payment","object":"payment_collection","action":"created","grouped":true}}
 event {"name":"payment.payment-collection.created","data":{"id":"pay_col_[..]"},"metadata":{"source":"payment","object":"payment_collection","action":"created","grouped":true}}
 event {"name":"payment.payment-collection.updated","data":{"id":"pay_col_[..]"},"metadata":{"source":"payment","object":"payment_collection","action":"updated","grouped":true}}
+event {"name":"payment.refund-reason.created","data":{"id":"refr_[..]"},"metadata":{"source":"payment","object":"refund_reason","action":"created","grouped":true}}
+event {"name":"payment.refund-reason.created","data":{"id":"refr_[..]"},"metadata":{"source":"payment","object":"refund_reason","action":"created","grouped":true}}
+event {"name":"payment.refund-reason.deleted","data":{"id":"refr_01M91AJQ2DHMXNX5CWH5D3AYYS"},"metadata":{"source":"payment","object":"refund_reason","action":"deleted","grouped":true}}
+event {"name":"payment.refund-reason.updated","data":{"id":"refr_01M91AJQ2D0QMHQDCY5XNK2Q23"},"metadata":{"source":"payment","object":"refund_reason","action":"updated","grouped":true}}
+event {"name":"payment.refund-reason.updated","data":{"id":"refr_01M91AJQ2D9GC6VXVNE8ABT5EZ"},"metadata":{"source":"payment","object":"refund_reason","action":"updated","grouped":true}}
 event {"name":"price-list.created","data":{"id":"plist_[..]"},"metadata":{"grouped":true}}
 event {"name":"price-list.created","data":{"id":"plist_[..]"},"metadata":{"grouped":true}}
 event {"name":"price-list.created","data":{"id":"plist_[..]"},"metadata":{"grouped":true}}
@@ -691,10 +729,25 @@ event {"name":"pricing.price.created","data":{"id":"price_[..]"},"metadata":{"so
 event {"name":"pricing.price.created","data":{"id":"price_[..]"},"metadata":{"source":"pricing","object":"price","action":"created","grouped":true}}
 event {"name":"pricing.price.created","data":{"id":"price_[..]"},"metadata":{"source":"pricing","object":"price","action":"created","grouped":true}}
 event {"name":"pricing.price.created","data":{"id":"price_[..]"},"metadata":{"source":"pricing","object":"price","action":"created","grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.created","data":{"id":"pcat_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-category.updated","data":{"id":"pcat_01M91CWE7W4PV9010NVT4G4MTR"},"metadata":{"grouped":true}}
+event {"name":"product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"grouped":true}}
+event {"name":"product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"grouped":true}}
+event {"name":"product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"grouped":true}}
 event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-collection.deleted","data":{"id":"pcol_missing"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.deleted","data":{"id":"opt_missing"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
@@ -708,11 +761,22 @@ event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-variant.deleted","data":{"id":"variant_missing"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.deleted","data":{"id":"prod_missing"},"metadata":{"grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.created","data":{"id":"pcat_[..]"},"metadata":{"source":"product","object":"product_category","action":"created","grouped":true}}
+event {"name":"product.product-category.updated","data":{"id":"pcat_01M91CWE7W4PV9010NVT4G4MTR"},"metadata":{"source":"product","object":"product_category","action":"updated","grouped":true}}
+event {"name":"product.product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"source":"product","object":"product_category","action":"updated","grouped":true}}
+event {"name":"product.product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"source":"product","object":"product_category","action":"updated","grouped":true}}
+event {"name":"product.product-category.updated","data":{"id":"pcat_01M91CWE7WWVAMHBEAGTPCASDF"},"metadata":{"source":"product","object":"product_category","action":"updated","grouped":true}}
 event {"name":"product.product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"source":"product","object":"product_collection","action":"created","grouped":true}}
 event {"name":"product.product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"source":"product","object":"product_collection","action":"created","grouped":true}}
 event {"name":"product.product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"source":"product","object":"product_collection","action":"created","grouped":true}}
@@ -720,6 +784,13 @@ event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
@@ -748,6 +819,7 @@ event {"name":"product.product.created","data":{"id":"prod_[..]"},"metadata":{"s
 event {"name":"product.product.created","data":{"id":"prod_[..]"},"metadata":{"source":"product","object":"product","action":"created","grouped":true}}
 event {"name":"product.product.created","data":{"id":"prod_[..]"},"metadata":{"source":"product","object":"product","action":"created","grouped":true}}
 event {"name":"product.product.created","data":{"id":"prod_[..]"},"metadata":{"source":"product","object":"product","action":"created","grouped":true}}
+event {"name":"product.updated","data":{"id":"prod_missing"},"metadata":{"grouped":true}}
 event {"name":"promotion.application-method.created","data":{"id":"proappmet_[..]"},"metadata":{"source":"promotion","object":"application_method","action":"created","grouped":true}}
 event {"name":"promotion.application-method.created","data":{"id":"proappmet_[..]"},"metadata":{"source":"promotion","object":"application_method","action":"created","grouped":true}}
 event {"name":"promotion.application-method.created","data":{"id":"proappmet_[..]"},"metadata":{"source":"promotion","object":"application_method","action":"created","grouped":true}}

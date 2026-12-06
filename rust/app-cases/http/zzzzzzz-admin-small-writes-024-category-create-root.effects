@@ -169,18 +169,25 @@ db
 + product_collection	(pcol_[..],"Case Collection",case-collection,,"[..]+00","[..]+00",,)
 + product_collection	(pcol_[..],"Case Two",case-two-handle,,"[..]+00","[..]+00",,)
 + product_collection	(pcol_[..],"Colección Única",colección-única,,"[..]+00","[..]+00",,)
++ product_option	(opt_[..],"Case Empty",,"[..]+00","[..]+00",,f)
++ product_option	(opt_[..],"Case Finish",,"[..]+00","[..]+00",,t)
++ product_option	(opt_[..],"Case Material",,"[..]+00","[..]+00",,f)
++ product_option	(opt_[..],"Case Meta","{""a"": 1}","[..]+00","[..]+00",,f)
 + product_option	(opt_[..],Kind,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
 + product_option	(opt_[..],Size,,"[..]+00","[..]+00",,t)
++ product_option_value	(optval_[..],A,opt_[..],,"[..]+00","[..]+00",,)
++ product_option_value	(optval_[..],Matte,opt_[..],,"[..]+00","[..]+00",,3)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],One,opt_[..],,"[..]+00","[..]+00",,)
 + product_option_value	(optval_[..],Plain,opt_[..],,"[..]+00","[..]+00",,)
++ product_option_value	(optval_[..],Wood,opt_[..],,"[..]+00","[..]+00",,)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
 + product_product_option	(prodopt_[..],prod_[..],opt_[..],"[..]+00","[..]+00",)
@@ -204,6 +211,7 @@ db
 + product_variant	(variant_[..],One,,,,,f,t,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
 + product_variant	(variant_[..],One,,,,,f,t,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
 + product_variant	(variant_[..],Plain,CASE-CUP,,,,t,f,,,,,,,,,,0,prod_[..],"[..]+00","[..]+00",,)
++ product_variant_inventory_item	(variant_missing,iitem_missing,pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
 + product_variant_inventory_item	(variant_[..],iitem_[..],pvitem_[..],1,"[..]+00","[..]+00",)
@@ -242,7 +250,7 @@ db
 + promotion_rule	(prorul_[..],,currency_code,eq,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
-+ provider_identity	([..],new@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
++ provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + refund_reason	(refr_01M91AJQ2D9GC6VXVNE8ABT5EZ,"Customer Care Adjustment","Kept the customer happy",,"[..]+00","[..]+00",,care)
@@ -335,6 +343,7 @@ event {"name":"LinkCartPromotion.detached","data":{"id":"cartpromo_[..]"},"metad
 event {"name":"LinkCartPromotion.detached","data":{"id":"cartpromo_[..]"},"metadata":{"source":"CartCartPromotionPromotionLink","object":"LinkCartPromotion","action":"detached","grouped":true}}
 event {"name":"LinkProductSalesChannel.attached","data":{"id":"prodsc_[..]"},"metadata":{"source":"ProductProductSalesChannelSalesChannelLink","object":"LinkProductSalesChannel","action":"attached","grouped":true}}
 event {"name":"LinkProductShippingProfile.attached","data":{"id":"prodsp_[..]"},"metadata":{"source":"ProductProductFulfillmentShippingProfileLink","object":"LinkProductShippingProfile","action":"attached","grouped":true}}
+event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
 event {"name":"LinkProductVariantInventoryItem.attached","data":{"id":"pvitem_[..]"},"metadata":{"source":"ProductVariantInventoryInventoryItemLink","object":"LinkProductVariantInventoryItem","action":"attached","grouped":true}}
@@ -708,6 +717,11 @@ event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":
 event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-collection.created","data":{"id":"pcol_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-collection.deleted","data":{"id":"pcol_missing"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.created","data":{"id":"opt_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-option.deleted","data":{"id":"opt_missing"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-tag.created","data":{"id":"ptag_[..]"},"metadata":{"grouped":true}}
@@ -721,6 +735,7 @@ event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
 event {"name":"product-variant.created","data":{"id":"variant_[..]"},"metadata":{"grouped":true}}
+event {"name":"product-variant.deleted","data":{"id":"variant_missing"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
 event {"name":"product.created","data":{"id":"prod_[..]"},"metadata":{"grouped":true}}
@@ -734,6 +749,13 @@ event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
 event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option-value.created","data":{"id":"optval_[..]"},"metadata":{"source":"product","object":"product_option_value","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
+event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}
 event {"name":"product.product-option.created","data":{"id":"opt_[..]"},"metadata":{"source":"product","object":"product_option","action":"created","grouped":true}}

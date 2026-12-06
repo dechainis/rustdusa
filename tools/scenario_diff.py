@@ -321,21 +321,34 @@ def raw_changes(container, template, template_hashes, db):
     return out
 
 
-def new_ids(changes, template_ids):
+def new_ids(changes, known):
+    """Ids in the changed rows that the template does not hold. `known(ids)` answers which of
+    them the template has anywhere: a row of a bookkeeping table (`workflow_execution`) may name a
+    template row of a table the run never changed (the shipping profile of a cart's completion),
+    and that id is not new."""
     found = set()
     for added, _ in changes.values():
         for r in added:
             found.update(m.group(0) for m in ID.finditer(r))
-    return found - template_ids
+    return found - known(found)
 
 
-def template_id_set(container, template, tables):
-    ids = set()
-    for t in tables:
-        for r in rows(container, template, t):
-            if isinstance(r.get("id"), str):
-                ids.add(r["id"])
-    return ids
+_TEMPLATE_TEXT = {}
+
+
+def template_holds(container, template):
+    """`known(ids)` for new_ids: the ids found anywhere in the template's data."""
+    def known(ids):
+        key = (container, template)
+        if key not in _TEMPLATE_TEXT:
+            out = subprocess.run(["docker", "exec", container, "pg_dump", "-U", "postgres",
+                                  "--data-only", template], capture_output=True, text=True)
+            if out.returncode != 0:
+                raise RuntimeError(f"pg_dump {template}: {out.stderr.strip()}")
+            _TEMPLATE_TEXT[key] = out.stdout
+        text = _TEMPLATE_TEXT[key]
+        return {i for i in ids if i in text}
+    return known
 
 
 def blank(text):
@@ -482,7 +495,7 @@ def main():
             if side == "candidate" and a.plant_sql:
                 psql(a.container, db, a.plant_sql)
             changes = raw_changes(a.container, a.template, template_hashes, db)
-            created = new_ids(changes, template_id_set(a.container, a.template, changes))
+            created = new_ids(changes, template_holds(a.container, a.template))
             norm = Normalizer(since, created, scenario.get("opaque_patterns", []))
             results[side] = (norm.value(answers), db_changes(changes, norm, scenario.get("opaque_columns", [])),
                              read_events(events, norm))

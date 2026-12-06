@@ -2,8 +2,8 @@
 
 Build: `tools/front-door.sh`
 
-Passed: 1346/1346
+Passed: 1755/1755
 
-Fallback rate: 37.8% (509/1346 cases answered by the original)
+Fallback rate: 41.8% (734/1755 cases answered by the original)
 
 Every case matches.

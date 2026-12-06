@@ -771,6 +771,157 @@ serves on the same cart at once are not serialized (`tools/locking-check.sh`: 48
 the shared lock, 61 of 61 with it). The worker completes `payment.webhook_received` for the system provider and
 `order.created` without an email as Medusa does ([ADR-020 to ADR-022](../rust/DECISIONS.md)).
 
+## Order edits: `POST /admin/order-edits` (and `/:id`, `/:id/request`, `/:id/confirm`, `/:id/items`, `/:id/items/:action_id`, `/:id/items/item/:item_id`), `POST /admin/order-changes/:id`
+
+Code: [`order_changes.rs`](../rust/app/src/order_changes.rs) (the shared order change core),
+[`admin/order_edits.rs`](../rust/app/src/admin/order_edits.rs) ([research](../rust/research/order-edits.md),
+[core](../rust/research/order-changes.md)). Ports the order module's changes and actions (create, add, update,
+soft delete, the three serializations) and `previewOrderChange` for `edit` changes of `ITEM_UPDATE` actions: the
+order formatted again with the actions applied, each touched item carrying its actions with their computed
+`amount`, `getSummaryFromOrder`, and the active change embedding the unformatted order entity. Answered: beginning
+an edit, an item's whole quantity (with `internal_note`) and requesting the edit with the preview, cancelling an
+edit with no action, an `internal_note` update of a change, `GET /admin/orders/:id/preview` with an active change,
+and the refusals (missing order 404, no active change 400, a second active change 400) of confirm, add items and
+item actions. **Quirks kept:** `created_by` is never set; `quantity_diff` is taken against the order's version
+while the preview's amounts follow the actions in order. **Sent to Medusa:** query strings, canceled orders,
+several active changes, prices, metadata, `carry_over_promotions`, confirmation, added items, shipping methods,
+cancellation of a change with actions, and every preview with other actions, promotions, tax lines or
+fulfillments. Checked by 24 recorded cases (`zzzzzzz-order-edits`) and `scenarios/order-edits.json`.
+
+## Admin returns: `GET /admin/returns` (and `/:id`), the guards of every return write, `DELETE /admin/returns/:id/request`
+
+Code: [`admin/returns.rs`](../rust/app/src/admin/returns.rs) ([research](../rust/research/admin-returns.md)).
+The list (`limit` 15, `offset`, `fields` among the return's own columns and `*items`) and the retrieve (also
+`*items.reason`, each return item carrying the `detail` that `formatReturn` copies from the order item of the
+current version, `reason`/`item` after `deleted_at` as Medusa writes them). Every write route answers the
+`404 Return id not found` of its workflow's first step for bodies its validator takes (`POST /admin/returns`:
+`404 Order id not found`, `400 Order with id <id> has been canceled.`), and the order change guard where it is
+read (canceled order, canceled return, `An active Order Change is required to proceed`).
+`DELETE /admin/returns/:id/request` is ported in full when the change adds no shipping method and the return has
+no items, shipping rows or transactions. Most return routes are therefore answered in Rust **only for their
+refusals**: beginning, updating, confirming and receiving a return (answers with `order_preview` or the order with
+totals) go to Medusa, as do `*`, filters, `order.*`, returns with a refund, a claim or an exchange, and the
+refusals Medusa makes after writing (an order with a change in progress spends a return `display_id`). Checked by
+39 recorded cases (`zzzzzzz-admin-returns`) and `scenarios/admin-returns.json`.
+
+## Admin draft orders: `GET /admin/draft-orders` (and `/:id`), `DELETE /admin/draft-orders/:id`
+
+Code: [`admin/draft_orders.rs`](../rust/app/src/admin/draft_orders.rs) ([research](../rust/research/draft-orders.md)).
+The list (`getOrdersListWorkflow` filtered `is_draft_order: true`, by id, `limit` 50 by default, `fields`,
+`limit`, `offset`; the default `*items` gives the formatted items with their totals) and the retrieve (drafts
+only, `fields` only) on the shared order reader; an order with no address leaves the relation out. Delete of a
+draft holding only items (one line item), addresses and its summary: the addresses, the order (cascading items and
+summary) and the line item hard deleted, with `order.order-address.deleted`, `order.order.deleted`,
+`order.order-line-item.deleted`. **Quirks kept:** `?version=` is a 400 although the route reads it; deleting an
+order that is not a draft is a 500. **Sent to Medusa:** creating, updating, converting, the `/edit` routes,
+filters, `q`, `order`, non-draft or unknown ids, drafts with several line items (their delete events follow the
+table's order), shipping methods, changes, links, tax lines or adjustments. Checked by 24 recorded cases
+(`zzzzzzz-draft-orders`) and `scenarios/draft-orders.json`.
+
+## Order lifecycle and fulfillments: `GET /admin/orders/:id/line-items`, `POST /admin/orders/:id` (and `/archive`, `/complete`, `/fulfillments`, `/fulfillments/:fulfillment_id/shipments`)
+
+Code: [`admin/order_lifecycle.rs`](../rust/app/src/admin/order_lifecycle.rs),
+[`admin/fulfillments.rs`](../rust/app/src/admin/fulfillments.rs) ([research](../rust/research/order-lifecycle.md)).
+Line items of an order with at most one line item. The writes answer with a plain `remoteQuery` of the order, read
+before writing so an order the reader declines goes to Medusa whole. Update: `email` and `metadata` (merged), one
+confirmed `update_order` change per property, `order.updated`. Archive of completed, canceled or draft orders;
+complete of pending ones. Fulfillments with the manual provider: the fulfillment, its address and items, the
+`order_fulfillment` link, stock and reservations reduced, and a `FULFILL_ITEM` order change applied as a new order
+version; shipments set `shipped_at`, add labels and apply a `SHIP_ITEM` version. **Quirks kept:** archive refuses
+exactly the orders its message says it accepts; the fulfillment address keeps the order address's dates; shipped
+quantities are the fulfillment's (a string in the action), not the body's. **Sent to Medusa:** address and
+`locale` updates, refusals, unknown orders, other providers, unmanaged variants, kits, orders with transactions,
+credit lines or adjustments, cancel (order and fulfillment), mark-as-delivered (order lock),
+`/admin/fulfillments`, `GET /admin/orders/:id/shipping-options`. Checked by 24 recorded cases
+(`zzzzzzz-order-lifecycle`) and `scenarios/order-lifecycle.json`.
+
+## Admin payment writes and order transfers
+
+Code: [`admin/payment_writes.rs`](../rust/app/src/admin/payment_writes.rs),
+[`order_transfers.rs`](../rust/app/src/order_transfers.rs) ([research](../rust/research/payment-writes.md)).
+`POST /admin/payments/:id/capture` (the capture, `captured_at` once fully captured, the collection's amounts, the
+`order_transaction` and the order summary, `payment.captured`); an order's payment collections created, deleted,
+given a session or marked as paid; transfer requests (admin and store), their cancel and decline. Only with the
+system provider. **Quirks kept:** a capture without `amount` asks for the payment's whole amount (a 400 after a
+partial capture); the decline workflow never refuses a canceled order. **Sent to Medusa:** refunds, credit lines,
+`transfer/accept` and `transfer/guest` (they confirm an order change), `payment-sessions/authorize` (the system
+provider never leaves `pending`), other providers, collections of a cart or with several sessions, and every
+error. Checked by 39 recorded cases (`zzzzzzz-payments-transfers`) and `scenarios/payments-transfers.json`.
+
+## Admin product options and variants
+
+Code: [`admin_catalog/product_options.rs`](../rust/app/src/admin_catalog/product_options.rs),
+[`admin_catalog/variant_writes.rs`](../rust/app/src/admin_catalog/variant_writes.rs)
+([research](../rust/research/admin-product-options.md)). Reads of `/admin/product-options` (+ values) and
+`GET /admin/products/:id/options` with `fields`, `limit`, `offset` and relations one level deep. Writes: an
+option's create, update (`title`, `is_exclusive`) and delete when no product ever had it; an option value's update
+and delete; adding a variant to a product, deleting a variant (one price set, at most one inventory item of its
+own without stock or reservations); linking an inventory item to a variant. **Quirks kept:** deleting an option
+overwrites the `deleted_at` of its already deleted values; options created alone are global; an added variant
+gets `variant_rank` 0. **Sent to Medusa:** filters, `q`, `order`, option updates with values or ranks, options a
+product has or had, product deletes, the batch routes, images, import and export. Checked by 48 recorded cases
+(`zzzzzzz-admin-product-options`) and `scenarios/admin-product-options.json`.
+
+## Admin small writes: return and refund reasons, categories, collection products, campaign promotions
+
+Code: [`admin/reason_writes.rs`](../rust/app/src/admin/reason_writes.rs),
+[`admin_catalog/category_writes.rs`](../rust/app/src/admin_catalog/category_writes.rs),
+[`admin/campaign_promotions.rs`](../rust/app/src/admin/campaign_promotions.rs)
+([research](../rust/research/admin-small-writes.md)). Return and refund reasons: create, update, delete with their
+module events. Categories: create without a rerank, update without a rank or parent change (`metadata`
+replaced), delete of a leaf (later siblings move up). One product added to or removed from a collection, one
+promotion to or from a campaign. **Sent to Medusa:** reranks and tree moves, category product batches, several
+ids, missing or deleted ids, updates that change nothing, a return reason with live children,
+`POST /admin/customers/export`. Checked by 44 recorded cases (`zzzzzzz-admin-small-writes`) and
+`scenarios/admin-small-writes.json`.
+
+## Stock locations, fulfillment sets, shipping options, reservations (admin writes)
+
+Code: `rust/app/src/admin_inventory/{location_writes,reservation_writes}.rs`,
+`admin/{fulfillment_set_writes,shipping_option_writes}.rs`, `admin/tax_writes.rs`
+([research](../rust/research/stock-fulfillment.md)). Stock location update, delete and their links; fulfillment
+set delete and service zones (with geo zones); shipping option create, update, delete and rules batch;
+reservations; an item's location levels; the manual provider's options; a tax region's update. **Quirks kept:**
+soft deletes cascade over every child row, deleted ones included (stamped again, published as `.updated`); zone
+names are unique across all sets; the rules batch without `delete` answers
+`deleted.ids: {"__type": "Symbol(WorkflowWorkflowData)"}`. Reservation writes are answered only with the in-memory
+locking (with Redis they go to Medusa, which holds the item lock). **Sent to Medusa:** region or ruled prices,
+calculated options, option price and rule updates, deleting a location with fulfillment sets, links that exist or
+name unknown rows, the level batch routes and the export. Checked by 63 recorded cases
+(`zzzzzzz-stock-fulfillment`) and `scenarios/stock-fulfillment.json`.
+
+## The rest of `/auth`, verifications, `GET /auth/mfa/factors`, admin user providers, reset and `POST /admin/users/me`
+
+Code: [`auth_routes.rs`](../rust/app/src/auth_routes.rs), [`auth_reset.rs`](../rust/app/src/auth_reset.rs),
+[`auth_verification.rs`](../rust/app/src/auth_verification.rs),
+[`admin/user_writes.rs`](../rust/app/src/admin/user_writes.rs) ([research](../rust/research/auth-verification.md)).
+The router now has Medusa's own shapes (`/auth/{actor_type}/{auth_provider}[/register|/reset-password|/update|/callback]`,
+`/auth/{actor_type}/providers`, `/auth/{auth_provider}/user`); each handler answers `emailpass` with the
+`customer` and `user` actors and forwards every other actor type or provider. New answers: the provider list
+(Medusa's default module: `emailpass` alone), the emailpass OAuth start and callback 401s, the provider's
+`Password/Email should be a string` 401s, `POST /auth/:auth_provider/user` up to the point a user would be
+created, the first verification request with the `token` provider, confirming a code, `{ mfa_factors: [] }`, a
+user's auth providers, an admin-issued reset token, and the admin's own update. **Assumes** the default auth
+module (no extra providers): a store with other providers runs with `RUSTDUSA_AUTH=off`. **Sent to Medusa:**
+other providers and actor types, repeated verification requests, expired codes, MFA writes, a user creation
+with an email, the RBAC role routes. Checked by 66 recorded cases (`zzzzzzz-auth-users`) and
+`scenarios/auth-users.json`.
+
+## Promotion rules, price list prices, the layout configuration
+
+Code: [`admin_pricing/promotion_rules.rs`](../rust/app/src/admin_pricing/promotion_rules.rs),
+[`admin_pricing/price_list_prices.rs`](../rust/app/src/admin_pricing/price_list_prices.rs),
+[`admin/misc_reads.rs`](../rust/app/src/admin/misc_reads.rs) ([research](../rust/research/promotion-rules.md)).
+`GET /admin/promotions/:id/:rule_type` (target and buy rules in the order of Medusa's joined statement),
+`GET /admin/promotions/rule-value-options/:rule_type/:rule_attribute_id`, the create half of the rules and target
+rules batches, `GET /admin/price-lists/:id/prices`, `GET /admin/layouts/:zone/configuration`. The promotion
+retrieve and update (batch 4) now go to Medusa when a target or buy rule holds several values, whose order is
+the joined statement's. **Sent to Medusa:** buy rules, rule updates and deletes, every batch error (a failed
+batch makes Medusa re-add all of the promotion's rules of that type), product values, price list price batches,
+the layout writes, and the routes that depend on Medusa's configuration (feature flags, plugins, modules, index,
+search, audit logs, translations, property labels, views, uploads, workflow engine routes). Checked by 62
+recorded cases (`zzzzzzz-promo-misc`) and `scenarios/promo-misc.json`.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and

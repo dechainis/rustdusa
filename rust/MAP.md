@@ -51,7 +51,7 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-197 of 497 endpoints answered by rustdusa (39.6%).
+307 of 497 endpoints answered by rustdusa (61.8%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ Foundations first, then by what a storefront uses, then the admin:
 | `store/currencies` | done | 2/2 |  |  |
 | `store/customers` | done | 8/8 |  |  |
 | `store/locales` | done | 1/1 |  |  |
-| `store/orders` | partial | 2/6 |  |  |
+| `store/orders` | partial | 5/6 |  |  |
 | `store/payment-collections` | done | 3/3 |  |  |
 | `store/payment-providers` | done | 1/1 |  |  |
 | `store/product-categories` | done | 2/2 |  |  |
@@ -74,66 +74,66 @@ Foundations first, then by what a storefront uses, then the admin:
 | `store/returns` | done | 1/1 |  |  |
 | `store/search` | done | 1/1 |  |  |
 | `store/shipping-options` | done | 2/2 |  |  |
-| `auth` | partial | 3/20 |  |  |
+| `auth` | partial | 15/20 |  |  |
 | `hooks` | open | 0/1 |  |  |
 | `cloud` | open | 0/2 |  |  |
 | `rbac` | open | 0/24 |  |  |
 | `admin/api-keys` | done | 7/7 |  |  |
 | `admin/audit-logs` | open | 0/2 |  |  |
-| `admin/campaigns` | partial | 5/6 |  |  |
+| `admin/campaigns` | done | 6/6 |  |  |
 | `admin/claims` | open | 0/21 |  |  |
-| `admin/collections` | partial | 2/6 |  |  |
+| `admin/collections` | partial | 3/6 |  |  |
 | `admin/currencies` | done | 2/2 |  |  |
 | `admin/customer-groups` | done | 6/6 |  |  |
 | `admin/customers` | partial | 11/12 |  |  |
-| `admin/draft-orders` | open | 0/21 |  |  |
+| `admin/draft-orders` | partial | 3/21 |  |  |
 | `admin/exchanges` | open | 0/18 |  |  |
 | `admin/feature-flags` | open | 0/1 |  |  |
-| `admin/fulfillment-providers` | partial | 1/2 |  |  |
-| `admin/fulfillment-sets` | partial | 1/5 |  |  |
+| `admin/fulfillment-providers` | done | 2/2 |  |  |
+| `admin/fulfillment-sets` | done | 5/5 |  |  |
 | `admin/fulfillments` | open | 0/3 |  |  |
 | `admin/index` | open | 0/2 |  |  |
-| `admin/inventory-items` | partial | 8/12 |  |  |
+| `admin/inventory-items` | partial | 9/12 |  |  |
 | `admin/invites` | done | 6/6 |  |  |
-| `admin/layouts` | partial | 1/4 |  |  |
+| `admin/layouts` | partial | 2/4 |  |  |
 | `admin/locales` | done | 2/2 |  |  |
 | `admin/modules` | open | 0/1 |  |  |
 | `admin/notifications` | done | 2/2 |  |  |
-| `admin/order-changes` | open | 0/1 |  |  |
-| `admin/order-edits` | open | 0/11 |  |  |
-| `admin/orders` | partial | 4/20 |  |  |
-| `admin/payment-collections` | open | 0/4 |  |  |
-| `admin/payments` | partial | 3/5 |  |  |
+| `admin/order-changes` | done | 1/1 |  |  |
+| `admin/order-edits` | partial | 8/11 |  |  |
+| `admin/orders` | partial | 12/20 |  |  |
+| `admin/payment-collections` | done | 4/4 |  |  |
+| `admin/payments` | partial | 4/5 |  |  |
 | `admin/plugins` | open | 0/1 |  |  |
-| `admin/price-lists` | partial | 5/8 |  |  |
+| `admin/price-lists` | partial | 6/8 |  |  |
 | `admin/price-preferences` | done | 5/5 |  |  |
-| `admin/product-categories` | partial | 2/6 |  |  |
-| `admin/product-options` | open | 0/9 |  |  |
+| `admin/product-categories` | partial | 5/6 |  |  |
+| `admin/product-options` | partial | 8/9 |  |  |
 | `admin/product-tags` | partial | 2/5 |  |  |
 | `admin/product-types` | partial | 2/5 |  |  |
 | `admin/product-variants` | done | 1/1 |  |  |
-| `admin/products` | partial | 3/25 |  |  |
-| `admin/promotions` | partial | 6/11 |  |  |
+| `admin/products` | partial | 4/25 |  |  |
+| `admin/promotions` | partial | 10/11 |  |  |
 | `admin/property-labels` | open | 0/6 |  |  |
-| `admin/refund-reasons` | partial | 2/5 |  |  |
+| `admin/refund-reasons` | done | 5/5 |  |  |
 | `admin/regions` | done | 5/5 |  |  |
-| `admin/reservations` | partial | 2/5 |  |  |
-| `admin/return-reasons` | partial | 2/5 |  |  |
-| `admin/returns` | open | 0/22 |  |  |
+| `admin/reservations` | done | 5/5 |  |  |
+| `admin/return-reasons` | done | 5/5 |  |  |
+| `admin/returns` | done | 22/22 |  |  |
 | `admin/sales-channels` | done | 6/6 |  |  |
 | `admin/search` | open | 0/1 |  |  |
 | `admin/search-indexes` | open | 0/3 |  |  |
 | `admin/shipping-option-types` | done | 5/5 |  |  |
-| `admin/shipping-options` | partial | 2/6 |  |  |
+| `admin/shipping-options` | done | 6/6 |  |  |
 | `admin/shipping-profiles` | done | 5/5 |  |  |
-| `admin/stock-locations` | partial | 3/8 |  |  |
+| `admin/stock-locations` | done | 8/8 |  |  |
 | `admin/stores` | done | 3/3 |  |  |
 | `admin/tax-providers` | done | 1/1 |  |  |
 | `admin/tax-rates` | done | 7/7 |  |  |
-| `admin/tax-regions` | partial | 4/5 |  |  |
+| `admin/tax-regions` | done | 5/5 |  |  |
 | `admin/translations` | partial | 1/6 |  |  |
 | `admin/uploads` | open | 0/4 |  |  |
-| `admin/users` | partial | 5/12 |  |  |
+| `admin/users` | partial | 8/12 |  |  |
 | `admin/views` | open | 0/9 |  |  |
 | `admin/workflows-executions` | partial | 3/8 |  |  |
 <!-- units:end -->
