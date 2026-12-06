@@ -2450,18 +2450,16 @@ PB_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
 PB_PROD = sql("select id from product where handle = 'shorts'")
 PB_VARIANT = sql(f"select id from product_variant where product_id = '{PB_PROD}' and deleted_at is null "
                  "order by id limit 1")
-PB_ITEM = sql(f"select inventory_item_id from product_variant_inventory_item where variant_id = '{PB_VARIANT}' "
-              "and deleted_at is null order by inventory_item_id limit 1")
 pbp = f"/admin/products/{PB_PROD}"
 pbl = f"{pbp}/variants/{PB_VARIANT}/inventory-items"
 write("zzzzzzzz-admin-products.jsonl", [
     ("link update no link", "POST", f"{pbl}/iitem_missing", PB_ADMIN, {"required_quantity": 2}),
     ("link update no link fields", "POST", f"{pbl}/iitem_missing?fields=id", PB_ADMIN, {"required_quantity": 2}),
-    ("link update fraction", "POST", f"{pbl}/{PB_ITEM}?fields=id", PB_ADMIN, {"required_quantity": 1.5}),
-    ("link update string quantity", "POST", f"{pbl}/{PB_ITEM}", PB_ADMIN, {"required_quantity": "2"}),
-    ("link update extra key", "POST", f"{pbl}/{PB_ITEM}", PB_ADMIN, {"required_quantity": 2, "x": 1}),
-    ("link update order query", "POST", f"{pbl}/{PB_ITEM}?order=id", PB_ADMIN, {"required_quantity": 2}),
-    ("link update no token", "POST", f"{pbl}/{PB_ITEM}", {}, {"required_quantity": 2}),
+    ("link update fraction", "POST", f"{pbl}/iitem_missing?fields=id", PB_ADMIN, {"required_quantity": 1.5}),
+    ("link update string quantity", "POST", f"{pbl}/iitem_missing", PB_ADMIN, {"required_quantity": "2"}),
+    ("link update extra key", "POST", f"{pbl}/iitem_missing", PB_ADMIN, {"required_quantity": 2, "x": 1}),
+    ("link update order query", "POST", f"{pbl}/iitem_missing?order=id", PB_ADMIN, {"required_quantity": 2}),
+    ("link update no token", "POST", f"{pbl}/iitem_missing", {}, {"required_quantity": 2}),
     ("link dismiss unknown variant", "DELETE",
      f"{pbp}/variants/variant_missing/inventory-items/iitem_missing?fields=id", PB_ADMIN, None),
     ("link dismiss no link", "DELETE", f"{pbl}/iitem_missing?fields=id,title,sku", PB_ADMIN, None),

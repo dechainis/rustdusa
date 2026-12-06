@@ -492,9 +492,9 @@
       "body": {
         "create": [
           {
-            "title": "A L",
+            "title": "A S 2",
             "options": {
-              "Size": "L"
+              "Size": "S"
             },
             "prices": [
               {
@@ -504,9 +504,9 @@
             ]
           },
           {
-            "title": "A M 3",
+            "title": "A S 3",
             "options": {
-              "Size": "M"
+              "Size": "S"
             },
             "prices": [
               {
@@ -521,7 +521,7 @@
     {
       "name": "options batch create",
       "method": "POST",
-      "path": "/admin/products/${pa}/options/batch?fields=id,options.title,options.is_exclusive,options.values.value",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.id,options.title,options.is_exclusive,options.values.value",
       "headers": {
         "authorization": "Bearer ${admin}"
       },
@@ -559,7 +559,7 @@
     {
       "name": "options batch add existing",
       "method": "POST",
-      "path": "/admin/products/${pa}/options/batch?fields=id,options.title,options.is_exclusive,options.values.value",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.id,options.title,options.is_exclusive,options.values.value",
       "headers": {
         "authorization": "Bearer ${admin}"
       },
@@ -870,7 +870,7 @@
         "authorization": "Bearer ${admin}"
       },
       "capture": {
-        "vc2": "variants.1.id"
+        "vc2": "variants.0.id"
       }
     },
     {
