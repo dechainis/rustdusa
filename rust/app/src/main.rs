@@ -151,7 +151,15 @@ fn router(state: Shared) -> Router {
             write("POST", auth_reset::update_user),
         )
         .route("/admin/orders", read(admin::orders::list))
-        .route("/admin/orders/{id}", read(admin::orders::retrieve))
+        // ported: GET, POST
+        .route(
+            "/admin/orders/{id}",
+            read_write(
+                admin::orders::retrieve,
+                "POST",
+                admin::order_lifecycle::update,
+            ),
+        )
         .route("/admin/orders/{id}/preview", read(admin::orders::preview))
         .route("/admin/orders/{id}/changes", read(admin::orders::changes))
         .route("/admin/users/me", read(admin::users::me))
@@ -783,6 +791,28 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/order-changes/{id}",
             write("POST", admin::order_edits::update_change),
+        )
+        // order lifecycle
+        .route(
+            "/admin/orders/{id}/line-items",
+            read(admin::order_lifecycle::line_items),
+        )
+        .route(
+            "/admin/orders/{id}/archive",
+            write("POST", admin::order_lifecycle::archive),
+        )
+        .route(
+            "/admin/orders/{id}/complete",
+            write("POST", admin::order_lifecycle::complete),
+        )
+        // fulfillments
+        .route(
+            "/admin/orders/{id}/fulfillments",
+            write("POST", admin::fulfillments::create_for_order),
+        )
+        .route(
+            "/admin/orders/{id}/fulfillments/{fulfillment_id}/shipments",
+            write("POST", admin::fulfillments::create_shipment),
         )
         .fallback(forward)
         .with_state(state)

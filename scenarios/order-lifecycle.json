@@ -1,0 +1,725 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "headers": {
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "a: cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "lena@example.com"
+      },
+      "capture": {
+        "cart_a": "cart.id"
+      }
+    },
+    {
+      "name": "a: item",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 3
+      }
+    },
+    {
+      "name": "a: address",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 222222"
+        },
+        "billing_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "a: method",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "a: collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_a}"
+      },
+      "capture": {
+        "pc_a": "payment_collection.id"
+      }
+    },
+    {
+      "name": "a: session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_a}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "a: complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/complete",
+      "capture": {
+        "order_a": "order.id",
+        "item_a": "order.items.0.id"
+      }
+    },
+    {
+      "name": "b: cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "lena@example.com"
+      },
+      "capture": {
+        "cart_b": "cart.id"
+      }
+    },
+    {
+      "name": "b: item",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "b: address",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 222222"
+        },
+        "billing_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "b: method",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "b: collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_b}"
+      },
+      "capture": {
+        "pc_b": "payment_collection.id"
+      }
+    },
+    {
+      "name": "b: session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_b}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "b: complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/complete",
+      "capture": {
+        "order_b": "order.id",
+        "item_b": "order.items.0.id"
+      }
+    },
+    {
+      "name": "c: cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "lena@example.com"
+      },
+      "capture": {
+        "cart_c": "cart.id"
+      }
+    },
+    {
+      "name": "c: item",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "c: address",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de",
+          "phone": "+49 30 222222"
+        },
+        "billing_address": {
+          "first_name": "Lena",
+          "last_name": "Vogel",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "c: method",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "c: collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_c}"
+      },
+      "capture": {
+        "pc_c": "payment_collection.id"
+      }
+    },
+    {
+      "name": "c: session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_c}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "c: complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/complete",
+      "capture": {
+        "order_c": "order.id",
+        "item_c": "order.items.0.id"
+      }
+    },
+    {
+      "name": "a: line items",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}/line-items",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: line items by item",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}/line-items?item_id=${item_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: line items fields",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}/line-items?fields=id,quantity,item.title",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: update metadata",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {
+          "gift": true,
+          "note": "ring twice"
+        }
+      }
+    },
+    {
+      "name": "a: update email",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "lena.vogel@example.com"
+      }
+    },
+    {
+      "name": "a: update metadata merge",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {
+          "note": "leave at door",
+          "gift": ""
+        }
+      }
+    },
+    {
+      "name": "a: update same email",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "lena.vogel@example.com"
+      }
+    },
+    {
+      "name": "a: update address",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_address": {
+          "city": "Potsdam"
+        }
+      }
+    },
+    {
+      "name": "a: update no-op",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "a: changes",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}/changes",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: archive pending refused",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/archive",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: fulfill too many",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/fulfillments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "a: fulfill one",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/fulfillments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "a: read fulfillments",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}?fields=id,fulfillments.id",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "f_a": "order.fulfillments.0.id"
+      }
+    },
+    {
+      "name": "a: line items after",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}/line-items",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: ship",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/fulfillments/${f_a}/shipments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ],
+        "labels": [
+          {
+            "tracking_number": "TRK-1",
+            "tracking_url": "https://track.example.com/1",
+            "label_url": "https://label.example.com/1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a: deliver",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/fulfillments/${f_a}/mark-as-delivered",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "a: fulfill rest",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/fulfillments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "a: read order",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: complete with fields",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/complete?fields=id,status,version,summary",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "a: complete again",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/complete",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "a: cancel completed refused",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: archive",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/archive",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: fulfill",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/fulfillments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ],
+        "no_notification": true
+      }
+    },
+    {
+      "name": "b: read fulfillments",
+      "method": "GET",
+      "path": "/admin/orders/${order_b}?fields=id,fulfillments.id",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "f_b": "order.fulfillments.0.id"
+      }
+    },
+    {
+      "name": "b: cancel with fulfillment refused",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: cancel fulfillment",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/fulfillments/${f_b}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "b: cancel",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: complete canceled refused",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/complete",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "c: cancel",
+      "method": "POST",
+      "path": "/admin/orders/${order_c}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "c: archive canceled",
+      "method": "POST",
+      "path": "/admin/orders/${order_c}/archive",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "locations",
+      "method": "GET",
+      "path": "/admin/stock-locations?fields=id",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "location": "stock_locations.0.id"
+      }
+    },
+    {
+      "name": "standalone fulfillment",
+      "method": "POST",
+      "path": "/admin/fulfillments",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "location_id": "${location}",
+        "provider_id": "manual_manual",
+        "order_id": "${order_c}",
+        "delivery_address": {
+          "first_name": "Lena",
+          "country_code": "de"
+        },
+        "items": [
+          {
+            "title": "Box",
+            "sku": "BOX-1",
+            "quantity": 1,
+            "barcode": "123"
+          }
+        ],
+        "labels": [],
+        "data": null,
+        "metadata": null
+      },
+      "capture": {
+        "f_s": "fulfillment.id"
+      }
+    },
+    {
+      "name": "standalone ship",
+      "method": "POST",
+      "path": "/admin/fulfillments/${f_s}/shipment",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "labels": [
+          {
+            "tracking_number": "TRK-2",
+            "tracking_url": "https://track.example.com/2",
+            "label_url": "https://label.example.com/2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "standalone cancel",
+      "method": "POST",
+      "path": "/admin/fulfillments/${f_s}/cancel",
+      "headers": {
+        "x-publishable-api-key": null,
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}

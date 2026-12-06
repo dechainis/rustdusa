@@ -1751,3 +1751,43 @@ write("zzzzzzz-order-edits.jsonl", [
     ("request with metadata", "POST", oe + "/request", ADMIN, {}),
     ("cancel with actions", "DELETE", oe, ADMIN, None),
 ])
+
+# The order lifecycle and fulfillments (rust/app/src/admin/order_lifecycle.rs, fulfillments.rs):
+# the line items of an order, the update, archive, complete and fulfillment routes. The fixture's
+# order is read by a-orders and must stay as the fixture has it, so here only what writes nothing:
+# reads, and the requests Medusa refuses before writing (bad bodies, refused actions, unknown
+# orders, no credential). The fixture's order has two line items, whose rows Medusa reads with no
+# ORDER BY: its line items go to Medusa. The writes Rust answers (updates, archive, complete,
+# fulfillments) are chained on orders made during the run in scenarios/order-lifecycle.json.
+LIFE_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+lo = "/admin/orders/${ORDER}"
+V["ORDER_ITEM"] = sql(f"select item_id from order_item where order_id = '{V['ORDER']}' and deleted_at is null order by id limit 1")
+write("zzzzzzz-order-lifecycle.jsonl", [
+    ("line items of a missing order", "GET", "/admin/orders/order_missing/line-items", LIFE_ADMIN, None),
+    ("line items of a missing order with fields", "GET", "/admin/orders/order_missing/line-items?fields=id,quantity",
+     LIFE_ADMIN, None),
+    ("line items of two items", "GET", lo + "/line-items", LIFE_ADMIN, None),
+    ("line items fields of two items", "GET", lo + "/line-items?fields=id,item.title", LIFE_ADMIN, None),
+    ("line items by item id", "GET", lo + "/line-items?item_id=${ORDER_ITEM}", LIFE_ADMIN, None),
+    ("line items by version", "GET", lo + "/line-items?version=1", LIFE_ADMIN, None),
+    ("line items no token", "GET", lo + "/line-items", {}, None),
+    ("line items customer token", "GET", lo + "/line-items", {"authorization": f"Bearer {V['TOKEN']}"}, None),
+    ("shipping options of the order", "GET", lo + "/shipping-options", LIFE_ADMIN, None),
+    ("update a bad email", "POST", lo, LIFE_ADMIN, {"email": "not-an-email"}),
+    ("update an unknown key", "POST", lo, LIFE_ADMIN, {"note": "x"}),
+    ("update a missing order", "POST", "/admin/orders/order_missing", LIFE_ADMIN, {"metadata": {"a": 1}}),
+    ("update the country", "POST", lo, LIFE_ADMIN, {"shipping_address": {"country_code": "fr"}}),
+    ("update no token", "POST", lo, {}, {"metadata": {"a": 1}}),
+    ("archive a pending order", "POST", lo + "/archive", LIFE_ADMIN, None),
+    ("archive a missing order", "POST", "/admin/orders/order_missing/archive", LIFE_ADMIN, None),
+    ("archive no token", "POST", lo + "/archive", {}, None),
+    ("complete an unknown key", "POST", lo + "/complete", LIFE_ADMIN, {"note": "x"}),
+    ("complete a missing order", "POST", "/admin/orders/order_missing/complete", LIFE_ADMIN, None),
+    ("complete no token", "POST", lo + "/complete", {}, None),
+    ("fulfill no items", "POST", lo + "/fulfillments", LIFE_ADMIN, {"items": []}),
+    ("fulfill a missing order", "POST", "/admin/orders/order_missing/fulfillments", LIFE_ADMIN,
+     {"items": [{"id": "${ORDER_ITEM}", "quantity": 1}]}),
+    ("fulfill no token", "POST", lo + "/fulfillments", {}, {"items": [{"id": "${ORDER_ITEM}", "quantity": 1}]}),
+    ("fulfill an unknown key", "POST", lo + "/fulfillments", LIFE_ADMIN,
+     {"items": [{"id": "${ORDER_ITEM}", "quantity": 1}], "note": "x"}),
+])

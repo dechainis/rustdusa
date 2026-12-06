@@ -19,9 +19,11 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod currencies;
+pub mod fulfillments;
 pub mod layouts;
 pub mod locales;
 pub mod order_edits;
+pub mod order_lifecycle;
 pub mod orders;
 pub mod payments;
 pub mod region_writes;
