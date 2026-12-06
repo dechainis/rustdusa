@@ -34,6 +34,7 @@ use crate::{
     fields::Node,
     graph::Graph,
     medusa_http,
+    order_changes::{self, Owner, ReturnChecked},
     store::{is_id, or_forward, orders, plain_query, reply, take_fields, take_page},
 };
 use axum::{
@@ -200,6 +201,18 @@ pub(super) async fn fetch_return(
     {
         return Ok(None);
     }
+    fetch_checked_return(db, id, order_id, node).await
+}
+
+/// [`fetch_return`] past its check, for a return of a claim or an exchange just requested with no
+/// refund amount (its key written at its place among the defaults, the other left out: seen on
+/// Medusa 2.23.1, `scenarios/order-changes-core.json`).
+async fn fetch_checked_return(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     let Some(mut rows) = Graph::new(db, "order")
         .fetch("Return", &[id.to_owned()], node)
         .await?
@@ -217,6 +230,35 @@ pub(super) async fn fetch_return(
         return Ok(None);
     }
     Ok(Some(row))
+}
+
+/// The answer of a claim's or an exchange's inbound items: `{ order_preview, return }`, read after
+/// the write; Medusa's 500 should a reader decline now.
+pub(super) async fn inbound_answer(
+    db: &sqlx::PgPool,
+    return_id: &str,
+    order_id: &str,
+) -> Result<Response, sqlx::Error> {
+    let preview = order_changes::preview(db, order_id).await?;
+    let fresh: bool = sqlx::query_scalar(
+        "select refund_amount is null from \"return\" where id = $1 and deleted_at is null",
+    )
+    .bind(return_id)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(false);
+    let ret = if fresh {
+        fetch_checked_return(db, return_id, order_id, &orders::defaults(RETRIEVE_CONFIG)).await?
+    } else {
+        None
+    };
+    Ok(preview
+        .zip(ret)
+        .and_then(|(p, r)| reply(StatusCode::OK, json!({ "order_preview": p, "return": r })))
+        .unwrap_or_else(|| {
+            eprintln!("rustdusa: return {return_id} requested, but its answer was declined");
+            error(500, "unknown_error", "An unknown error occurred.".into())
+        }))
 }
 
 /// Where Medusa writes a return item's to-one references (`*items`): `reason`, then `item`, right
@@ -458,19 +500,9 @@ impl Schema {
     }
 }
 
-/// What a write route checks before it writes, past the return's 404, as far as ported.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Guard {
-    /// Nothing more (the rest is left to Medusa).
-    None,
-    /// `cancelReturnWorkflow`: `throwIfIsCancelled(return)`.
-    ReturnCanceled,
-    /// `beginReceiveReturnWorkflow`: the order, then the return, canceled.
-    Canceled,
-    /// The order change workflows' guard: the order canceled, the return canceled, no active
-    /// order change for the return.
-    Change,
-}
+/// What a write route checks before it writes, past the return's 404: the order change core's
+/// [`order_changes::ReturnGuard`].
+pub(super) use crate::order_changes::ReturnGuard as Guard;
 
 /// Whether a write may be answered here: a plain bearer token of an admin user, no cookie, no
 /// query string (the routes validate `fields` and filters there, not checked here).
@@ -524,81 +556,30 @@ pub(super) enum Checked {
     Active(String),
 }
 
-/// The return's 404 and the checks of `guard`; `Ok(None)` for data not checked here (a return
-/// whose order is gone).
+/// The return's 404 and the checks of `guard` ([`order_changes::return_guard`]), as answers.
 pub(super) async fn checked(db: &sqlx::PgPool, id: &str, guard: Guard) -> Result<Checked, sqlx::Error> {
-    let found: Option<(String, bool)> = sqlx::query_as(
-        "select order_id, canceled_at is not null from \"return\" where id = $1 and deleted_at is null",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
-    let Some((order_id, return_canceled)) = found else {
-        return Ok(Checked::Refused(not_found("Return", id)));
-    };
-    let return_refusal = || {
-        error(
-            400,
-            "invalid_data",
-            format!("Return with id {id} has been canceled."),
-        )
-    };
-    if guard == Guard::None {
-        return Ok(Checked::Active(order_id));
-    }
-    if guard == Guard::ReturnCanceled {
-        return Ok(if return_canceled {
-            Checked::Refused(return_refusal())
-        } else {
-            Checked::Active(order_id)
-        });
-    }
-    let order_canceled: Option<bool> = sqlx::query_scalar(
-        "select canceled_at is not null from \"order\" where id = $1 and deleted_at is null",
-    )
-    .bind(&order_id)
-    .fetch_optional(db)
-    .await?;
-    // A return whose order is gone: Medusa's 404 on the order, not ported.
-    let Some(order_canceled) = order_canceled else {
-        return Ok(Checked::Active(String::new()));
-    };
-    if order_canceled {
-        return Ok(Checked::Refused(error(
-            400,
-            "invalid_data",
-            format!("Order with id {order_id} has been canceled."),
-        )));
-    }
-    if return_canceled {
-        return Ok(Checked::Refused(return_refusal()));
-    }
-    if guard == Guard::Change && active_changes(db, &order_id, id).await?.is_empty() {
-        return Ok(Checked::Refused(error(
-            400,
-            "invalid_data",
-            "An active Order Change is required to proceed".into(),
-        )));
-    }
-    Ok(Checked::Active(order_id))
+    Ok(match order_changes::return_guard(db, id, guard).await? {
+        ReturnChecked::NotFound => Checked::Refused(not_found("Return", id)),
+        ReturnChecked::Refused(message) => Checked::Refused(error(400, "invalid_data", message)),
+        ReturnChecked::Active(order_id) => Checked::Active(order_id),
+    })
 }
 
 /// The return's order changes the workflows read as its active one (`status` pending or
-/// requested), with whether each has been confirmed, declined or canceled.
+/// requested), with whether each has been confirmed, declined or canceled
+/// ([`order_changes::owned_active_changes`]).
 pub(super) async fn active_changes(
     db: &sqlx::PgPool,
     order_id: &str,
     return_id: &str,
 ) -> Result<Vec<(String, bool)>, sqlx::Error> {
-    sqlx::query_as(
-        "select id, (confirmed_at is not null or declined_at is not null or canceled_at is not null) \
-         from order_change where order_id = $1 and return_id = $2 and deleted_at is null \
-         and status in ('pending', 'requested') order by id",
+    Ok(
+        order_changes::owned_active_changes(db, order_id, Owner::Return, return_id)
+            .await?
+            .into_iter()
+            .map(|change| (change.id, change.closed))
+            .collect(),
     )
-    .bind(order_id)
-    .bind(return_id)
-    .fetch_all(db)
-    .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -627,8 +608,31 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
             None => Some(not_found("Order", order_id)),
             Some("canceled") => invalid(format!("Order with id {order_id} has been canceled.")),
             // An order with a change in progress is refused only after the return was written
-            // (its display id is spent): left to Medusa.
-            Some(_) => None,
+            // (its display id is spent): left to Medusa by `begin_answered`.
+            Some(_) => {
+                let Some(user) = admin_user(&s, &p.headers).await else {
+                    return Ok(None);
+                };
+                let text = |k: &str| body.get(k).and_then(Value::as_str);
+                let new = order_changes::Begin {
+                    order_id,
+                    owner: Owner::Return,
+                    claim_type: None,
+                    location_id: text("location_id"),
+                    metadata: body.get("metadata"),
+                    created_by: &user.actor_id,
+                    description: text("description"),
+                    internal_note: text("internal_note"),
+                };
+                match order_changes::begin_answered(&s, &new).await? {
+                    order_changes::Begun::Forward => None,
+                    order_changes::Begun::Done(return_id, order) => {
+                        let node = orders::defaults(RETRIEVE_CONFIG);
+                        let ret = fetch_return(&s.db, &return_id, order_id, &node).await?;
+                        Some(order_changes::begun_answer(order, ret, "return", &return_id))
+                    }
+                }
+            }
         })
     })
     .await

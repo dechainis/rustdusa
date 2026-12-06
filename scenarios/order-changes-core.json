@@ -1,0 +1,567 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 4,
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "create cart",
+   "method": "POST",
+   "path": "/store/carts",
+   "body": {
+    "region_id": "${region}"
+   },
+   "capture": {
+    "cart": "cart.id"
+   }
+  },
+  {
+   "name": "add an item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 3
+   }
+  },
+  {
+   "name": "email and addresses",
+   "method": "POST",
+   "path": "/store/carts/${cart}",
+   "body": {
+    "email": "checkout@example.com",
+    "shipping_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de",
+     "phone": "+49 30 000000"
+    },
+    "billing_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de"
+    }
+   }
+  },
+  {
+   "name": "admin login",
+   "method": "POST",
+   "path": "/auth/user/emailpass",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   }
+  },
+  {
+   "name": "a shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "option": "shipping_options.0.id"
+   }
+  },
+  {
+   "name": "choose a method",
+   "method": "POST",
+   "path": "/store/carts/${cart}/shipping-methods",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "create payment collection",
+   "method": "POST",
+   "path": "/store/payment-collections",
+   "body": {
+    "cart_id": "${cart}"
+   },
+   "capture": {
+    "collection": "payment_collection.id"
+   }
+  },
+  {
+   "name": "create payment session",
+   "method": "POST",
+   "path": "/store/payment-collections/${collection}/payment-sessions",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "complete",
+   "method": "POST",
+   "path": "/store/carts/${cart}/complete",
+   "capture": {
+    "order": "order.id",
+    "item_a": "order.items.0.id"
+   }
+  },
+  {
+   "name": "fulfill the order",
+   "method": "POST",
+   "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "the preview with no change",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a claim",
+   "method": "POST",
+   "path": "/admin/claims",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "type": "refund",
+    "order_id": "${order}",
+    "description": "d",
+    "internal_note": "n",
+    "metadata": {
+     "k": 1
+    }
+   },
+   "capture": {
+    "claim": "claim.id"
+   }
+  },
+  {
+   "name": "the preview with the claim begun",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the order's changes",
+   "path": "/admin/orders/${order}/changes",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "claim an item",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "reason": "production_failure"
+     }
+    ]
+   },
+   "capture": {
+    "wo1": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "claim it again with a note",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "dented"
+     }
+    ]
+   },
+   "capture": {
+    "wo2": "order_preview.items.0.actions.1.id"
+   }
+  },
+  {
+   "name": "claim more than ordered: left to Medusa",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "claim an item with metadata, past the order: left to Medusa",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2,
+      "metadata": {
+       "x": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "the preview with claimed items",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "update a claimed item",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items/${wo1}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 2,
+    "internal_note": "two"
+   }
+  },
+  {
+   "name": "update a claimed item past the order: left to Medusa",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items/${wo1}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 3,
+    "internal_note": "three"
+   }
+  },
+  {
+   "name": "update a claimed item's note only",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items/${wo2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "still dented"
+   }
+  },
+  {
+   "name": "update without a note: left to Medusa",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/claim-items/${wo2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 1
+   }
+  },
+  {
+   "name": "remove a claimed item",
+   "method": "DELETE",
+   "path": "/admin/claims/${claim}/claim-items/${wo2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "remove it again",
+   "method": "DELETE",
+   "path": "/admin/claims/${claim}/claim-items/${wo2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "an inbound item",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "back"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the claim",
+   "path": "/admin/claims/${claim}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the claim's return",
+   "path": "/admin/claims/${claim}?fields=id,return_id",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the preview after the removal",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin another claim while one is open: left to Medusa",
+   "method": "POST",
+   "path": "/admin/claims",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "type": "replace",
+    "order_id": "${order}"
+   }
+  },
+  {
+   "name": "cancel the claim request",
+   "method": "DELETE",
+   "path": "/admin/claims/${claim}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a replace claim",
+   "method": "POST",
+   "path": "/admin/claims",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "type": "replace",
+    "order_id": "${order}"
+   },
+   "capture": {
+    "claim2": "claim.id"
+   }
+  },
+  {
+   "name": "cancel the second claim request",
+   "method": "DELETE",
+   "path": "/admin/claims/${claim2}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin an exchange",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "description": "swap",
+    "internal_note": "x",
+    "metadata": {
+     "m": "v"
+    }
+   },
+   "capture": {
+    "exch": "exchange.id"
+   }
+  },
+  {
+   "name": "the preview with the exchange begun",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "an exchange inbound item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exch}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "the preview with the exchange's return",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchange",
+   "path": "/admin/exchanges/${exch}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the exchange request",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exch}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a return",
+   "method": "POST",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "description": "by phone"
+   },
+   "capture": {
+    "ret": "return.id"
+   }
+  },
+  {
+   "name": "the preview with the return begun",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "request an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "the preview with a requested item",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin an exchange while a return is open: left to Medusa",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}"
+   }
+  },
+  {
+   "name": "cancel the return request",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a return with a location",
+   "method": "POST",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "location_id": "sloc_none",
+    "metadata": null
+   },
+   "capture": {
+    "ret2": "return.id"
+   }
+  },
+  {
+   "name": "cancel the second return request",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret2}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the order's changes at the end",
+   "path": "/admin/orders/${order}/changes",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}

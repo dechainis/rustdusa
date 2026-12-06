@@ -2223,6 +2223,13 @@
     "zzzzzzzz-returns-workflows-016-step-failure-compensate",
     "zzzzzzzz-returns-workflows-017-step-failure-no-transaction",
     "zzzzzzzz-returns-workflows-018-step-failure-query",
-    "zzzzzzzz-returns-workflows-019-workflow-run-unknown"
+    "zzzzzzzz-returns-workflows-019-workflow-run-unknown",
+    "zzzzzzzzz-order-core-001-preview-before",
+    "zzzzzzzzz-order-core-002-begin-claim",
+    "zzzzzzzzz-order-core-003-preview-with-the-claim",
+    "zzzzzzzzz-order-core-004-begin-claim-query-with-a-change-in-progress",
+    "zzzzzzzzz-order-core-005-begin-exchange-with-a-change-in-progress",
+    "zzzzzzzzz-order-core-006-begin-return-with-a-change-in-progress",
+    "zzzzzzzzz-order-core-007-preview-at-the-end"
   ]
 }

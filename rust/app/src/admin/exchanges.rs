@@ -31,6 +31,7 @@ use crate::{
     fields::Node,
     graph::Graph,
     medusa_http,
+    order_changes::{self, Begin, Begun, Owner},
     store::{is_id, or_forward, orders, plain_query, reply, take_fields, take_page},
 };
 use axum::{
@@ -160,6 +161,19 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
             "Exchange with id: {id} was not found"
         ))));
     };
+    Ok(fetch_exchange(db, id, &order_id, node)
+        .await?
+        .and_then(|row| reply(StatusCode::OK, json!({ "exchange": row }))))
+}
+
+/// The exchange as the reads answer it with `node`, for an exchange known to exist; `None` for
+/// one this port declines. `POST /admin/exchanges` answers with it too.
+async fn fetch_exchange(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     if sqlx::query_scalar::<_, bool>(UNORDERED)
         .bind([id])
         .fetch_one(db)
@@ -179,11 +193,11 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
     place_item_reference(&mut row);
     if let Some(Value::Array(items)) = row.get_mut("additional_items")
         && !items.is_empty()
-        && !with_details(db, &order_id, items).await?
+        && !with_details(db, order_id, items).await?
     {
         return Ok(None);
     }
-    Ok(reply(StatusCode::OK, json!({ "exchange": row })))
+    Ok(Some(row))
 }
 
 /// Where Medusa writes an additional item's line item reference (`*additional_items`): `item`
@@ -723,8 +737,31 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
                 "Order with id {order_id} has been canceled."
             ))),
             // An order with a change in progress is refused only after the exchange was written
-            // (its display id is spent): left to Medusa, as is the answer with the order's totals.
-            Some(_) => None,
+            // (its display id is spent): left to Medusa by `begin_answered`.
+            Some(_) => {
+                let Some(user) = admin_user(&s, &p.headers).await else {
+                    return Ok(None);
+                };
+                let text = |k: &str| body.get(k).and_then(Value::as_str);
+                let new = Begin {
+                    order_id,
+                    owner: Owner::Exchange,
+                    claim_type: None,
+                    location_id: None,
+                    metadata: body.get("metadata"),
+                    created_by: &user.actor_id,
+                    description: text("description"),
+                    internal_note: text("internal_note"),
+                };
+                match order_changes::begin_answered(&s, &new).await? {
+                    Begun::Forward => None,
+                    Begun::Done(exchange_id, order) => {
+                        let node = orders::defaults(RETRIEVE_CONFIG);
+                        let exchange = fetch_exchange(&s.db, &exchange_id, order_id, &node).await?;
+                        Some(order_changes::begun_answer(order, exchange, "exchange", &exchange_id))
+                    }
+                }
+            }
         })
     })
     .await
@@ -748,7 +785,75 @@ macro_rules! post_route {
 }
 
 post_route!(cancel, Schema::Cancel, Guard::ExchangeCanceled);
-post_route!(inbound_items, Schema::InboundItems, Guard::Inbound);
+/// `POST /admin/exchanges/:id/inbound/items`: [`exchange_inbound`], else the refusals.
+pub async fn inbound_items(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    crate::auth_routes::with_body(state, req, "admin exchange inbound items", move |s, p, b| async move {
+        if let Some(res) = exchange_inbound(&s, &p, &b, &id).await? {
+            return Ok(Some(res));
+        }
+        let write = Write {
+            schema: Schema::InboundItems,
+            guard: Guard::Inbound,
+            action: ActionCheck::None,
+        };
+        refuse(&s, &p, &b, &id, None, write).await
+    })
+    .await
+}
+
+/// `POST /admin/exchanges/:id/inbound/items` (`orderExchangeRequestItemReturnWorkflow`) for an
+/// exchange with no return yet, past the guard (the order and the exchange not canceled, one
+/// active change of the exchange, the order's only one): [`order_changes::request_inbound`], then
+/// `{ order_preview, return }`.
+async fn exchange_inbound(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    let Some(items) = Schema::InboundItems
+        .body(parts, body)
+        .and_then(|b| order_changes::inbound_items_of(&b))
+    else {
+        return Ok(None);
+    };
+    if state.events.is_none()
+        || !is_id(id)
+        || items.iter().any(|i| !is_id(&i.id))
+        || !servable(state, parts).await
+    {
+        return Ok(None);
+    }
+    let db = &state.db;
+    let Some(found) = exchange(db, id).await? else {
+        return Ok(None);
+    };
+    if found.return_id.is_some() {
+        return Ok(None);
+    }
+    let checks = order_changes::Checks {
+        order: true,
+        change: true,
+    };
+    let owner = (Owner::Exchange, id, found.canceled);
+    let owned = match order_changes::guard(db, &found.order_id, owner, checks).await? {
+        order_changes::Guard::Passed(Some(change)) if !change.closed => change,
+        _ => return Ok(None),
+    };
+    let Some(change) = order_changes::active(db, &found.order_id).await? else {
+        return Ok(None);
+    };
+    if change.id != owned.id {
+        return Ok(None);
+    }
+    let Some(return_id) =
+        order_changes::request_inbound(state, (Owner::Exchange, id), &change, &items).await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        super::returns::inbound_answer(db, &return_id, &found.order_id).await?,
+    ))
+}
 post_route!(inbound_shipping, Schema::Shipping, Guard::None);
 post_route!(outbound_items, Schema::OutboundItems, Guard::Change);
 post_route!(outbound_shipping, Schema::Shipping, Guard::None);
