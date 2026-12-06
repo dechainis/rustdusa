@@ -937,23 +937,23 @@ fn router(state: Shared) -> Router {
         // payments and transfers
         .route(
             "/admin/payments/{id}/capture",
-            write("POST", admin::payment_writes::capture),
+            write("POST", admin::order_money::capture),
         )
         .route(
             "/admin/payment-collections",
-            write("POST", admin::payment_writes::create),
+            write("POST", admin::order_money::create_collection),
         )
         .route(
             "/admin/payment-collections/{id}",
-            write("DELETE", admin::payment_writes::delete),
+            write("DELETE", admin::order_money::delete_collection),
         )
         .route(
             "/admin/payment-collections/{id}/payment-sessions",
-            write("POST", admin::payment_writes::create_session),
+            write("POST", admin::order_money::create_session),
         )
         .route(
             "/admin/payment-collections/{id}/mark-as-paid",
-            write("POST", admin::payment_writes::mark_as_paid),
+            write("POST", admin::order_money::mark_as_paid),
         )
         .route(
             "/admin/orders/{id}/transfer",
@@ -1318,11 +1318,11 @@ fn router(state: Shared) -> Router {
         // order rest (batch 6): the order routes left, standalone fulfillments, refunds
         .route(
             "/admin/orders/{id}/cancel",
-            write("POST", admin::order_rest::cancel_order),
+            write("POST", admin::order_money::cancel_order),
         )
         .route(
             "/admin/orders/{id}/credit-lines",
-            write("POST", admin::order_rest::credit_lines),
+            write("POST", admin::order_money::credit_lines),
         )
         .route(
             "/admin/orders/{id}/fulfillments/{fulfillment_id}/cancel",
@@ -1334,7 +1334,7 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/orders/{id}/payment-sessions/authorize",
-            write("POST", admin::order_rest::authorize_session),
+            write("POST", admin::order_money::authorize_session),
         )
         .route(
             "/admin/orders/{id}/transfer/guest",
@@ -1358,7 +1358,7 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/payments/{id}/refund",
-            write("POST", admin::order_rest::refund_payment),
+            write("POST", admin::order_money::refund_payment),
         )
         .route(
             "/store/orders/{id}/transfer/accept",

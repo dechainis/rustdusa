@@ -1,0 +1,1094 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 2,
+ "opaque_columns": [
+  "provider_identity.provider_metadata.password"
+ ],
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "admin login",
+   "path": "/auth/user/emailpass",
+   "method": "POST",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   },
+   "headers": {
+    "x-publishable-api-key": null
+   }
+  },
+  {
+   "name": "shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "capture": {
+    "option": "shipping_options.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "a: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_a": "cart.id"
+   }
+  },
+  {
+   "name": "a: item",
+   "path": "/store/carts/${cart_a}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 2
+   }
+  },
+  {
+   "name": "a: address",
+   "path": "/store/carts/${cart_a}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "a: method",
+   "path": "/store/carts/${cart_a}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "a: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_a}"
+   },
+   "capture": {
+    "pc_a": "payment_collection.id"
+   }
+  },
+  {
+   "name": "a: session",
+   "path": "/store/payment-collections/${pc_a}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "a: complete",
+   "path": "/store/carts/${cart_a}/complete",
+   "method": "POST",
+   "capture": {
+    "order_a": "order.id"
+   }
+  },
+  {
+   "name": "a: payment",
+   "path": "/admin/orders/${order_a}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_a": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "b: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_b": "cart.id"
+   }
+  },
+  {
+   "name": "b: item",
+   "path": "/store/carts/${cart_b}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_b}",
+    "quantity": 2
+   }
+  },
+  {
+   "name": "b: address",
+   "path": "/store/carts/${cart_b}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "b: method",
+   "path": "/store/carts/${cart_b}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "b: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_b}"
+   },
+   "capture": {
+    "pc_b": "payment_collection.id"
+   }
+  },
+  {
+   "name": "b: session",
+   "path": "/store/payment-collections/${pc_b}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "b: complete",
+   "path": "/store/carts/${cart_b}/complete",
+   "method": "POST",
+   "capture": {
+    "order_b": "order.id"
+   }
+  },
+  {
+   "name": "b: payment",
+   "path": "/admin/orders/${order_b}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_b": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "c: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_c": "cart.id"
+   }
+  },
+  {
+   "name": "c: item",
+   "path": "/store/carts/${cart_c}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "c: address",
+   "path": "/store/carts/${cart_c}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "c: method",
+   "path": "/store/carts/${cart_c}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "c: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_c}"
+   },
+   "capture": {
+    "pc_c": "payment_collection.id"
+   }
+  },
+  {
+   "name": "c: session",
+   "path": "/store/payment-collections/${pc_c}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "c: complete",
+   "path": "/store/carts/${cart_c}/complete",
+   "method": "POST",
+   "capture": {
+    "order_c": "order.id"
+   }
+  },
+  {
+   "name": "c: payment",
+   "path": "/admin/orders/${order_c}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_c": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "d: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_d": "cart.id"
+   }
+  },
+  {
+   "name": "d: item",
+   "path": "/store/carts/${cart_d}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_b}",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "d: address",
+   "path": "/store/carts/${cart_d}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "d: method",
+   "path": "/store/carts/${cart_d}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "d: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_d}"
+   },
+   "capture": {
+    "pc_d": "payment_collection.id"
+   }
+  },
+  {
+   "name": "d: session",
+   "path": "/store/payment-collections/${pc_d}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "d: complete",
+   "path": "/store/carts/${cart_d}/complete",
+   "method": "POST",
+   "capture": {
+    "order_d": "order.id"
+   }
+  },
+  {
+   "name": "d: payment",
+   "path": "/admin/orders/${order_d}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_d": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "e: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_e": "cart.id"
+   }
+  },
+  {
+   "name": "e: item",
+   "path": "/store/carts/${cart_e}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "e: address",
+   "path": "/store/carts/${cart_e}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "e: method",
+   "path": "/store/carts/${cart_e}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "e: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_e}"
+   },
+   "capture": {
+    "pc_e": "payment_collection.id"
+   }
+  },
+  {
+   "name": "e: session",
+   "path": "/store/payment-collections/${pc_e}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "e: complete",
+   "path": "/store/carts/${cart_e}/complete",
+   "method": "POST",
+   "capture": {
+    "order_e": "order.id"
+   }
+  },
+  {
+   "name": "e: payment",
+   "path": "/admin/orders/${order_e}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_e": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "f: cart",
+   "path": "/store/carts",
+   "method": "POST",
+   "body": {
+    "region_id": "${region}",
+    "email": "mona@example.com"
+   },
+   "capture": {
+    "cart_f": "cart.id"
+   }
+  },
+  {
+   "name": "f: item",
+   "path": "/store/carts/${cart_f}/line-items?fields=id",
+   "method": "POST",
+   "body": {
+    "variant_id": "${variant_b}",
+    "quantity": 3
+   }
+  },
+  {
+   "name": "f: address",
+   "path": "/store/carts/${cart_f}?fields=id",
+   "method": "POST",
+   "body": {
+    "shipping_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    },
+    "billing_address": {
+     "first_name": "Mona",
+     "last_name": "Penn",
+     "address_1": "Kantstrasse 4",
+     "city": "Berlin",
+     "postal_code": "10623",
+     "country_code": "de",
+     "phone": "+49 30 444444"
+    }
+   }
+  },
+  {
+   "name": "f: method",
+   "path": "/store/carts/${cart_f}/shipping-methods?fields=id",
+   "method": "POST",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "f: collection",
+   "path": "/store/payment-collections?fields=id",
+   "method": "POST",
+   "body": {
+    "cart_id": "${cart_f}"
+   },
+   "capture": {
+    "pc_f": "payment_collection.id"
+   }
+  },
+  {
+   "name": "f: session",
+   "path": "/store/payment-collections/${pc_f}/payment-sessions?fields=id",
+   "method": "POST",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "f: complete",
+   "path": "/store/carts/${cart_f}/complete",
+   "method": "POST",
+   "capture": {
+    "order_f": "order.id"
+   }
+  },
+  {
+   "name": "f: payment",
+   "path": "/admin/orders/${order_f}?fields=id,payment_collections.payments.id",
+   "capture": {
+    "pay_f": "order.payment_collections.0.payments.0.id"
+   },
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "a: credit line",
+   "path": "/admin/orders/${order_a}/credit-lines",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 3,
+    "reference": "manual",
+    "reference_id": "goodwill-1"
+   }
+  },
+  {
+   "name": "a: credit line fields",
+   "path": "/admin/orders/${order_a}/credit-lines?fields=id,version,summary,credit_line_total",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 2.5,
+    "reference": "manual",
+    "reference_id": "goodwill-2",
+    "metadata": {
+     "by": "mona"
+    }
+   }
+  },
+  {
+   "name": "a: credit line negative",
+   "path": "/admin/orders/${order_a}/credit-lines",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": -1,
+    "reference": "manual",
+    "reference_id": "x"
+   }
+  },
+  {
+   "name": "a: credit line string",
+   "path": "/admin/orders/${order_a}/credit-lines",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": "1",
+    "reference": "manual",
+    "reference_id": "x"
+   }
+  },
+  {
+   "name": "a: credit line no reference",
+   "path": "/admin/orders/${order_a}/credit-lines",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 1
+   }
+  },
+  {
+   "name": "a: credit line null metadata",
+   "path": "/admin/orders/${order_a}/credit-lines?fields=id,total,credit_line_total",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 1,
+    "reference": "manual",
+    "reference_id": "goodwill-3",
+    "metadata": null
+   }
+  },
+  {
+   "name": "a: after",
+   "path": "/admin/orders/${order_a}?fields=id,version,summary,total,*credit_lines",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "a: changes",
+   "path": "/admin/orders/${order_a}/changes",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "b: capture zero",
+   "path": "/admin/payments/${pay_b}/capture",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 0
+   }
+  },
+  {
+   "name": "b: capture string",
+   "path": "/admin/payments/${pay_b}/capture",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": "5"
+   }
+  },
+  {
+   "name": "b: capture unknown key",
+   "path": "/admin/payments/${pay_b}/capture",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 5,
+    "note": "x"
+   }
+  },
+  {
+   "name": "b: capture unknown query",
+   "path": "/admin/payments/${pay_b}/capture?limit=1",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "b: capture too much",
+   "path": "/admin/payments/${pay_b}/capture",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 100000
+   }
+  },
+  {
+   "name": "b: capture part",
+   "path": "/admin/payments/${pay_b}/capture?fields=id",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 10
+   }
+  },
+  {
+   "name": "b: capture whole after part",
+   "path": "/admin/payments/${pay_b}/capture",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "b: refund zero",
+   "path": "/admin/payments/${pay_b}/refund",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 0
+   }
+  },
+  {
+   "name": "b: refund unknown key",
+   "path": "/admin/payments/${pay_b}/refund",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 1,
+    "x": 1
+   }
+  },
+  {
+   "name": "b: refund",
+   "path": "/admin/payments/${pay_b}/refund",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 4,
+    "note": "dented"
+   }
+  },
+  {
+   "name": "b: refund reason",
+   "path": "/admin/payments/${pay_b}/refund?fields=id,amount,*refunds",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 2,
+    "refund_reason_id": "refr_01M91AJQ2D0QMHQDCY5XNK2Q23"
+   }
+  },
+  {
+   "name": "b: refund past captures",
+   "path": "/admin/payments/${pay_b}/refund",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 50
+   }
+  },
+  {
+   "name": "b: after",
+   "path": "/admin/orders/${order_b}?fields=id,version,summary,total,*credit_lines",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "b: payment",
+   "path": "/admin/payments/${pay_b}?fields=id,amount,*captures,*refunds",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "c: cancel",
+   "path": "/admin/orders/${order_c}/cancel",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "c: cancel again",
+   "path": "/admin/orders/${order_c}/cancel",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "c: after",
+   "path": "/admin/orders/${order_c}?fields=id,status,version,summary,*payment_collections,*credit_lines",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "d: capture",
+   "path": "/admin/payments/${pay_d}/capture?fields=id",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "d: cancel",
+   "path": "/admin/orders/${order_d}/cancel?fields=id,status,version,summary,total",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "d: after",
+   "path": "/admin/orders/${order_d}?fields=id,status,version,summary,*payment_collections,*credit_lines",
+   "method": "GET",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "e: capture part",
+   "path": "/admin/payments/${pay_e}/capture?fields=id",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 5
+   }
+  },
+  {
+   "name": "e: credit line",
+   "path": "/admin/orders/${order_e}/credit-lines?fields=id,version,summary,total",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 1,
+    "reference": "manual",
+    "reference_id": "e-1"
+   }
+  },
+  {
+   "name": "e: refund",
+   "path": "/admin/payments/${pay_e}/refund?fields=id",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "amount": 5
+   }
+  },
+  {
+   "name": "e: cancel",
+   "path": "/admin/orders/${order_e}/cancel",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "f: collection missing order",
+   "path": "/admin/payment-collections",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "order_missing",
+    "amount": 3
+   }
+  },
+  {
+   "name": "f: collection unknown key",
+   "path": "/admin/payment-collections",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order_f}",
+    "amount": 3,
+    "currency_code": "eur"
+   }
+  },
+  {
+   "name": "f: collection no amount",
+   "path": "/admin/payment-collections",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order_f}"
+   }
+  },
+  {
+   "name": "f: session on cart collection",
+   "path": "/admin/payment-collections/${pc_f}/payment-sessions",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "f: mark cart collection",
+   "path": "/admin/payment-collections/${pc_f}/mark-as-paid",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order_f}"
+   }
+  },
+  {
+   "name": "f: mark without order",
+   "path": "/admin/payment-collections/${pc_f}/mark-as-paid",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "f: delete authorized",
+   "path": "/admin/payment-collections/${pc_f}",
+   "method": "DELETE",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "f: delete missing",
+   "path": "/admin/payment-collections/pay_col_missing",
+   "method": "DELETE",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "f: authorize without session",
+   "path": "/admin/orders/${order_f}/payment-sessions/authorize",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "f: authorize authorized",
+   "path": "/admin/orders/${order_f}/payment-sessions/authorize?fields=id",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "payment_session_id": "payses_missing"
+   }
+  },
+  {
+   "name": "f: cancel",
+   "path": "/admin/orders/${order_f}/cancel?fields=id,status",
+   "method": "POST",
+   "headers": {
+    "x-publishable-api-key": null,
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}

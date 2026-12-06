@@ -20,15 +20,13 @@
 //!
 //! Answered for a plain bearer token of an admin user, a JSON body of exactly the validator's
 //! keys, a query of only `fields`, the system provider, amounts with at most two decimals in a
-//! currency of two, and the plain data shapes below; every error and anything else goes to Medusa
-//! untouched. Each write is one database transaction (Medusa runs one per step); its events go
-//! on Medusa's bus after the commit, the workflow's event first, as Medusa releases them.
+//! currency of two, and the plain data shapes below; anything else goes to Medusa untouched.
+//! Each write is one database transaction (Medusa runs one per step); its events go on Medusa's
+//! bus after the commit, the workflow's event first, as Medusa releases them.
 //!
-//! Left to Medusa: `POST /admin/payments/:id/refund` (the refund workflow adds a credit line
-//! through a confirmed order change, which bumps the order's version: see `order_changes`),
-//! `POST /admin/orders/:id/payment-sessions/authorize` (it requires a `pending_authorization`
-//! session, which the system provider never leaves: every call is an error), and
-//! `POST /admin/orders/:id/credit-lines` (a confirmed order change too).
+//! The routes are reached through [`super::order_money`], which answers their refusals (the
+//! validators, missing ids, the workflows' checks) and the refunds, credit lines and order
+//! cancels that write credit line versions.
 
 use super::writes::{self, Link, Published};
 use crate::{
@@ -56,7 +54,7 @@ use sqlx::Row;
 pub const COLLECTION_CONFIG: &str =
     "admin/payment-collections#retrievePaymentCollectionTransformQueryConfig";
 
-const SYSTEM_PROVIDER: &str = "pp_system_default";
+pub(crate) const SYSTEM_PROVIDER: &str = "pp_system_default";
 
 /// Currencies `Intl.NumberFormat` writes with two fraction digits: with amounts of at most two
 /// decimals, the payment module's `roundToCurrencyPrecision` leaves them as they are.
@@ -77,7 +75,7 @@ pub(crate) const ORDER_PAYMENT_COLLECTION: Link = Link {
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
 /// An amount this port computes with: a plain decimal of at most two decimals.
-fn amount(text: &str) -> Option<Dec> {
+pub(crate) fn amount(text: &str) -> Option<Dec> {
     let frac = text.split_once('.').map_or(0, |(_, f)| f.len());
     (frac <= 2).then(|| Dec::parse(text)).flatten()
 }
@@ -101,7 +99,7 @@ fn text(d: &Dec) -> Option<String> {
     d.to_raw()
 }
 
-fn currency_ok(code: &str) -> bool {
+pub(crate) fn currency_ok(code: &str) -> bool {
     TWO_DIGITS.contains(&code.to_lowercase().as_str())
 }
 
@@ -117,20 +115,20 @@ fn ge(a: &Dec, b: &Dec) -> bool {
     b.le(a)
 }
 
-async fn read_body(req: Request<Body>) -> Option<(Parts, axum::body::Bytes)> {
+pub(crate) async fn read_body(req: Request<Body>) -> Option<(Parts, axum::body::Bytes)> {
     let (parts, body) = req.into_parts();
     let bytes = axum::body::to_bytes(body, 2 << 20).await.ok()?;
     Some((parts, bytes))
 }
 
-fn rebuild(parts: Parts, bytes: axum::body::Bytes) -> Request<Body> {
+pub(crate) fn rebuild(parts: Parts, bytes: axum::body::Bytes) -> Request<Body> {
     Request::from_parts(parts, Body::from(bytes))
 }
 
 /// The answer of a write that read its row again: when the reader declines after the commit,
 /// Medusa's own `GET` route with the same query answers it (it reads the same rows and writes
 /// nothing).
-async fn medusa_get(state: &Shared, parts: &Parts, path: String) -> Response {
+pub(crate) async fn medusa_get(state: &Shared, parts: &Parts, path: String) -> Response {
     let query = parts
         .uri
         .query()
@@ -155,7 +153,7 @@ async fn medusa_get(state: &Shared, parts: &Parts, path: String) -> Response {
 /// `maybeUpdatePaymentCollection_`: the collection's authorized (its `authorized` sessions),
 /// captured and refunded amounts and its status, `completed_at` set when it is fully captured.
 /// `None` when an amount is not a plain one.
-async fn refresh_collection(
+pub(crate) async fn refresh_collection(
     tx: &mut Tx<'_>,
     id: &str,
     at: chrono::DateTime<chrono::Utc>,
@@ -262,7 +260,7 @@ async fn refresh_collection(
 /// lower case) and the summary of that version: `paid_total` (or `refunded_total` for a
 /// negative amount) and `transaction_total` move by the amount, `pending_difference` the other
 /// way. `None` when the summary is not one plain row.
-async fn add_transaction(
+pub(crate) async fn add_transaction(
     tx: &mut Tx<'_>,
     order: (&str, i32),
     (value, currency, reference, reference_id): (&Dec, &str, &str, &str),
