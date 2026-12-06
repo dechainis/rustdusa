@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'array' for field 'sales_channel_id', got: 'sc_missing'"}
