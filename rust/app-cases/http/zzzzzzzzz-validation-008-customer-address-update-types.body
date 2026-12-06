@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'string' for field 'city', got: '1'; Expected type: 'record' for field 'metadata', got: 'm'"}

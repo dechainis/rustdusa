@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'array' for field 'add', got: 'cusgroup_1'; Field 'remove, 0' is required"}

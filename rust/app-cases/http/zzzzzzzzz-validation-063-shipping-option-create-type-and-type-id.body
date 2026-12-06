@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Exactly one of 'type' or 'type_id' must be provided, but not both"}

@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Value for field 'stocked_quantity' too small, expected at least: '0'; Value for field 'incoming_quantity' too small, expected at least: '0'"}

@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'number' for field 'rate', got: '5'; Field 'rules, 0, reference_id' is required; Expected type: 'string' for field 'tax_region_id', got: '1'"}

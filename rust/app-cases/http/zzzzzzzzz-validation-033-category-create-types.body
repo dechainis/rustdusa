@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Field 'name' is required; Expected type: 'string' for field 'handle', got: '1'; Expected type: 'boolean' for field 'is_active', got: 'true'"}
