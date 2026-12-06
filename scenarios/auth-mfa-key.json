@@ -1,0 +1,75 @@
+{
+  "medusa_env": { "AUTH_MFA_ENCRYPTION_KEY": "scenario mfa key" },
+  "headers": { "x-publishable-api-key": null },
+  "settle_seconds": 2,
+  "opaque_patterns": ["\\b[A-Z2-7]{32}\\b"],
+  "opaque_columns": ["auth_mfa_factor.provider_metadata.secret"],
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "recovery codes before any factor",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {}
+    },
+    {
+      "name": "enrol a TOTP factor (with the key)",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "provider": "totp", "label": "admin@example.com", "metadata": { "device": "phone" } },
+      "capture": { "factor": "mfa_factor.id" }
+    },
+    {
+      "name": "enrol another while one is pending",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "provider": "totp" }
+    },
+    { "name": "factors", "method": "GET", "path": "/auth/mfa/factors", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "verify with a code that is not six digits",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "abc" }
+    },
+    {
+      "name": "verify another identity's factor",
+      "method": "POST",
+      "path": "/auth/mfa/factors/authmfa_missing/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "123456" }
+    },
+    {
+      "name": "recovery codes with a pending factor",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "count": 2 }
+    },
+    {
+      "name": "disable the pending factor",
+      "method": "DELETE",
+      "path": "/auth/mfa/factors/${factor}",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {}
+    },
+    { "name": "factors after", "method": "GET", "path": "/auth/mfa/factors", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "enrol again",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "provider": "totp", "issuer": "Shop" }
+    }
+  ]
+}

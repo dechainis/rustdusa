@@ -6,6 +6,9 @@ const REDIS_URL = process.env.REDIS_URL
 // Optional, for tools/locking-check.sh: with LOCKING_REDIS_URL the locking module uses the Redis
 // provider (`@medusajs/locking-redis`) instead of the in-memory default.
 const LOCKING_REDIS_URL = process.env.LOCKING_REDIS_URL
+// MFA: with AUTH_MFA_ENCRYPTION_KEY set, defineConfig gives the default auth module that key
+// (`mfa.encryption_key`) and TOTP factors can be enrolled; unset, every MFA route refuses
+// (scenarios/auth-mfa-key.json sets it through "medusa_env"). Nothing to declare here.
 
 module.exports = defineConfig({
   projectConfig: {

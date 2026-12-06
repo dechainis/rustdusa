@@ -3185,3 +3185,22 @@ write("zzzzzzzz-mfa-uploads.jsonl", [
     ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
     ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
 ])
+
+# Files and background work (rust/app/src/admin/files_exports.rs, background.rs). Only what is
+# the same on every run: a file that is not on disk, the import confirmations of transactions
+# that do not exist, the refusals of the export. Uploads (named by Date.now()), started exports
+# (a new transaction id, a file and a notification written in the background) and the webhook of
+# an enabled provider (an event delayed five seconds, with the request's host) are checked by
+# scenarios/files-background.json.
+write("zzzzzzzzz-files.jsonl", [
+    ("upload missing file", "GET", "/admin/uploads/missing-file.txt", MFA, None),
+    ("upload delete missing file", "DELETE", "/admin/uploads/missing-file.txt", MFA, None),
+    ("upload missing private file", "GET", "/admin/uploads/private-1-missing.csv", MFA, None),
+    ("upload fields query", "POST", "/admin/uploads?fields=id,url", MFA, {}),
+    ("upload unknown query", "POST", "/admin/uploads?x=1", MFA, {}),
+    ("product imports confirm empty body", "POST", "/admin/products/imports/tx_none/confirm", MFA, {}),
+    ("product import confirm empty body", "POST", "/admin/products/import/tx_none/confirm", MFA, {}),
+    ("customer export bad format with filter", "POST", "/admin/customers/export?email=ana@example.com",
+     MFA, {"format": "xml"}),
+    ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
+])

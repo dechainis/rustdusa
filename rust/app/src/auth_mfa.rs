@@ -4,15 +4,17 @@
 //!
 //! Assumed, as for the other auth routes ([`crate::auth_routes::auth_on`]): Medusa's default
 //! auth module options. Then the module registers the `totp` and `recovery_code` MFA providers
-//! and **no `mfa.encryption_key`**, so no factor can ever be enrolled: `totp`'s `start` throws
-//! `MFA encryption key is required to use MFA methods` before it writes anything. A store that
-//! sets MFA options (a key, other providers) or cloud auth (`authMethodsPerActor`) must switch
-//! auth off (`RUSTDUSA_AUTH=off`). What each route answers here:
+//! and its `mfa.encryption_key` is `AUTH_MFA_ENCRYPTION_KEY` ([`mfa_key`], read from the same
+//! environment). Without it no factor can ever be enrolled: `totp`'s `start` throws `MFA
+//! encryption key is required to use MFA methods` before it writes anything. A store that sets
+//! other MFA options (other providers, TOTP settings) or cloud auth (`authMethodsPerActor`) must
+//! switch auth off (`RUSTDUSA_AUTH=off`). What each route answers here:
 //!
-//! - `POST /auth/mfa/factors`: `totp` for a live identity without an active TOTP factor →
-//!   `400 MFA encryption key is required ...`; `recovery_code` or an unregistered provider →
-//!   Medusa's `500 unknown_error` (the provider service throws a plain `Error`). An identity
-//!   with an active TOTP factor, or one that does not exist, goes to Medusa.
+//! - `POST /auth/mfa/factors`: `totp` for a live identity with an active TOTP factor →
+//!   `400 not_allowed An active TOTP factor already exists ...`; without one and without a key →
+//!   `400 MFA encryption key is required ...` (with a key, the enrolment goes to Medusa);
+//!   `recovery_code` or an unregistered provider → Medusa's `500 unknown_error` (the provider
+//!   service throws a plain `Error`). An identity that does not exist goes to Medusa.
 //! - `POST /auth/mfa/factors/:id/verify`, `DELETE /auth/mfa/factors/:id`: a factor that is not
 //!   the identity's → `404 MFA factor with id "<id>" was not found`; an existing one goes to Medusa.
 //! - `POST /auth/mfa/challenges/:id/verify`: challenges live in Medusa's cache module and are
@@ -47,6 +49,19 @@ use serde_json::{Map, Value, json};
 /// `401 {"message": ...}`, the `authenticate` middleware's own answers.
 fn unauthorized(message: &str) -> Response {
     medusa_http::json(StatusCode::UNAUTHORIZED, &json!({ "message": message }))
+}
+
+/// The MFA encryption key Medusa's default auth module options read
+/// (`mfa.encryption_key: process.env.AUTH_MFA_ENCRYPTION_KEY`, in `defineConfig`). An empty one
+/// is no key: `getEncryptionKey_` refuses it as it refuses none.
+pub(crate) fn mfa_key() -> Option<&'static str> {
+    static KEY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        std::env::var("AUTH_MFA_ENCRYPTION_KEY")
+            .ok()
+            .filter(|k| !k.is_empty())
+    })
+    .as_deref()
 }
 
 /// A `MedusaError` as Medusa's error handler writes it: `{ type, message }`.
@@ -232,6 +247,14 @@ pub async fn create_factor(State(state): State<Shared>, req: Request<Body>) -> R
             .fetch_one(&state.db)
             .await?;
             if active {
+                return Ok(Some(medusa_error(
+                    StatusCode::BAD_REQUEST,
+                    "not_allowed",
+                    "An active TOTP factor already exists for this auth identity",
+                )));
+            }
+            if mfa_key().is_some() {
+                // With a key, `start` enrols the factor (a random secret, encrypted): Medusa.
                 return Ok(None);
             }
             Ok(Some(medusa_error(
@@ -419,7 +442,12 @@ pub(crate) fn without_cors(mut answer: Response) -> Response {
 /// which Medusa's default configuration does not set.
 pub async fn cloud_auth(State(state): State<Shared>, req: Request<Body>) -> Response {
     with_body(state, req, "cloud auth", |state, parts, body| async move {
-        if !servable(&state, &parts) || !body.is_empty() {
+        // No middleware: a query string changes nothing (unlike `servable`, which refuses one).
+        let plain = state.ported
+            && crate::auth_routes::auth_on()
+            && !medusa_http::needs_medusa(&parts.headers)
+            && !parts.headers.contains_key(header::COOKIE);
+        if !plain || !body.is_empty() {
             return Ok(None);
         }
         Ok(Some(without_cors(medusa_http::json(

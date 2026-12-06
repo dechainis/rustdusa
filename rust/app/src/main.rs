@@ -32,6 +32,7 @@ mod auth_reset;
 mod auth_routes;
 mod auth_session;
 mod auth_verification;
+mod background;
 mod decimal;
 mod events;
 mod fields;
@@ -1513,6 +1514,20 @@ fn router(state: Shared) -> Router {
         .route(
             "/hooks/payment/{provider}",
             write("POST", admin::files_exports::payment_hook),
+        )
+        // files and background work
+        // ported: GET, DELETE
+        .route(
+            "/admin/uploads/{id}",
+            axum::routing::any(admin::files_exports::upload_file),
+        )
+        .route(
+            "/admin/products/imports/{transaction_id}/confirm",
+            write("POST", admin::files_exports::product_imports_confirm),
+        )
+        .route(
+            "/admin/products/import/{transaction_id}/confirm",
+            write("POST", admin::files_exports::product_import_confirm),
         )
         .fallback(forward)
         .with_state(state)
