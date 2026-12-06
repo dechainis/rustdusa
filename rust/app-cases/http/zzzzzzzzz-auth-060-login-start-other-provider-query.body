@@ -1,0 +1,1 @@
+{"type":"unauthorized","message":"\nUnable to retrieve the auth provider with id: github\nPlease make sure that the provider is registered in the container and it is configured correctly in your project configuration file."}
