@@ -1,0 +1,18 @@
+[request]
+method = "POST"
+path = "/admin/users/user_01M91E8Z20GNMDARKSGSYNG40N/roles/role_missing"
+body = "{}"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4iLCJhY3Rvcl90eXBlIjoidXNlciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFBRE1JTkZJWFRVUkUwMDAwMDAwMCIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnsidXNlcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4ifSwidXNlcl9tZXRhZGF0YSI6e30sImlhdCI6MTc5NjQwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.mqsvR4bA3NgvAH3ZhlbJFV0paUMAGbakdi6EOxAfUsM"
+content-type = "application/json"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-security-policy = "default-src 'none'"
+content-type = "text/html; charset=utf-8"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

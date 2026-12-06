@@ -42,6 +42,7 @@ mod order_changes;
 mod order_totals;
 mod order_transfers;
 mod proxy;
+mod rbac;
 mod store;
 mod taxes;
 mod totals;
@@ -1355,6 +1356,62 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/inventory-items/location-levels/batch",
             write("POST", admin_inventory::level_batches::batch),
+        )
+        // rbac: the RBAC routes answer Express's 404 while the RBAC module is not installed
+        // ported: GET
+        .route("/rbac/me/permissions", axum::routing::any(rbac::route("me/permissions")))
+        // ported: GET, POST
+        .route("/rbac/policies", axum::routing::any(rbac::route("policies")))
+        // ported: GET
+        .route(
+            "/rbac/policies/assignable",
+            axum::routing::any(rbac::route("policies/assignable")),
+        )
+        // ported: GET, POST, DELETE
+        .route("/rbac/policies/{id}", axum::routing::any(rbac::route("policies/one")))
+        // ported: GET
+        .route(
+            "/rbac/policies/{id}/roles",
+            axum::routing::any(rbac::route("policies/roles")),
+        )
+        // ported: GET, POST
+        .route("/rbac/roles", axum::routing::any(rbac::route("roles")))
+        // ported: GET
+        .route(
+            "/rbac/roles/assignable",
+            axum::routing::any(rbac::route("roles/assignable")),
+        )
+        // ported: GET, POST, DELETE
+        .route("/rbac/roles/{id}", axum::routing::any(rbac::route("roles/one")))
+        // ported: GET, POST, DELETE
+        .route(
+            "/rbac/roles/{id}/policies",
+            axum::routing::any(rbac::route("roles/policies")),
+        )
+        // ported: DELETE
+        .route(
+            "/rbac/roles/{id}/policies/{policy_id}",
+            axum::routing::any(rbac::route("roles/policy")),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/rbac/roles/{id}/users",
+            axum::routing::any(rbac::route("roles/users")),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/rbac/roles/{id}/assignments",
+            axum::routing::any(rbac::route("roles/assignments")),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/users/{id}/roles",
+            axum::routing::any(rbac::route("users/roles")),
+        )
+        // ported: DELETE
+        .route(
+            "/admin/users/{id}/roles/{role_id}",
+            axum::routing::any(rbac::route("users/role")),
         )
         .fallback(forward)
         .with_state(state)

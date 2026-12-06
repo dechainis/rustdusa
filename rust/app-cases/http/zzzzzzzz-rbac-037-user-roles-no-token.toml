@@ -1,0 +1,14 @@
+[request]
+method = "GET"
+path = "/admin/users/user_01M91E8Z20GNMDARKSGSYNG40N/roles"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

@@ -56,7 +56,7 @@ fn answer(status: StatusCode, body: Vec<u8>, content_type: &'static str) -> Resp
 /// With `RUSTDUSA_MARK=1` (the scenario checker sets it), answers built here carry
 /// `x-rustdusa-served: 1`, so a check can tell them from forwarded ones. Off otherwise: Medusa
 /// sends no such header.
-fn mark_served() -> bool {
+pub(crate) fn mark_served() -> bool {
     static MARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *MARK.get_or_init(|| std::env::var("RUSTDUSA_MARK").as_deref() == Ok("1"))
 }
