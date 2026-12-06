@@ -1,0 +1,57 @@
+{
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    { "name": "layout none", "method": "GET", "path": "/admin/layouts/orders.list/configuration", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "set the default layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "is_default": true, "configuration": { "widgets": { "summary": { "order": 1 }, "notes": { "hidden": true, "section": "side" } } } }
+    },
+    {
+      "name": "set a personal layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "configuration": { "widgets": { "summary": { "order": 3, "hidden": false } } } }
+    },
+    {
+      "name": "replace the personal layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "is_default": false, "configuration": { "widgets": {} } }
+    },
+    {
+      "name": "save the same personal layout again",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "configuration": { "widgets": {} } }
+    },
+    { "name": "layouts list", "method": "GET", "path": "/admin/layouts/configurations", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "clear the personal layout", "method": "DELETE", "path": "/admin/layouts/orders.list/configuration", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "layout after clear", "method": "GET", "path": "/admin/layouts/orders.list/configuration", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "replace the default layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "is_default": true, "configuration": { "widgets": { "activity": { "section": "main" } } } }
+    },
+    { "name": "clear a zone never set", "method": "DELETE", "path": "/admin/layouts/products.list/configuration", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "zone never set after clear", "method": "GET", "path": "/admin/layouts/products.list/configuration", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "views off", "method": "GET", "path": "/admin/views/orders/configurations", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "labels off", "method": "POST", "path": "/admin/property-labels", "headers": { "authorization": "Bearer ${admin}" }, "body": { "entity": "order", "property": "id", "label": "Id" } },
+    { "name": "index off", "method": "POST", "path": "/admin/index/sync", "headers": { "authorization": "Bearer ${admin}" }, "body": {} },
+    { "name": "translation entities of an unknown type", "method": "GET", "path": "/admin/translations/entities?type=nope", "headers": { "authorization": "Bearer ${admin}" } }
+  ]
+}

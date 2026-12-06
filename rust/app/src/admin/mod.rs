@@ -36,6 +36,7 @@ pub mod region_writes;
 pub mod regions;
 pub mod returns;
 pub mod sales_channels;
+pub mod settings_reads;
 pub mod settings_writes;
 pub mod shipping_option_writes;
 pub mod shipping_profiles;
