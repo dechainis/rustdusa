@@ -983,6 +983,70 @@ fn router(state: Shared) -> Router {
             "/admin/products/{id}/variants/{variant_id}/inventory-items",
             axum::routing::any(admin_catalog::variant_writes::link_inventory_item),
         )
+        // admin returns
+        .route(
+            "/admin/returns",
+            read_write(admin::returns::list, "POST", admin::returns::begin),
+        )
+        // ported: GET, POST
+        .route(
+            "/admin/returns/{id}",
+            axum::routing::any(admin::returns::one),
+        )
+        .route(
+            "/admin/returns/{id}/cancel",
+            write("POST", admin::returns::cancel),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/request",
+            axum::routing::any(admin::returns::request),
+        )
+        .route(
+            "/admin/returns/{id}/request-items",
+            write("POST", admin::returns::request_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/request-items/{action_id}",
+            axum::routing::any(admin::returns::item_action),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/receive",
+            axum::routing::any(admin::returns::receive),
+        )
+        .route(
+            "/admin/returns/{id}/receive/confirm",
+            write("POST", admin::returns::confirm_receive),
+        )
+        .route(
+            "/admin/returns/{id}/receive-items",
+            write("POST", admin::returns::receive_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/receive-items/{action_id}",
+            axum::routing::any(admin::returns::item_action),
+        )
+        .route(
+            "/admin/returns/{id}/dismiss-items",
+            write("POST", admin::returns::dismiss_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/dismiss-items/{action_id}",
+            axum::routing::any(admin::returns::item_action),
+        )
+        .route(
+            "/admin/returns/{id}/shipping-method",
+            write("POST", admin::returns::shipping_method),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/returns/{id}/shipping-method/{action_id}",
+            axum::routing::any(admin::returns::shipping_action),
+        )
         .fallback(forward)
         .with_state(state)
 }
