@@ -68,7 +68,7 @@
 
 use super::{Published, object_body, writable};
 use crate::admin_customers::JOINER_ALIASES;
-use crate::store::{is_id, new_id, or_forward, plain_query, reply, take_fields, take_page};
+use crate::store::{is_id, new_id, or_forward, plain_query, reply, take_fields};
 use crate::{Shared, auth_routes, graph::Graph, model};
 use axum::{
     body::Body,
@@ -122,6 +122,8 @@ const VALUE_SOURCES: [(&str, &str, &str, &str, &str); 11] = [
 ];
 
 struct Source {
+    module: &'static str,
+    entity_name: &'static str,
     entity: &'static model::Entity,
     label: &'static str,
     value: &'static str,
@@ -132,6 +134,8 @@ fn source(attribute_id: &str) -> Option<Source> {
         .iter()
         .find(|(id, ..)| *id == attribute_id)?;
     Some(Source {
+        module,
+        entity_name: entity,
         entity: model::entity(module, entity),
         label,
         value,
@@ -510,11 +514,30 @@ pub async fn value_options(
     Path((rule_type, attribute_id)): Path<(String, String)>,
     req: Request<Body>,
 ) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let page = take_page(&mut q, 100)?;
-        let target_type = q.remove("application_method_target_type");
-        let value = q.remove("value");
-        q.is_empty().then_some((page, target_type, value))
+    // `AdminGetPromotionsRuleValueParams`: a page (a `0` limit included), `q`, `value` (a string
+    // or an array) and the target type. `fields` is validated and unused (the route asks for
+    // the label and value only), and so is `with_deleted`; `order` is left to Medusa.
+    let parsed = crate::query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let page = crate::query_filters::take_page(&mut q, 100)?;
+        crate::query_filters::take_text(&mut q, "fields").ok()?;
+        match crate::query_filters::take_text(&mut q, "with_deleted").ok()?.as_deref() {
+            None | Some("true" | "false") => {}
+            Some(_) => return None,
+        }
+        let target_type =
+            crate::query_filters::take_text(&mut q, "application_method_target_type").ok()?;
+        let filters: crate::query_filters::Query = q
+            .iter()
+            .filter(|(k, _)| k == "value" || k == "q")
+            .cloned()
+            .collect();
+        q.retain(|(k, _)| k != "value" && k != "q");
+        // `if (filterableFields.value)`: an empty value is not renamed, and filters a column
+        // the entity does not have.
+        let empty_value = filters
+            .iter()
+            .any(|(k, v)| k == "value" && v.as_str() == Some(""));
+        (q.is_empty() && !empty_value).then_some((page, target_type, filters))
     });
     let answer = match parsed {
         Some((page, target_type, value)) if super::admin(&state, req.headers()) => {
@@ -538,7 +561,7 @@ async fn value_options_answer(
     rule_type: &str,
     attribute_id: &str,
     target_type: Option<&str>,
-    value: Option<String>,
+    mut query: crate::query_filters::Query,
     page: crate::store::Page,
 ) -> Result<Option<Response>, sqlx::Error> {
     if !valid_rule_type(rule_type) {
@@ -568,14 +591,35 @@ async fn value_options_answer(
     let Some(src) = source(attribute_id) else {
         return Ok(None);
     };
+    // `value` becomes a filter on the source's value column; `q` is the source's free text
+    // search ([`crate::query_filters`]).
+    let value_filter = [crate::query_filters::Filter {
+        key: "value",
+        column: src.value,
+        shape: crate::query_filters::Shape::TextOrList,
+    }];
+    let spec = crate::query_filters::Spec {
+        filters: &value_filter,
+        q: true,
+        ignores_with_deleted: false,
+    };
+    let Some(wh) = crate::query_filters::filters(
+        &mut query,
+        &spec,
+        src.module,
+        src.entity_name,
+        None,
+        1,
+    ) else {
+        return Ok(None);
+    };
     let filter = format!(
         "from \"{t}\" where {live}{value_filter}",
         t = src.entity.table,
         live = live(src.entity),
-        value_filter = if value.is_some() {
-            format!(" and \"{}\" = $1", src.value)
-        } else {
-            String::new()
+        value_filter = match wh.joined() {
+            Some(sql) => format!(" and {sql}"),
+            None => String::new(),
         },
     );
     let rows_sql = format!(
@@ -589,7 +633,7 @@ async fn value_options_answer(
     let count_sql = format!("select count(*) {filter}");
     let mut rows = sqlx::query_as::<_, (Option<String>, Option<String>)>(&rows_sql);
     let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
-    if let Some(v) = &value {
+    for v in &wh.values {
         rows = rows.bind(v);
         count = count.bind(v);
     }

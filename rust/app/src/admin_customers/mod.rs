@@ -26,7 +26,7 @@ pub mod writes;
 pub use resources::*;
 
 use crate::store::{Page, is_id, or_forward, plain_query, reply, take_fields, take_page};
-use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, model};
+use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, model, query_filters};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -111,7 +111,33 @@ const ORDERABLE: [&str; 6] = [
 ];
 
 /// The query of a list: page, order and fields, or `None` when it holds anything else.
+#[cfg(test)]
 fn list_query(raw: Option<&str>, res: &Resource) -> Option<(Page, String, Node)> {
+    list_query_from(raw, res, 1).map(|(p, o, n, _)| (p, o, n))
+}
+
+/// [`list_query`] with the route's filters when [`crate::query_filters`] has them (their
+/// placeholders from `$<first>`), and nothing else otherwise.
+fn list_query_from(
+    raw: Option<&str>,
+    res: &Resource,
+    first: usize,
+) -> Option<(Page, String, Node, query_filters::Where)> {
+    if let Some(spec) = query_filters::spec(res.list_config) {
+        let mut q = query_filters::parse(raw)?;
+        let page = query_filters::take_page(&mut q, res.default_limit)?;
+        let entity = model::entity(res.module, res.entity);
+        let order = match query_filters::take_text(&mut q, "order")
+            .ok()?
+            .or(res.default_order.map(str::to_owned))
+        {
+            Some(o) => order_by(entity, &o)?,
+            None => format!("\"{}\" asc", entity.pk()),
+        };
+        let node = query_filters::take_fields(&mut q, res.list_config)?;
+        let filters = query_filters::filters(&mut q, spec, res.module, res.entity, None, first)?;
+        return q.is_empty().then_some((page, order, node, filters));
+    }
     let mut q = plain_query(raw)?;
     let page = take_page(&mut q, res.default_limit)?;
     let entity = model::entity(res.module, res.entity);
@@ -120,7 +146,8 @@ fn list_query(raw: Option<&str>, res: &Resource) -> Option<(Page, String, Node)>
         None => format!("\"{}\" asc", entity.pk()),
     };
     let node = take_fields(&mut q, res.list_config);
-    q.is_empty().then_some((page, order, node))
+    q.is_empty()
+        .then_some((page, order, node, query_filters::Where::default()))
 }
 
 /// The fields of a retrieve, or `None` when the query holds anything else.
@@ -225,13 +252,18 @@ async fn page(
     page: Page,
     order: &str,
     scope: Option<Scope>,
+    filters: query_filters::Where,
     node: &Node,
 ) -> Result<Option<Response>, sqlx::Error> {
     let entity = model::entity(res.module, res.entity);
-    let (scope_sql, values) = match scope {
+    let (mut scope_sql, mut values) = match scope {
         Some(s) => (format!(" and ({})", s.sql), s.values),
         None => (String::new(), vec![]),
     };
+    if let Some(sql) = filters.joined() {
+        scope_sql.push_str(&format!(" and {sql}"));
+        values.extend(filters.values);
+    }
     let filter = format!(
         "from \"{}\" where {}{scope_sql}",
         entity.table,
@@ -334,12 +366,18 @@ async fn list_route(
     scope: impl FnOnce(&auth::AuthContext) -> Option<Scope>,
 ) -> Response {
     let actor = admin_actor(&state, req.headers());
-    let parsed = list_query(req.uri().query(), res);
-    let answer = match (actor, parsed) {
-        (Some(actor), Some((p, order, node))) => {
-            page(&state.db, res, p, &order, scope(&actor), &node).await
+    let answer = match actor {
+        Some(actor) => {
+            let scope = scope(&actor);
+            let first = scope.as_ref().map_or(0, |s| s.values.len()) + 1;
+            match list_query_from(req.uri().query(), res, first) {
+                Some((p, order, node, filters)) => {
+                    page(&state.db, res, p, &order, scope, filters, &node).await
+                }
+                None => Ok(None),
+            }
         }
-        _ => Ok(None),
+        None => Ok(None),
     };
     or_forward(&state, req, res.list_key, answer).await
 }
@@ -515,9 +553,13 @@ mod tests {
         let (p, order, _) = list_query(None, &REFUND_REASONS).unwrap();
         assert_eq!(p.limit, 15);
         assert_eq!(order, "\"id\" asc");
-        assert!(list_query(Some("q=ana"), &CUSTOMERS).is_none());
-        assert!(list_query(Some("with_deleted=true"), &CUSTOMERS).is_none());
-        assert!(list_query(Some("email=a@b.c"), &CUSTOMERS).is_none());
+        // Filters and `q` are taken where `query_filters` has the route's (customers).
+        assert!(list_query(Some("q=ana"), &CUSTOMERS).is_some());
+        assert!(list_query(Some("email=a@b.c"), &CUSTOMERS).is_some());
+        assert!(list_query(Some("with_deleted=true"), &CUSTOMERS).is_some());
+        assert!(list_query(Some("with_deleted=yes"), &CUSTOMERS).is_none());
+        assert!(list_query(Some("groups=g1"), &CUSTOMERS).is_none());
+        assert!(list_query(Some("email=a@b.c"), &NOTIFICATIONS).is_none());
     }
 
     /// What Medusa's own `prepareListQuery` answers on this unit's admin query configs (no

@@ -31,7 +31,7 @@ use crate::{
     store::{
         is_id, or_forward,
         orders::{self, Mode, Shape},
-        plain_query, reply, take_fields, take_page,
+        plain_query, reply, take_fields,
     },
 };
 use axum::{
@@ -47,31 +47,33 @@ pub const LIST_CONFIG: &str = "admin/draft-orders#listTransformQueryConfig";
 
 /// `GET /admin/draft-orders`.
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let page = take_page(&mut q, 50)?;
-        let node = take_fields(&mut q, LIST_CONFIG);
-        q.is_empty().then_some((page, node))
+    // Filters and `order` as `crate::query_filters` takes them for this route.
+    let parsed = crate::query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let spec = crate::query_filters::spec(LIST_CONFIG)?;
+        let list =
+            crate::query_filters::list_query(&mut q, spec, LIST_CONFIG, ("order", "Order"), 50, 1)?;
+        q.is_empty().then_some(list)
     });
     let answer = match parsed {
-        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
+        Some((page, order, node, filters)) if admin_user(&state, req.headers()).await.is_some() => async {
             let db = &state.db;
             let defaults = orders::defaults(LIST_CONFIG);
             if Shape::of(&node, &defaults).is_none() {
                 return Ok(None);
             }
-            let count: i64 = sqlx::query_scalar(
-                "select count(*) from \"order\" where deleted_at is null and is_draft_order = true",
+            let Some((ids, count)) = crate::query_filters::page_ids(
+                db,
+                "order",
+                "t.deleted_at is null and t.is_draft_order = true",
+                &[],
+                &filters,
+                order.as_ref(),
+                &page,
             )
-            .fetch_one(db)
-            .await?;
-            let ids: Vec<String> = sqlx::query_scalar(
-                "select id from \"order\" where deleted_at is null and is_draft_order = true \
-                 order by id limit $1 offset $2",
-            )
-            .bind(page.limit)
-            .bind(page.offset)
-            .fetch_all(db)
-            .await?;
+            .await?
+            else {
+                return Ok(None);
+            };
             let mut rows = Vec::new();
             for id in &ids {
                 let Some(shape) = Shape::of(&node, &defaults) else {

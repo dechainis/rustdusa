@@ -29,7 +29,7 @@ pub mod products;
 pub mod variant_writes;
 
 use crate::store::{or_forward, plain_query, reply, take_fields, take_page};
-use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, model};
+use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, model, query_filters};
 use axum::{body::Body, extract::Request, http::HeaderMap, http::StatusCode, response::Response};
 use serde_json::{Map, Value, json};
 
@@ -96,28 +96,75 @@ pub(super) fn asks_for_relations(entity: &str, node: &Node) -> bool {
         })
 }
 
-pub async fn simple_list(state: Shared, req: Request<Body>, route: &'static Simple) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
+/// The query of a [`Simple`] list: page and fields, and where [`query_filters`] has the route's
+/// filters, those, `q` and `order` on one plain column (as the ORDER BY and its column).
+type SimpleQuery = (
+    crate::store::Page,
+    Node,
+    query_filters::Where,
+    Option<(String, String)>,
+);
+
+fn simple_query(raw: Option<&str>, route: &Simple) -> Option<SimpleQuery> {
+    let Some(spec) = query_filters::spec(route.list_config) else {
+        let mut q = plain_query(raw)?;
         let page = take_page(&mut q, route.default_limit)?;
         let node = take_fields(&mut q, route.list_config);
-        (q.is_empty() && !asks_for_relations(route.entity, &node)).then_some((page, node))
-    });
+        return (q.is_empty() && !asks_for_relations(route.entity, &node)).then_some((
+            page,
+            node,
+            query_filters::Where::default(),
+            None,
+        ));
+    };
+    let mut q = query_filters::parse(raw)?;
+    let page = query_filters::take_page(&mut q, route.default_limit)?;
+    let entity = model::entity("product", route.entity);
+    let order = match query_filters::take_text(&mut q, "order").ok()? {
+        Some(o) => Some(query_filters::order_by(entity, &o, None)?),
+        None => None,
+    };
+    let node = query_filters::take_fields(&mut q, route.list_config)?;
+    let filters = query_filters::filters(&mut q, spec, "product", route.entity, None, 1)?;
+    (q.is_empty() && !asks_for_relations(route.entity, &node))
+        .then_some((page, node, filters, order))
+}
+
+pub async fn simple_list(state: Shared, req: Request<Body>, route: &'static Simple) -> Response {
+    let parsed = simple_query(req.uri().query(), route);
     let answer = match parsed {
-        Some((page, node)) if answerable(&state, req.headers()) => {
+        Some((page, node, filters, order)) if answerable(&state, req.headers()) => {
             let entity = model::entity("product", route.entity);
+            let from = match filters.joined() {
+                Some(sql) => format!(
+                    "from \"{}\" where deleted_at is null and {sql}",
+                    entity.table
+                ),
+                None => format!("from \"{}\" where deleted_at is null", entity.table),
+            };
+            let order_sql = order
+                .as_ref()
+                .map_or("id asc", |(sql, _)| sql.as_str())
+                .to_owned();
             let ids_sql = format!(
-                "select id from \"{}\" where deleted_at is null order by id asc limit {} offset {}",
-                entity.table, page.limit, page.offset
+                "select id {from} order by {order_sql} limit {} offset {}",
+                page.limit, page.offset
             );
-            let count_sql = format!(
-                "select count(*) from \"{}\" where deleted_at is null",
-                entity.table
-            );
+            let count_sql = format!("select count(*) {from}");
             async {
-                let (ids, count) = tokio::try_join!(
-                    sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(&state.db),
-                    sqlx::query_scalar::<_, i64>(&count_sql).fetch_one(&state.db)
-                )?;
+                if let Some((_, column)) = &order
+                    && query_filters::has_ties(&state.db, &from, column, &filters.values).await?
+                {
+                    return Ok(None);
+                }
+                let mut ids = sqlx::query_scalar::<_, String>(&ids_sql);
+                let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
+                for v in &filters.values {
+                    ids = ids.bind(v);
+                    count = count.bind(v);
+                }
+                let (ids, count) =
+                    tokio::try_join!(ids.fetch_all(&state.db), count.fetch_one(&state.db))?;
                 let found = Graph::new(&state.db, "product")
                     .fetch(route.entity, &ids, &node)
                     .await?;

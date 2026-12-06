@@ -26,7 +26,7 @@
 //! of the order's version with no tax line or adjustment, both addresses, live
 //! variants, rows whose physical order is their id order. Anything else goes to Medusa.
 
-use super::{answerable, or_forward, plain_query, reply, take_fields, take_page};
+use super::{answerable, or_forward, plain_query, reply, take_fields};
 use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, order_totals::format_order};
 use axum::{
     body::Body,
@@ -1044,29 +1044,31 @@ pub async fn page(
 /// Filters (`id`, `status`, `$and`...), `order` and other credentials go to Medusa.
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     let customer = auth::bearer(req.headers(), state.jwt_secret.as_deref(), "customer");
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let page = take_page(&mut q, 50)?;
-        let node = take_fields(&mut q, LIST_CONFIG);
-        q.is_empty().then_some((page, node))
+    // Filters and `order` as `crate::query_filters` takes them for this route, after `$1`
+    // (the customer).
+    let parsed = crate::query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let spec = crate::query_filters::spec(LIST_CONFIG)?;
+        let list =
+            crate::query_filters::list_query(&mut q, spec, LIST_CONFIG, ("order", "Order"), 50, 2)?;
+        q.is_empty().then_some(list)
     });
     let answer = match (customer, parsed) {
-        (Some(who), Some((page_, node))) if answerable(&state, req.headers()).await => async {
-            let count: i64 = sqlx::query_scalar(
-                "select count(*) from \"order\" where deleted_at is null \
-                 and is_draft_order = false and customer_id = $1",
+        (Some(who), Some((page_, order, node, filters)))
+            if answerable(&state, req.headers()).await =>
+        async {
+            let Some((ids, count)) = crate::query_filters::page_ids(
+                &state.db,
+                "order",
+                "t.deleted_at is null and t.is_draft_order = false and t.customer_id = $1",
+                std::slice::from_ref(&who.actor_id),
+                &filters,
+                order.as_ref(),
+                &page_,
             )
-            .bind(&who.actor_id)
-            .fetch_one(&state.db)
-            .await?;
-            let ids: Vec<String> = sqlx::query_scalar(
-                "select id from \"order\" where deleted_at is null \
-                 and is_draft_order = false and customer_id = $1 order by id limit $2 offset $3",
-            )
-            .bind(&who.actor_id)
-            .bind(page_.limit)
-            .bind(page_.offset)
-            .fetch_all(&state.db)
-            .await?;
+            .await?
+            else {
+                return Ok(None);
+            };
             let Some(rows) = page(&state.db, &ids, &node, &defaults(LIST_CONFIG)).await? else {
                 return Ok(None);
             };

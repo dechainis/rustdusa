@@ -4,9 +4,9 @@
 //!
 //! - `GET /admin/orders/:id/line-items`: `query.graph` of `order_items` filtered by the order
 //!   (every version), with the route's fields plus `item_id` and `version`, then one row per
-//!   line item, its highest version, with `history: { version: { from, to } }`. Answered with no
-//!   query or `fields` only, for an order with at most one line item (the rows come with no ORDER
-//!   BY, and the answer keeps the first line item seen first).
+//!   line item, its highest version, with `history: { version: { from, to } }`. The module lists
+//!   the rows ordered by `id` (`applyDefaultOrdering`), so line items come in the order of their
+//!   first row. Answered with `fields` and the `id`, `item_id` and `version` filters.
 //! - `POST /admin/orders/:id`: `updateOrderWorkflow` for `email` (the order already has one) and
 //!   `metadata`: the order updated, one confirmed `update_order` change per property (its one
 //!   action `UPDATE_ORDER_PROPERTIES`, applied), `order.updated`. Addresses and `locale` go to
@@ -32,12 +32,12 @@ use crate::{
     Shared,
     auth_routes::with_body,
     fields::Node,
-    graph::Graph,
+    graph::Graph, query_filters,
     store::{
         cart_update::plain_email,
         is_id, or_forward,
         orders::{self, Mode, Shape},
-        plain_query, reply, take_fields,
+        reply,
     },
 };
 use axum::{
@@ -46,7 +46,7 @@ use axum::{
     http::{StatusCode, request::Parts},
     response::Response,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sqlx::Row;
 
 type Answer = Result<Option<Response>, sqlx::Error>;
@@ -524,65 +524,117 @@ pub async fn line_items(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    let node = plain_query(req.uri().query()).and_then(|mut q| {
-        let node = take_fields(&mut q, ITEMS_CONFIG);
-        q.is_empty().then_some(node)
-    });
-    let answer = match node {
-        Some(mut node) if is_id(&id) && super::admin_user(&state, req.headers()).await.is_some() => {
+    let parsed = items_query(req.uri().query());
+    let answer = match parsed {
+        Some((mut node, filters)) if is_id(&id) && super::admin_user(&state, req.headers()).await.is_some() => {
             // The route adds `item_id` and `version` (deduplicated, first place kept).
             for extra in ["item_id", "version"] {
                 if !node.fields.iter().any(|f| f == extra) {
                     node.fields.push(extra.to_owned());
                 }
             }
-            items_of(&state, &id, &node).await
+            items_of(&state, &id, &node, &filters).await
         }
         _ => Ok(None),
     };
     or_forward(&state, req, "admin order line items", answer).await
 }
 
-async fn items_of(state: &Shared, order_id: &str, node: &Node) -> Answer {
-    let rows = sqlx::query(
-        "select id, item_id, version from order_item where order_id = $1 and deleted_at is null",
-    )
-    .bind(order_id)
-    .fetch_all(&state.db)
-    .await?;
-    if rows.is_empty() {
-        return Ok(reply(StatusCode::OK, json!({ "order_items": [] })));
+/// The query of the line items route (`AdminGetOrdersOrderItemsParams`): `fields`, `id` and
+/// `item_id` (a string or an array), `version` (a number: plain digits here). The filters as SQL
+/// on `order_item`, after `$1` (the order).
+fn items_query(raw: Option<&str>) -> Option<(Node, query_filters::Where)> {
+    const SPEC: query_filters::Spec = query_filters::Spec {
+        filters: &[
+            query_filters::Filter {
+                key: "id",
+                column: "id",
+                shape: query_filters::Shape::TextOrList,
+            },
+            query_filters::Filter {
+                key: "item_id",
+                column: "item_id",
+                shape: query_filters::Shape::TextOrList,
+            },
+        ],
+        q: false,
+        ignores_with_deleted: false,
+    };
+    let mut q = query_filters::parse(raw)?;
+    let node = query_filters::take_fields(&mut q, ITEMS_CONFIG)?;
+    let version = query_filters::take_text(&mut q, "version").ok()?;
+    let mut filters = query_filters::filters(&mut q, &SPEC, "order", "OrderItem", None, 2)?;
+    if let Some(v) = version {
+        // `parseInt` of plain digits; anything else is left to Medusa.
+        let n = crate::store::digits(&v)?;
+        filters.values.push(n.to_string());
+        filters
+            .sql
+            .push(format!("version = ${}::integer", filters.values.len() + 1));
     }
-    let item_id: String = rows[0].get("item_id");
-    if rows.iter().any(|r| r.get::<String, _>("item_id") != item_id) {
-        return Ok(None);
+    q.is_empty().then_some((node, filters))
+}
+
+/// The route's answer: `query.graph` lists the order's items ordered by `id` (the module's
+/// default order), then keeps one row per `item_id`, in the order each is first seen: the first
+/// row of its highest version, with the range of versions seen.
+async fn items_of(
+    state: &Shared,
+    order_id: &str,
+    node: &Node,
+    filters: &query_filters::Where,
+) -> Answer {
+    let sql = match filters.joined() {
+        Some(f) => format!(
+            "select id, item_id, version from order_item \
+             where order_id = $1 and deleted_at is null and {f} order by id asc"
+        ),
+        None => "select id, item_id, version from order_item \
+                 where order_id = $1 and deleted_at is null order by id asc"
+            .to_owned(),
+    };
+    let mut query = sqlx::query(&sql).bind(order_id);
+    for v in &filters.values {
+        query = query.bind(v);
     }
-    let versions: Vec<i32> = rows.iter().map(|r| r.get("version")).collect();
-    let (from, to) = (
-        *versions.iter().min().expect("rows"),
-        *versions.iter().max().expect("rows"),
-    );
-    let latest: Vec<String> = rows
-        .iter()
-        .filter(|r| r.get::<i32, _>("version") == to)
-        .map(|r| r.get("id"))
-        .collect();
-    if latest.len() != 1 {
-        return Ok(None);
+    let rows = query.fetch_all(&state.db).await?;
+    // Per item: the winning row's id and the versions seen, in first-seen order.
+    let mut items: Vec<(String, String, i32, i32, i32)> = Vec::new();
+    for r in &rows {
+        let (id, item_id, version): (String, String, i32) =
+            (r.get("id"), r.get("item_id"), r.get("version"));
+        match items.iter_mut().find(|i| i.0 == item_id) {
+            None => items.push((item_id, id, version, version, version)),
+            Some(i) => {
+                i.3 = i.3.min(version);
+                i.4 = i.4.max(version);
+                if version > i.2 {
+                    i.1 = id;
+                    i.2 = version;
+                }
+            }
+        }
     }
+    let ids: Vec<String> = items.iter().map(|i| i.1.clone()).collect();
     let Some(found) = Graph::new(&state.db, "order")
-        .fetch("OrderItem", &latest, node)
+        .fetch("OrderItem", &ids, node)
         .await?
     else {
         return Ok(None);
     };
-    let [Value::Object(item)] = found.as_slice() else {
+    if found.len() != items.len() {
         return Ok(None);
-    };
-    let mut item: Map<String, Value> = item.clone();
-    item.insert(
-        "history".into(),
-        json!({ "version": { "from": from, "to": to } }),
-    );
-    Ok(reply(StatusCode::OK, json!({ "order_items": [item] })))
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (row, (_, _, _, from, to)) in found.into_iter().zip(&items) {
+        let Value::Object(mut item) = row else {
+            return Ok(None);
+        };
+        item.insert(
+            "history".into(),
+            json!({ "version": { "from": from, "to": to } }),
+        );
+        out.push(Value::Object(item));
+    }
+    Ok(reply(StatusCode::OK, json!({ "order_items": out })))
 }
