@@ -1,0 +1,1 @@
+{"type":"not_allowed","message":"Can only delete payment collections where status is not_paid"}

@@ -43,7 +43,7 @@ pub(super) const SYSTEM_PROVIDER: &str = "pp_system_default";
 
 /// Session statuses `validatePaymentSessionsDeletableStep` lets through without looking at a
 /// payment (anything but `pending_authorization`, `authorized` and `captured`).
-pub(super) const DELETABLE: [&str; 4] = ["pending", "requires_more", "error", "canceled"];
+pub(crate) const DELETABLE: [&str; 4] = ["pending", "requires_more", "error", "canceled"];
 
 pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response {
     let (parts, body) = req.into_parts();
@@ -165,12 +165,12 @@ pub(super) fn now() -> chrono::DateTime<chrono::Utc> {
 
 /// An amount as Medusa stores it from a JavaScript number: the decimal text, when the number
 /// prints back the same (`22.75`), so the `numeric` column and the raw value agree.
-pub(super) fn exact_amount(raw: &str) -> Option<String> {
+pub(crate) fn exact_amount(raw: &str) -> Option<String> {
     (prints_as(raw, raw) && !raw.starts_with('-')).then(|| raw.to_owned())
 }
 
 /// Whether the Postgres number `text` goes through a JavaScript number and prints as `expected`.
-pub(super) fn prints_as(text: &str, expected: &str) -> bool {
+pub(crate) fn prints_as(text: &str, expected: &str) -> bool {
     let printed = js_number(text).map(|n| n.to_string());
     printed.as_deref() == Some(expected)
 }

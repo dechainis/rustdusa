@@ -25,6 +25,7 @@ pub mod locales;
 pub mod order_edits;
 pub mod order_lifecycle;
 pub mod orders;
+pub mod payment_writes;
 pub mod payments;
 pub mod region_writes;
 pub mod regions;
