@@ -2440,3 +2440,60 @@ write("zzzzzzz-promo-misc.jsonl", [
     ("views entities flag off", "GET", "/admin/views/entities", PROMO_ADMIN, None),
     ("index details not configured", "GET", "/admin/index/details", PROMO_ADMIN, None),
 ])
+
+# Draft order writes (rust/app/src/admin/draft_order_writes.rs): the update, the conversion and the
+# /edit routes. A draft's id is made during the run and no input can name it, so the writes Rust
+# answers in full (begin, request, cancel, an item's quantity) are chained in
+# scenarios/draft-order-writes.json. Here the fixture order (not a draft: each workflow's own
+# message) and missing ids show the refusals, and invalid bodies, query strings and missing tokens
+# what goes to Medusa. Named zzzzzzzz- to record after every other file.
+dw = "/admin/draft-orders"
+dwo = dw + "/${ORDER}"
+dwm = dw + "/order_missing"
+write("zzzzzzzz-draft-orders.jsonl", [
+    ("update missing metadata", "POST", dwm, ADMIN, {"metadata": {"a": 1}}),
+    ("update not a draft", "POST", dwo, ADMIN, {"email": "zz-dw-1@example.com"}),
+    ("update empty body not a draft", "POST", dwo, ADMIN, None),
+    ("update address", "POST", dwm, ADMIN, {"shipping_address": {"city": "Lima"}}),
+    ("update query", "POST", dwm + "?fields=id", ADMIN, {"email": "zz-dw-2@example.com"}),
+    ("update unknown key", "POST", dwm, ADMIN, {"status": "pending"}),
+    ("update no token", "POST", dwm, {}, {"email": "zz-dw-3@example.com"}),
+    ("convert not a draft", "POST", dwo + "/convert-to-order", ADMIN, None),
+    ("convert missing query", "POST", dwm + "/convert-to-order?fields=id", ADMIN, None),
+    ("begin missing", "POST", dwm + "/edit", ADMIN, None),
+    ("begin not a draft", "POST", dwo + "/edit", ADMIN, None),
+    ("begin no token", "POST", dwm + "/edit", {}, None),
+    ("cancel missing", "DELETE", dwm + "/edit", ADMIN, None),
+    ("cancel not a draft", "DELETE", dwo + "/edit", ADMIN, None),
+    ("request missing", "POST", dwm + "/edit/request", ADMIN, None),
+    ("request not a draft", "POST", dwo + "/edit/request", ADMIN, None),
+    ("confirm missing", "POST", dwm + "/edit/confirm", ADMIN, None),
+    ("confirm not a draft", "POST", dwo + "/edit/confirm", ADMIN, None),
+    ("add items not a draft", "POST", dwo + "/edit/items", ADMIN,
+     {"items": [{"variant_id": "${VARIANT}", "quantity": 1}]}),
+    ("add items missing title", "POST", dwm + "/edit/items", ADMIN, {"items": [{"quantity": 1}]}),
+    ("add items custom missing", "POST", dwm + "/edit/items", ADMIN,
+     {"items": [{"title": "Custom", "quantity": 2, "unit_price": 3}]}),
+    ("item action update missing", "POST", dwm + "/edit/items/ordchact_missing", ADMIN, {"quantity": 2}),
+    ("item action update no quantity", "POST", dwm + "/edit/items/ordchact_missing", ADMIN, {"unit_price": 2}),
+    ("item action remove not a draft", "DELETE", dwo + "/edit/items/ordchact_missing", ADMIN, None),
+    ("item update not a draft", "POST", dwo + "/edit/items/item/ordli_missing", ADMIN, {"quantity": 2}),
+    ("item update price missing", "POST", dwm + "/edit/items/item/ordli_missing", ADMIN,
+     {"quantity": 1, "unit_price": 5}),
+    ("item update null note", "POST", dwm + "/edit/items/item/ordli_missing", ADMIN,
+     {"quantity": 1, "internal_note": None}),
+    ("promotions add missing", "POST", dwm + "/edit/promotions", ADMIN, {"promo_codes": ["X"]}),
+    ("promotions remove not a draft", "DELETE", dwo + "/edit/promotions", ADMIN, {"promo_codes": ["X"]}),
+    ("promotions add no codes", "POST", dwm + "/edit/promotions", ADMIN, {}),
+    ("shipping add not a draft", "POST", dwo + "/edit/shipping-methods", ADMIN,
+     {"shipping_option_id": "so_missing"}),
+    ("shipping add no option", "POST", dwm + "/edit/shipping-methods", ADMIN, {"custom_amount": 2}),
+    ("shipping action update missing", "POST", dwm + "/edit/shipping-methods/ordchact_missing", ADMIN,
+     {"shipping_option_id": "so_missing", "custom_amount": None}),
+    ("shipping action remove not a draft", "DELETE", dwo + "/edit/shipping-methods/ordchact_missing", ADMIN,
+     None),
+    ("shipping method update not a draft", "POST", dwo + "/edit/shipping-methods/method/ordsm_missing", ADMIN,
+     {"custom_amount": 4}),
+    ("shipping method remove missing", "DELETE", dwm + "/edit/shipping-methods/method/ordsm_missing", ADMIN,
+     None),
+])

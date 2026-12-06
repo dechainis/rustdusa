@@ -1,0 +1,220 @@
+{
+  "headers": {},
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {"email": "admin@example.com", "password": "admin password 1"},
+      "capture": {"admin": "token"}
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "headers": {"x-publishable-api-key": "${PK}"},
+      "capture": {"region": "regions.0.id"}
+    },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&fields=id,*variants",
+      "headers": {"x-publishable-api-key": "${PK}"},
+      "capture": {"variant": "products.0.variants.0.id"}
+    },
+    {
+      "name": "create empty draft (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"region_id": "${region}", "email": "zz-dws-1@example.com"},
+      "capture": {"d1": "draft_order.id"}
+    },
+    {
+      "name": "add items without a change",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/items",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"items": [{"variant_id": "${variant}", "quantity": 1}]}
+    },
+    {
+      "name": "request without a change",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/request",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "cancel without a change",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "promotions without a change",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/promotions",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"promo_codes": ["NOPE"]}
+    },
+    {
+      "name": "begin edit of the empty draft",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "begin again (active change)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "request the empty edit",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/request",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "request it again",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/request",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "cancel the empty edit",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "cancel again (no change)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft after the cancel",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "create draft with an item (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id,*items",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"region_id": "${region}", "email": "zz-dws-2@example.com",
+               "items": [{"variant_id": "${variant}", "quantity": 1}]},
+      "capture": {"d2": "draft_order.id", "item": "draft_order.items.0.id"}
+    },
+    {
+      "name": "begin edit of the draft with an item",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "item quantity",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/items/item/${item}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"quantity": 3, "internal_note": "three"}
+    },
+    {
+      "name": "item quantity again",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/items/item/${item}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"quantity": 2}
+    },
+    {
+      "name": "item price (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/items/item/${item}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"quantity": 2, "unit_price": 7}
+    },
+    {
+      "name": "request with a pending amount (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/request",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "confirm (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/confirm",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "confirm again (no change)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}/edit/confirm",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "draft after the confirmation",
+      "path": "/admin/draft-orders/${d2}",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "begin, add items (Medusa), cancel with actions (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "add a custom item (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/items",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"items": [{"title": "Custom", "quantity": 1, "unit_price": 3}]}
+    },
+    {
+      "name": "cancel with an action (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "convert the empty draft (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/convert-to-order",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "convert it again (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/convert-to-order",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "update the converted order (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"email": "zz-dws-3@example.com"}
+    },
+    {
+      "name": "begin on the converted order (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit",
+      "headers": {"authorization": "Bearer ${admin}"}
+    },
+    {
+      "name": "shipping method on the converted order (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d1}/edit/shipping-methods",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"shipping_option_id": "so_missing"}
+    },
+    {
+      "name": "update the draft with an item (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${d2}",
+      "headers": {"authorization": "Bearer ${admin}"},
+      "body": {"metadata": {"src": "writes"}}
+    }
+  ]
+}
