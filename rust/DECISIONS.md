@@ -220,3 +220,11 @@ it stops only for a decision that is the user's.
 Consequences: Open questions 1, 2, 4 and 8 of [MAP.md](MAP.md) are decided. The port is done when
 the fallback log stays empty for every recorded case and scenario, and Node can be switched off.
 
+
+## ADR-024: Medusa Enterprise modules are out of scope
+Status: accepted (2026-12-06)
+Context: `@medusajs/rbac`, `@medusajs/audit` and `@medusajs/auth-oidc` are Medusa Enterprise Edition:
+proprietary, loaded only with a Medusa license key, so they cannot be recorded or checked here.
+Decision: ADR-023 covers Medusa's open source (MIT) code. For those modules rustdusa answers as a
+Medusa without them installed; a store that installs one gets those requests forwarded.
+Consequences: Validation without Node (ADR-014) is for a store without Enterprise modules.
