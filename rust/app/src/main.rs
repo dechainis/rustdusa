@@ -1072,6 +1072,15 @@ fn router(state: Shared) -> Router {
             "/admin/layouts/{zone}/configuration",
             read(admin::misc_reads::layout_configuration),
         )
+        // admin workflow executions: async step results (batch 6)
+        .route(
+            "/admin/workflows-executions/{workflow_id}/steps/success",
+            write("POST", admin::workflow_execution_writes::step),
+        )
+        .route(
+            "/admin/workflows-executions/{workflow_id}/steps/failure",
+            write("POST", admin::workflow_execution_writes::step),
+        )
         .fallback(forward)
         .with_state(state)
 }

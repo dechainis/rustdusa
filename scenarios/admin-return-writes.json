@@ -1,0 +1,558 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 4,
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "create cart",
+   "method": "POST",
+   "path": "/store/carts",
+   "body": {
+    "region_id": "${region}"
+   },
+   "capture": {
+    "cart": "cart.id"
+   }
+  },
+  {
+   "name": "add item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "add second item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_b}",
+    "quantity": 2
+   }
+  },
+  {
+   "name": "email and addresses",
+   "method": "POST",
+   "path": "/store/carts/${cart}",
+   "body": {
+    "email": "checkout@example.com",
+    "shipping_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de",
+     "phone": "+49 30 000000"
+    },
+    "billing_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de"
+    }
+   }
+  },
+  {
+   "name": "admin login",
+   "method": "POST",
+   "path": "/auth/user/emailpass",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   }
+  },
+  {
+   "name": "a shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "option": "shipping_options.0.id"
+   }
+  },
+  {
+   "name": "choose a method",
+   "method": "POST",
+   "path": "/store/carts/${cart}/shipping-methods",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "create payment collection",
+   "method": "POST",
+   "path": "/store/payment-collections",
+   "body": {
+    "cart_id": "${cart}"
+   },
+   "capture": {
+    "collection": "payment_collection.id"
+   }
+  },
+  {
+   "name": "create payment session",
+   "method": "POST",
+   "path": "/store/payment-collections/${collection}/payment-sessions",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "complete",
+   "method": "POST",
+   "path": "/store/carts/${cart}/complete",
+   "capture": {
+    "order": "order.id",
+    "item_a": "order.items.0.id",
+    "item_b": "order.items.1.id"
+   }
+  },
+  {
+   "name": "fulfill the order",
+   "method": "POST",
+   "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     },
+     {
+      "id": "${item_b}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "a return reason",
+   "method": "POST",
+   "path": "/admin/return-reasons",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "value": "too-big",
+    "label": "Too big"
+   },
+   "capture": {
+    "reason": "return_reason.id"
+   }
+  },
+  {
+   "name": "begin a return",
+   "method": "POST",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "description": "by phone"
+   },
+   "capture": {
+    "ret": "return.id"
+   }
+  },
+  {
+   "name": "request an item not in the order",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "ordli_missing",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "request more than fulfilled",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "request an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "scratched"
+     }
+    ]
+   }
+  },
+  {
+   "name": "request a second item with a reason",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_b}",
+      "quantity": 1,
+      "reason_id": "${reason}",
+      "description": "big"
+     }
+    ]
+   }
+  },
+  {
+   "name": "update the return",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "metadata": {
+     "k": "v"
+    },
+    "no_notification": true
+   }
+  },
+  {
+   "name": "the change",
+   "method": "GET",
+   "path": "/admin/orders/${order}/changes?fields=id,actions.id,actions.action,actions.details",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "act_a": "order_changes.1.actions.0.id"
+   }
+  },
+  {
+   "name": "update an item request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 1,
+    "internal_note": "dented"
+   }
+  },
+  {
+   "name": "update a missing action",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 1
+   }
+  },
+  {
+   "name": "remove an item request",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "request it again",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm the request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "request items once confirmed",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "begin receiving",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "description": "at the desk"
+   }
+  },
+  {
+   "name": "receive an item not in the return",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "ordli_missing",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "receive more than requested",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "request items on a receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "receive an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "dismiss an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/dismiss-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_b}",
+      "quantity": 1,
+      "internal_note": "broken"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the receive change",
+   "method": "GET",
+   "path": "/admin/orders/${order}/changes?fields=id,status,actions.id,actions.action",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "recv": "order_changes.2.actions.0.id"
+   }
+  },
+  {
+   "name": "update the received item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "ok"
+   }
+  },
+  {
+   "name": "update the received quantity only",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 1
+   }
+  },
+  {
+   "name": "update a received item as a request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "x"
+   }
+  },
+  {
+   "name": "cancel the receive",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the receive again",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin receiving again",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "receive both items",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     },
+     {
+      "id": "${item_b}",
+      "quantity": 1
+     }
+    ]
+   },
+   "capture": {
+    "recv2": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "remove a received item",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive-items/${recv2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the receive with a removed item",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the return",
+   "method": "GET",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}

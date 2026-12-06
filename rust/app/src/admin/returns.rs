@@ -19,8 +19,9 @@
 //! write (`throwIfIsCancelled` on the order then the return, `throwIfOrderChangeIsNotActive`)
 //! where the source was read for each route. `DELETE /admin/returns/:id/request`
 //! (`cancelReturnRequestWorkflow`) is ported in full for a return whose change holds no shipping
-//! method. Everything else (the order previews of the order change engine, `order` answers with
-//! totals, receiving, confirming) goes to Medusa.
+//! method. The order change routes past their refusals (items requested, received, dismissed,
+//! their actions, the return's update, the receive's cancel) are [`super::return_writes`]; the
+//! rest (begin, confirm, cancel, shipping: `order` answers with totals, new versions) is Medusa's.
 //!
 //! The order change checks here (the active change of a return, the canceled order and return)
 //! are the generic guard of every order change workflow (claims, exchanges, order edits share
@@ -151,7 +152,7 @@ pub async fn one(
     req: Request<Body>,
 ) -> Response {
     if req.method() == Method::POST {
-        return guarded(state, req, id, Schema::Update, Guard::None).await;
+        return super::return_writes::update(state, req, id).await;
     }
     if req.method() != Method::GET {
         return state.upstream.forward(req).await;
@@ -178,6 +179,20 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
     let Some(order_id) = found else {
         return Ok(Some(not_found("Return", id)));
     };
+    Ok(fetch_return(db, id, &order_id, node)
+        .await?
+        .and_then(|row| reply(StatusCode::OK, json!({ "return": row }))))
+}
+
+/// The return as the reads answer it with `node`, for a return known to exist; `None` for one
+/// this port declines (see [`UNCHECKED`]). The order change routes answer with it too
+/// ([`super::return_writes`]).
+pub(super) async fn fetch_return(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     if sqlx::query_scalar::<_, bool>(UNCHECKED)
         .bind([id])
         .fetch_one(db)
@@ -197,11 +212,11 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
     place_item_references(&mut row);
     if let Some(Value::Array(items)) = row.get_mut("items")
         && !items.is_empty()
-        && !with_details(db, &order_id, items).await?
+        && !with_details(db, order_id, items).await?
     {
         return Ok(None);
     }
-    Ok(reply(StatusCode::OK, json!({ "return": row })))
+    Ok(Some(row))
 }
 
 /// Where Medusa writes a return item's to-one references (`*items`): `reason`, then `item`, right
@@ -362,7 +377,7 @@ fn fits(v: &Value, ty: Ty) -> bool {
 
 /// The body a write route validates.
 #[derive(Clone, Copy)]
-enum Schema {
+pub(super) enum Schema {
     /// `AdminPostReturnsReqSchema` (`POST /admin/returns`).
     Begin,
     /// `AdminPostReturnsReturnReqSchema` (`POST /admin/returns/:id`).
@@ -434,7 +449,7 @@ impl Schema {
 
     /// The body when the validator surely takes it: a JSON object for a POST, nothing for a
     /// DELETE.
-    fn body(self, parts: &Parts, body: &[u8]) -> Option<Map<String, Value>> {
+    pub(super) fn body(self, parts: &Parts, body: &[u8]) -> Option<Map<String, Value>> {
         if let Schema::Empty = self {
             return body.is_empty().then(Map::new);
         }
@@ -445,7 +460,7 @@ impl Schema {
 
 /// What a write route checks before it writes, past the return's 404, as far as ported.
 #[derive(Clone, Copy, PartialEq)]
-enum Guard {
+pub(super) enum Guard {
     /// Nothing more (the rest is left to Medusa).
     None,
     /// `cancelReturnWorkflow`: `throwIfIsCancelled(return)`.
@@ -459,7 +474,7 @@ enum Guard {
 
 /// Whether a write may be answered here: a plain bearer token of an admin user, no cookie, no
 /// query string (the routes validate `fields` and filters there, not checked here).
-async fn servable(state: &Shared, parts: &Parts) -> bool {
+pub(super) async fn servable(state: &Shared, parts: &Parts) -> bool {
     !parts.headers.contains_key(header::COOKIE)
         && parts.uri.query().is_none_or(str::is_empty)
         && admin_user(state, &parts.headers).await.is_some()
@@ -483,7 +498,7 @@ async fn guarded(
 
 /// The refusals of a `:id` write route, in the order its workflow checks them; `Ok(None)` once
 /// the workflow would go on to write.
-async fn refuse(
+pub(super) async fn refuse(
     state: &Shared,
     parts: &Parts,
     body: &Bytes,
@@ -502,7 +517,7 @@ async fn refuse(
 }
 
 /// What [`checked`] found.
-enum Checked {
+pub(super) enum Checked {
     /// The answer of a refusal.
     Refused(Response),
     /// The workflow goes on (to Medusa), with the return's order id.
@@ -511,7 +526,7 @@ enum Checked {
 
 /// The return's 404 and the checks of `guard`; `Ok(None)` for data not checked here (a return
 /// whose order is gone).
-async fn checked(db: &sqlx::PgPool, id: &str, guard: Guard) -> Result<Checked, sqlx::Error> {
+pub(super) async fn checked(db: &sqlx::PgPool, id: &str, guard: Guard) -> Result<Checked, sqlx::Error> {
     let found: Option<(String, bool)> = sqlx::query_as(
         "select order_id, canceled_at is not null from \"return\" where id = $1 and deleted_at is null",
     )
@@ -570,7 +585,7 @@ async fn checked(db: &sqlx::PgPool, id: &str, guard: Guard) -> Result<Checked, s
 
 /// The return's order changes the workflows read as its active one (`status` pending or
 /// requested), with whether each has been confirmed, declined or canceled.
-async fn active_changes(
+pub(super) async fn active_changes(
     db: &sqlx::PgPool,
     order_id: &str,
     return_id: &str,
@@ -632,28 +647,38 @@ macro_rules! post_route {
 }
 
 post_route!(cancel, Schema::NoNotification, Guard::ReturnCanceled);
-post_route!(request_items, Schema::RequestItems, Guard::Change);
-post_route!(receive_items, Schema::ReceiveItems, Guard::Change);
-post_route!(dismiss_items, Schema::ReceiveItems, Guard::Change);
+/// `POST /admin/returns/:id/request-items`, `receive-items` and `dismiss-items`: see
+/// [`super::return_writes`].
+macro_rules! items_route {
+    ($name:ident, $kind:expr) => {
+        pub async fn $name(
+            State(state): State<Shared>,
+            Path(id): Path<String>,
+            req: Request<Body>,
+        ) -> Response {
+            super::return_writes::add_items(state, req, id, $kind).await
+        }
+    };
+}
+
+items_route!(request_items, super::return_writes::Kind::Request);
+items_route!(receive_items, super::return_writes::Kind::Receive);
+items_route!(dismiss_items, super::return_writes::Kind::Dismiss);
 post_route!(shipping_method, Schema::Shipping, Guard::None);
 post_route!(confirm_receive, Schema::NoNotification, Guard::None);
 
 /// `POST` and `DELETE` on an `:action_id` route (`request-items`, `receive-items`,
-/// `dismiss-items`, `shipping-method`): only the return's 404.
+/// `dismiss-items`): [`super::return_writes::item_action`].
 // ported: POST, DELETE
 pub async fn item_action(
     State(state): State<Shared>,
-    Path((id, _action)): Path<(String, String)>,
+    Path((id, action)): Path<(String, String)>,
     req: Request<Body>,
 ) -> Response {
-    let schema = if req.method() == Method::DELETE {
-        Schema::Empty
-    } else if req.method() == Method::POST {
-        Schema::ItemAction
-    } else {
-        return state.upstream.forward(req).await;
-    };
-    guarded(state, req, id, schema, Guard::None).await
+    if req.method() == Method::POST || req.method() == Method::DELETE {
+        return super::return_writes::item_action(state, req, id, action).await;
+    }
+    state.upstream.forward(req).await
 }
 
 // ported: POST, DELETE
@@ -684,7 +709,7 @@ pub async fn receive(
         return guarded(state, req, id, Schema::Receive, Guard::Canceled).await;
     }
     if req.method() == Method::DELETE {
-        return guarded(state, req, id, Schema::Empty, Guard::None).await;
+        return super::return_writes::cancel_receive(state, req, id).await;
     }
     state.upstream.forward(req).await
 }
