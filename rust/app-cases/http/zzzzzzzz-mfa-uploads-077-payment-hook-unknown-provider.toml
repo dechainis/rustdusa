@@ -1,0 +1,18 @@
+[request]
+method = "POST"
+path = "/hooks/payment/stripe"
+body = '{"type": "payment_intent.succeeded"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-security-policy = "frame-ancestors 'self'"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

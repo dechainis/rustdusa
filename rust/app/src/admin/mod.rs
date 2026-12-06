@@ -21,6 +21,7 @@ pub mod api_keys;
 pub mod campaign_promotions;
 pub mod currencies;
 pub mod draft_orders;
+pub mod files_exports;
 pub mod fulfillment_set_writes;
 pub mod fulfillments;
 pub mod layouts;
