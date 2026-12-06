@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected: 'calculated, flat' for field 'price_type', but got: 'bad'; Field 'prices, 0, currency_code' is required"}

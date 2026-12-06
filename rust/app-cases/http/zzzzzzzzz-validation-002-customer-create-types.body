@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'string' for field 'email', got: '1'; Expected type: 'string' for field 'first_name', got: '[object Object]'; Expected type: 'string' for field 'last_name', got: 'true'"}

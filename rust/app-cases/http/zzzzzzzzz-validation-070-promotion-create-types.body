@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'string' for field 'code', got: '1'; Expected: 'standard, buyget' for field 'type', but got: 'x'; Expected type: 'number' for field 'application_method, value', got: '1'"}

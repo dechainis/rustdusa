@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected type: 'string' for field 'title', got: '1'; Expected type: 'array' for field 'images', got: 'a'; Expected: 'draft, proposed, published, rejected' for field 'status', but got: 'live'"}
