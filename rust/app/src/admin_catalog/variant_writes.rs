@@ -16,7 +16,8 @@
 //!   dismissed (`Link...detached`), the price set and its prices soft deleted by the link's cascade
 //!   (`pricing.price-set.deleted`, `pricing.price.deleted`), the inventory item soft deleted
 //!   (`inventory.inventory-item.deleted`, `inventory-item.deleted`), then the variant
-//!   (`product.product-variant.deleted`, `product-variant.deleted`); its option rows stay.
+//!   (`product.product-variant.deleted`, `product-variant.deleted`); its option rows stay. A
+//!   variant that does not manage inventory keeps its item (at most one); only the link goes.
 //!   Answered `{ id, object: "variant", deleted: true, parent: <the product> }`.
 //! - `POST /admin/products/:id/variants/:variant_id/inventory-items`: links an inventory item to
 //!   a variant ([`link_item`]).
@@ -26,11 +27,12 @@
 //! title, or no option; a value the product does not allow, a missing option, a combination a
 //! live variant already has, a SKU taken (Medusa's 400s); a variant of another product, unknown
 //! or deleted; a variant with images, several or no price sets, prices with rules, an inventory
-//! item shared, stocked or reserved, several items, items on a variant that does not manage
-//! inventory, or any soft deleted link row; a query other than `fields`.
+//! item shared, stocked or reserved, several items, or any soft deleted link row; a query other
+//! than `fields`. The batch routes reuse [`prepare_variant`] and [`delete_variant_rows`]
+//! ([`super::product_batches`]).
 
 use super::catalog_writes::{Published, now, object_body, prelude};
-use super::product_writes::{NewOption, answer, answer_node, variant_input, write_variants};
+use super::product_writes::{NewOption, NewVariant, answer, answer_node, variant_input, write_variants};
 use super::products::products;
 use crate::store::{is_id, reply};
 use crate::{Shared, auth_routes, medusa_http};
@@ -200,6 +202,29 @@ async fn add_variant(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
+    let Some((variant, chosen)) = prepare_variant(&mut tx, product, &Value::Object(body)).await?
+    else {
+        return Ok(None);
+    };
+    let mut published = Published::new();
+    let ids = write_variants(&mut tx, &mut published, product, &[variant], &[chosen]).await?;
+    tx.commit().await?;
+    for id in &ids {
+        published.workflow("product-variant.created", id);
+    }
+    published.emit(events, "variant added").await;
+    answer(state, product, &node).await
+}
+
+/// The checks of `createProductVariantsWorkflow` for one new variant of a live product, inside
+/// the caller's transaction: the variant read from `body` and the ids of the values it names, or
+/// `None` when the product, the body or the data hold a case left to Medusa (its errors
+/// included).
+pub(super) async fn prepare_variant(
+    tx: &mut sqlx::PgConnection,
+    product: &str,
+    body: &Value,
+) -> Result<Option<(NewVariant, Vec<String>)>, sqlx::Error> {
     let live: bool = sqlx::query_scalar(
         "select exists(select 1 from product where id = $1 and deleted_at is null) \
          and not exists(select 1 from product_product_option where product_id = $1 \
@@ -256,7 +281,7 @@ async fn add_variant(
             return Ok(None);
         }
     }
-    let Some(variant) = variant_input(&Value::Object(body), &options) else {
+    let Some(variant) = variant_input(body, &options) else {
         return Ok(None);
     };
     let chosen: Vec<String> = variant
@@ -294,14 +319,7 @@ async fn add_variant(
     if exists || taken {
         return Ok(None);
     }
-    let mut published = Published::new();
-    let ids = write_variants(&mut tx, &mut published, product, &[variant], &[chosen]).await?;
-    tx.commit().await?;
-    for id in &ids {
-        published.workflow("product-variant.created", id);
-    }
-    published.emit(events, "variant added").await;
-    answer(state, product, &node).await
+    Ok(Some((variant, chosen)))
 }
 
 async fn delete_variant(
@@ -320,6 +338,52 @@ async fn delete_variant(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
+    let mut published = Published::new();
+    let Some(item) = delete_variant_rows(&mut tx, &mut published, product, id).await? else {
+        return Ok(None);
+    };
+    tx.commit().await?;
+    if let Some(item) = &item {
+        published.workflow("inventory-item.deleted", item);
+    }
+    published.workflow("product-variant.deleted", id);
+    published.emit(events, "variant deleted").await;
+
+    let parent = products(&state.db, &[product.to_owned()], &node)
+        .await?
+        .and_then(|mut p| p.pop());
+    Ok(Some(
+        parent
+            .and_then(|p| {
+                reply(
+                    StatusCode::OK,
+                    json!({ "id": id, "object": "variant", "deleted": true, "parent": p }),
+                )
+            })
+            .unwrap_or_else(|| {
+                medusa_http::json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &json!({ "code": "unknown_error", "type": "unknown_error",
+                             "message": "An unknown error occurred." }),
+                )
+            }),
+    ))
+}
+
+/// What `deleteProductVariantsWorkflow` writes for one live variant of a live product, inside the
+/// caller's transaction, with its module events: the variant's links dismissed, its price set and
+/// prices soft deleted by the link's cascade, its inventory item soft deleted when the variant
+/// manages inventory and is the item's only variant, then the variant soft deleted (a product's
+/// delete cascades to its variants with the same rows and events). A variant that does not
+/// manage inventory keeps its item; only the link goes. Returns the deleted inventory item, if
+/// any (its workflow event is the caller's), or `None` when the variant holds a case left to
+/// Medusa.
+pub(super) async fn delete_variant_rows(
+    tx: &mut sqlx::PgConnection,
+    published: &mut Published,
+    product: &str,
+    id: &str,
+) -> Result<Option<Option<String>>, sqlx::Error> {
     let row = sqlx::query(
         "select v.manage_inventory, \
            (select count(*) from product_variant_product_image i where i.variant_id = v.id) as images, \
@@ -352,14 +416,11 @@ async fn delete_variant(
     let sets: Vec<String> = row.get("sets");
     let item_links: Vec<String> = row.get("item_links");
     let items: Vec<String> = row.get("items");
-    if images > 0
-        || dead > 0
-        || sets.len() != 1
-        || items.len() > 1
-        || (!manage && !items.is_empty())
-    {
+    if images > 0 || dead > 0 || sets.len() != 1 || items.len() > 1 {
         return Ok(None);
     }
+    // `deleteInventoryItemWorkflow` runs on the items of a variant that manages inventory.
+    let deleted_item = items.first().filter(|_| manage).cloned();
     let set = &sets[0];
     let set_ok: bool = sqlx::query_scalar(
         "select exists(select 1 from price_set where id = $1 and deleted_at is null) \
@@ -374,7 +435,7 @@ async fn delete_variant(
     if !set_ok {
         return Ok(None);
     }
-    if let Some(item) = items.first() {
+    if let Some(item) = &deleted_item {
         let item_ok: bool = sqlx::query_scalar(
             "select exists(select 1 from inventory_item where id = $1 and deleted_at is null) \
              and not exists(select 1 from product_variant_inventory_item l \
@@ -396,7 +457,6 @@ async fn delete_variant(
             .fetch_all(&mut *tx)
             .await?;
 
-    let mut published = Published::new();
     // removeRemoteLinkStep: the variant's links, and what their cascade deletes.
     let link_at = now();
     sqlx::query(
@@ -457,7 +517,7 @@ async fn delete_variant(
         );
     }
     // deleteInventoryItemWorkflow.
-    if let Some(item) = items.first() {
+    if let Some(item) = &deleted_item {
         sqlx::query("update inventory_item set updated_at = $2, deleted_at = $2 where id = $1")
             .bind(item)
             .bind(now())
@@ -483,30 +543,5 @@ async fn delete_variant(
         "deleted",
         id,
     );
-    tx.commit().await?;
-    if let Some(item) = items.first() {
-        published.workflow("inventory-item.deleted", item);
-    }
-    published.workflow("product-variant.deleted", id);
-    published.emit(events, "variant deleted").await;
-
-    let parent = products(&state.db, &[product.to_owned()], &node)
-        .await?
-        .and_then(|mut p| p.pop());
-    Ok(Some(
-        parent
-            .and_then(|p| {
-                reply(
-                    StatusCode::OK,
-                    json!({ "id": id, "object": "variant", "deleted": true, "parent": p }),
-                )
-            })
-            .unwrap_or_else(|| {
-                medusa_http::json(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    &json!({ "code": "unknown_error", "type": "unknown_error",
-                             "message": "An unknown error occurred." }),
-                )
-            }),
-    ))
+    Ok(Some(deleted_item))
 }

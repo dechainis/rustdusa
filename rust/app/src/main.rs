@@ -667,19 +667,19 @@ fn router(state: Shared) -> Router {
                 admin_catalog::product_writes::create,
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/products/{id}",
-            // ported: GET, POST
             axum::routing::any(admin_catalog::product_writes::product),
         )
+        // ported: GET, POST
         .route(
             "/admin/products/{id}/variants",
-            // ported: GET, POST
             axum::routing::any(admin_catalog::variant_writes::variants),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/products/{id}/variants/{variant_id}",
-            // ported: GET, POST, DELETE
             axum::routing::any(admin_catalog::product_writes::variant),
         )
         .route(
@@ -1299,6 +1299,36 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/order-edits/{id}/shipping-method/{action_id}",
             axum::routing::any(admin::order_rest::edit_shipping_method_action),
+        )
+        // admin products: deletes, batches, variant inventory links and images
+        .route(
+            "/admin/products/batch",
+            write("POST", admin_catalog::product_batches::products_batch),
+        )
+        .route(
+            "/admin/products/{id}/variants/batch",
+            write("POST", admin_catalog::product_batches::variants_batch),
+        )
+        .route(
+            "/admin/products/{id}/variants/inventory-items/batch",
+            write("POST", admin_catalog::product_batches::inventory_items_batch),
+        )
+        .route(
+            "/admin/products/{id}/options/batch",
+            write("POST", admin_catalog::product_batches::options_batch),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/products/{id}/variants/{variant_id}/inventory-items/{inventory_item_id}",
+            axum::routing::any(admin_catalog::product_batches::inventory_item_link),
+        )
+        .route(
+            "/admin/products/{id}/images/{image_id}/variants/batch",
+            write("POST", admin_catalog::product_batches::image_variants_batch),
+        )
+        .route(
+            "/admin/products/{id}/variants/{variant_id}/images/batch",
+            write("POST", admin_catalog::product_batches::variant_images_batch),
         )
         .fallback(forward)
         .with_state(state)

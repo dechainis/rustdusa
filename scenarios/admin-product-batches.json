@@ -1,0 +1,1036 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "product A create",
+      "method": "POST",
+      "path": "/admin/products?fields=id,variants.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Batch A",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "A S",
+            "sku": "SCN-BATCH-A-S",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "pa": "product.id",
+        "va": "product.variants.0.id"
+      }
+    },
+    {
+      "name": "variant A default item",
+      "method": "GET",
+      "path": "/admin/products/${pa}/variants/${va}?fields=id,inventory_items.inventory_item_id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "ia": "variant.inventory_items.0.inventory_item_id"
+      }
+    },
+    {
+      "name": "inventory item X",
+      "method": "POST",
+      "path": "/admin/inventory-items?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "sku": "SCN-BATCH-X",
+        "title": "X"
+      },
+      "capture": {
+        "ix": "inventory_item.id"
+      }
+    },
+    {
+      "name": "link X",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "inventory_item_id": "${ix}",
+        "required_quantity": 1
+      }
+    },
+    {
+      "name": "link update",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}?fields=id,title,inventory_items.inventory_item_id,inventory_items.required_quantity",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 3
+      }
+    },
+    {
+      "name": "link update default fields",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 4
+      }
+    },
+    {
+      "name": "link update, other product in the path",
+      "method": "POST",
+      "path": "/admin/products/prod_01SCENARIOOTHERPRODUCT00000/variants/${va}/inventory-items/${ix}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 2
+      }
+    },
+    {
+      "name": "link update, no link (404)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/iitem_01SCENARIONOLINK0000000000?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 2
+      }
+    },
+    {
+      "name": "link update, fraction (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 1.5
+      }
+    },
+    {
+      "name": "link dismiss",
+      "method": "DELETE",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}?fields=id,title,inventory_items.inventory_item_id,inventory_items.required_quantity",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "link dismiss again",
+      "method": "DELETE",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "link dismiss, unknown variant",
+      "method": "DELETE",
+      "path": "/admin/products/${pa}/variants/variant_01SCENARIONOVARIANT00000000/inventory-items/${ix}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "link update, dismissed (404)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/${va}/inventory-items/${ix}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "required_quantity": 2
+      }
+    },
+    {
+      "name": "links batch create on a dismissed link",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch update",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch update two",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 6
+          },
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ia}",
+            "required_quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch delete",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch delete, nothing left",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch empty",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "links batch update, no link (404)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch create two, one for an unknown variant",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "variant_id": "variant_01SCENARIONOVARIANT00000000",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 1
+          },
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}",
+            "required_quantity": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch create and delete",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ia}",
+            "required_quantity": 1
+          }
+        ],
+        "delete": [
+          {
+            "variant_id": "variant_01SCENARIONOVARIANT00000000",
+            "inventory_item_id": "${ix}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "links batch delete two live (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/inventory-items/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ia}"
+          },
+          {
+            "variant_id": "${va}",
+            "inventory_item_id": "${ix}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant A after links",
+      "method": "GET",
+      "path": "/admin/products/${pa}/variants/${va}?fields=id,title,inventory_items.inventory_item_id,inventory_items.required_quantity",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "variants batch create",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "title": "A M",
+            "sku": "SCN-BATCH-A-M",
+            "options": {
+              "Size": "M"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 11
+              },
+              {
+                "currency_code": "usd",
+                "amount": 13
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "vm": "created.0.id"
+      }
+    },
+    {
+      "name": "variants batch update title",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch?fields=id,title,sku",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "id": "${vm}",
+            "title": "A M 2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "variants batch update, no change (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "id": "${vm}",
+            "title": "A M 2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "variants batch delete",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "${vm}"
+        ]
+      }
+    },
+    {
+      "name": "variants batch delete again",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "${vm}"
+        ]
+      }
+    },
+    {
+      "name": "variants batch delete unknown",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "variant_01SCENARIONOVARIANT00000000"
+        ]
+      }
+    },
+    {
+      "name": "variants batch empty",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "variants batch create two (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/variants/batch?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "title": "A S 2",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 12
+              }
+            ]
+          },
+          {
+            "title": "A S 3",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 12
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "options batch create",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.id,options.title,options.is_exclusive,options.values.value",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          {
+            "title": "Scenario Batch Color",
+            "values": [
+              "Red"
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "oc": "product.options.1.id"
+      }
+    },
+    {
+      "name": "global option create",
+      "method": "POST",
+      "path": "/admin/product-options?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Batch Global",
+        "values": [
+          "G1"
+        ]
+      },
+      "capture": {
+        "og": "product_option.id"
+      }
+    },
+    {
+      "name": "options batch add existing",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.id,options.title,options.is_exclusive,options.values.value",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${og}"
+        ]
+      }
+    },
+    {
+      "name": "options batch add existing again (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${og}"
+        ]
+      }
+    },
+    {
+      "name": "options batch remove",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${og}"
+        ]
+      }
+    },
+    {
+      "name": "options batch remove created",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${oc}"
+        ]
+      }
+    },
+    {
+      "name": "options batch add, remove unlinked (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id,options.title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${og}"
+        ],
+        "remove": [
+          "${oc}"
+        ]
+      }
+    },
+    {
+      "name": "options batch add two (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          {
+            "title": "Scenario Batch T1",
+            "values": [
+              "x"
+            ]
+          },
+          {
+            "title": "Scenario Batch T2",
+            "values": [
+              "y"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "options batch empty (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pa}/options/batch?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "products batch create",
+      "method": "POST",
+      "path": "/admin/products/batch?fields=id,title,handle,status,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "title": "Scenario Batch B",
+            "options": [
+              {
+                "title": "Size",
+                "values": [
+                  "S"
+                ]
+              }
+            ],
+            "variants": [
+              {
+                "title": "B S",
+                "options": {
+                  "Size": "S"
+                },
+                "prices": [
+                  {
+                    "currency_code": "eur",
+                    "amount": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "pb": "created.0.id"
+      }
+    },
+    {
+      "name": "products batch update",
+      "method": "POST",
+      "path": "/admin/products/batch?fields=id,title,subtitle,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "update": [
+          {
+            "id": "${pb}",
+            "title": "Scenario Batch B 2",
+            "subtitle": "sub",
+            "status": "published"
+          }
+        ]
+      }
+    },
+    {
+      "name": "products batch delete",
+      "method": "POST",
+      "path": "/admin/products/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "${pb}"
+        ]
+      }
+    },
+    {
+      "name": "products batch delete again",
+      "method": "POST",
+      "path": "/admin/products/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "${pb}"
+        ]
+      }
+    },
+    {
+      "name": "products batch empty",
+      "method": "POST",
+      "path": "/admin/products/batch?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "products batch create and update (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/batch?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "create": [
+          {
+            "title": "Scenario Batch D",
+            "options": [
+              {
+                "title": "Size",
+                "values": [
+                  "S"
+                ]
+              }
+            ],
+            "variants": [
+              {
+                "title": "D S",
+                "options": {
+                  "Size": "S"
+                },
+                "prices": [
+                  {
+                    "currency_code": "eur",
+                    "amount": 5
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "update": [
+          {
+            "id": "${pa}",
+            "title": "Scenario Batch A 2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "product C create",
+      "method": "POST",
+      "path": "/admin/products?fields=id,variants.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Batch C",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S",
+              "M"
+            ]
+          }
+        ],
+        "sales_channels": [
+          {
+            "id": "sc_01M91AJXH3YB8SKXKYH28J7ZC4"
+          }
+        ],
+        "shipping_profile_id": "sp_01M91AJVVSE6T5EG50MM8YN670",
+        "variants": [
+          {
+            "title": "C S",
+            "sku": "SCN-BATCH-C-S",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 20
+              },
+              {
+                "currency_code": "usd",
+                "amount": 22
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "pc": "product.id",
+        "vc": "product.variants.0.id"
+      }
+    },
+    {
+      "name": "product C second variant",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants?fields=id,variants.id,variants.title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "C M",
+        "options": {
+          "Size": "M"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 21
+          }
+        ]
+      }
+    },
+    {
+      "name": "product C variants",
+      "method": "GET",
+      "path": "/admin/products/${pc}/variants?fields=id,title&order=title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "vc2": "variants.0.id"
+      }
+    },
+    {
+      "name": "product C image (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pc}?fields=id,images.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "images": [
+          {
+            "url": "http://example.com/scenario-c.png"
+          }
+        ]
+      },
+      "capture": {
+        "img": "product.images.0.id"
+      }
+    },
+    {
+      "name": "image variants batch add",
+      "method": "POST",
+      "path": "/admin/products/${pc}/images/${img}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${vc}",
+          "${vc2}"
+        ]
+      }
+    },
+    {
+      "name": "image variants batch remove",
+      "method": "POST",
+      "path": "/admin/products/${pc}/images/${img}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${vc2}"
+        ]
+      }
+    },
+    {
+      "name": "variant images batch remove",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/${vc}/images/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${img}"
+        ]
+      }
+    },
+    {
+      "name": "variant images batch add",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/${vc2}/images/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${img}"
+        ]
+      }
+    },
+    {
+      "name": "variant images batch add again (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/${vc2}/images/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "add": [
+          "${img}"
+        ]
+      }
+    },
+    {
+      "name": "variant images batch remove",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/${vc2}/images/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "remove": [
+          "${img}"
+        ]
+      }
+    },
+    {
+      "name": "variant images batch empty (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/${vc2}/images/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "product delete, unknown id",
+      "method": "DELETE",
+      "path": "/admin/products/prod_01SCENARIONOPRODUCT00000000",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product C variant M delete",
+      "method": "POST",
+      "path": "/admin/products/${pc}/variants/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "delete": [
+          "${vc2}"
+        ]
+      }
+    },
+    {
+      "name": "product C delete",
+      "method": "DELETE",
+      "path": "/admin/products/${pc}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product C delete again",
+      "method": "DELETE",
+      "path": "/admin/products/${pc}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product C read after delete",
+      "method": "GET",
+      "path": "/admin/products/${pc}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product A delete, dismissed links (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/products/${pa}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
