@@ -1717,7 +1717,10 @@ write("a-orders.jsonl", [
 # rule), SHIPFREE deleted. The rule batches add rules to PCT10 only, one rule per request (rules
 # made in one millisecond get ULIDs in no stable order, and the answer lists them by id). Price
 # lists created by earlier files have ids no input can name: their prices, a promotion created and
-# given rules, and layouts written by Medusa are read in scenarios/promo-misc.json.
+# given rules, and layouts written by Medusa are read in scenarios/promo-misc.json. A batch that
+# fails inside the workflow makes Medusa add every existing rule of that type again (the delete
+# branch's compensation re-creates the rules it read, removed or not), in one millisecond: those
+# refusals go to ORDER15, which has no rules.
 PROMO_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
 V.update({
     "SALES_CHANNEL": first("sales_channel"),
@@ -1788,9 +1791,9 @@ write("zzzzzzz-promo-misc.jsonl", [
      {"create": [{"attribute": "region.id", "operator": "in", "values": ["${REGION}"]}]}),
     ("rules batch bad operator", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
      {"create": [{"attribute": "region.id", "operator": "like", "values": ["${REGION}"]}]}),
-    ("rules batch empty attribute", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+    ("rules batch empty attribute", "POST", "/admin/promotions/${PROMO_ORDER15}/rules/batch", PROMO_ADMIN,
      {"create": [{"attribute": "", "operator": "in", "values": ["${REGION}"]}]}),
-    ("rules batch update missing", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+    ("rules batch update missing", "POST", "/admin/promotions/${PROMO_ORDER15}/rules/batch", PROMO_ADMIN,
      {"update": [{"id": "prorul_missing", "values": ["x"]}]}),
     ("rules batch empty", "POST", f"{pr}/rules/batch", PROMO_ADMIN, {}),
     ("rules batch fields", "POST", f"{pr}/rules/batch?fields=id", PROMO_ADMIN,

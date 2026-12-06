@@ -89,6 +89,13 @@ Sources (under `node_modules/@medusajs/`):
   then `promotion.promotion-rule-value.created` per value, all grouped. No promotion row changes.
 - Answer: `refetchBatchRules`, the created rules by `remoteQuery` (ordered by id; values by the
   same index as above), `updated: []`, `deleted: { ids, object: "promotion-rule", deleted: true }`.
+- **Medusa bug, recorded:** when the workflow fails after the delete branch ran (an empty
+  `attribute`, an unknown rule id in `update`), that branch's compensation
+  (`removeRulesFromPromotionsStep`) adds back every rule of that type it read before removing,
+  removed or not: each failed batch duplicates all of the promotion's rules (in one millisecond,
+  so their ids sort in no stable order). For target rules the compensation even calls
+  `addPromotionBuyRules`. The recorded refusals use a promotion without rules.
+- `?fields=...` on a batch: `400 "Invalid request: Unrecognized fields: 'fields'"`.
 - Ported: create only (target rules and rules). Forwarded: buy rules, update, delete, `fields`,
   errors.
 

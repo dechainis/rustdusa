@@ -1,0 +1,1 @@
+{"rules":[{"label":"Quantity of items promotion will apply to","field_type":"number","required":true,"disguised":true,"operators":[{"id":"eq","value":"eq","label":"Equals"}],"attribute":"apply_to_quantity","attribute_label":"Quantity of items promotion will apply to","operator":"eq","operator_label":"Equals"}]}

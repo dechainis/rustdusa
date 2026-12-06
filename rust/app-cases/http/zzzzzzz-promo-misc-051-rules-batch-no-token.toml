@@ -1,0 +1,20 @@
+[request]
+method = "POST"
+path = "/admin/promotions/promo_01M925J7H0KW31AF90V4AYF88V/rules/batch"
+body = '{"create": [{"attribute": "region.id", "operator": "in", "values": ["reg_01M91AJXKQWFGN88T26093YWRB"]}]}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
