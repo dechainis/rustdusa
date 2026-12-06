@@ -44,8 +44,9 @@
 //! the workflow raises (a handle or SKU taken, no options, a variant missing an option or naming
 //! an unknown value, two variants with the same values); a product without variants; repeated
 //! option titles, values, currencies or sales channels; an update that changes nothing, or of a
-//! product or variant that is not live. Deleting products and variants, adding variants, the
-//! option routes and the categories stay Medusa's. This assumes the plain workflows: no hook
+//! product or variant that is not live. Adding and deleting variants and the option routes are in
+//! [`super::variant_writes`] and [`super::product_options`]; deleting products and the categories
+//! stay Medusa's. This assumes the plain workflows: no hook
 //! handlers (`productsCreated`, `productVariantsCreated`...).
 
 use super::catalog_writes::{Published, now, nullable, object_body, prelude, string};

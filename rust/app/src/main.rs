@@ -774,6 +774,11 @@ fn router(state: Shared) -> Router {
             "/admin/products/{id}/options",
             read(admin_catalog::product_options::product_options),
         )
+        // ported: POST
+        .route(
+            "/admin/products/{id}/variants/{variant_id}/inventory-items",
+            axum::routing::any(admin_catalog::variant_writes::link_inventory_item),
+        )
         .fallback(forward)
         .with_state(state)
 }

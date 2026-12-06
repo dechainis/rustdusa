@@ -95,9 +95,9 @@
       }
     },
     {
-      "name": "option values read",
+      "name": "option value read",
       "method": "GET",
-      "path": "/admin/product-options/${o1}/values?fields=id,rank,*option",
+      "path": "/admin/product-options/${o1}/values/${v1}?fields=id,rank,*option",
       "headers": {
         "authorization": "Bearer ${admin}"
       }
@@ -391,6 +391,69 @@
         "vs": "variants.0.id",
         "vm": "variants.1.id",
         "vl": "variants.2.id"
+      }
+    },
+    {
+      "name": "inventory item create",
+      "method": "POST",
+      "path": "/admin/inventory-items?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "sku": "SCN-LAMP-BULB",
+        "title": "Bulb"
+      },
+      "capture": {
+        "item": "inventory_item.id"
+      }
+    },
+    {
+      "name": "variant link inventory item",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${vs}/inventory-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "inventory_item_id": "${item}",
+        "required_quantity": 2
+      }
+    },
+    {
+      "name": "variant link inventory item again (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${vs}/inventory-items?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "inventory_item_id": "${item}",
+        "required_quantity": 3
+      }
+    },
+    {
+      "name": "variant link unknown item (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${vl}/inventory-items?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "inventory_item_id": "iitem_missing",
+        "required_quantity": 1
+      }
+    },
+    {
+      "name": "variant link item fields",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${vl}/inventory-items?fields=id,title,manage_inventory",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "inventory_item_id": "${item}",
+        "required_quantity": 1
       }
     },
     {

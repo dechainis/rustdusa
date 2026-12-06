@@ -1779,5 +1779,11 @@ write("zzzzzzz-admin-product-options.jsonl", [
      {"title": "Again", "options": {"Size": "S"}, "prices": [{"currency_code": "eur", "amount": 1}]}),
     ("variant delete missing", "DELETE", "/admin/products/prod_missing/variants/variant_missing", PO_ADMIN, None),
     ("variant delete other product", "DELETE", f"/admin/products/{PO_PROD}/variants/{PO_VARIANT}", PO_ADMIN, None),
+    ("variant link item missing variant", "POST",
+     f"/admin/products/{PO_SHORTS}/variants/variant_missing/inventory-items?fields=id", PO_ADMIN,
+     {"inventory_item_id": "iitem_missing", "required_quantity": 1}),
+    ("variant link item bad quantity", "POST",
+     f"/admin/products/{PO_SHORTS}/variants/{PO_VARIANT}/inventory-items?fields=id", PO_ADMIN,
+     {"inventory_item_id": "iitem_missing", "required_quantity": "x"}),
     ("options list after", "GET", po + "?limit=50&fields=id,title,is_exclusive,values.value", PO_ADMIN, None),
 ])

@@ -87,9 +87,21 @@ the request's fields. Ported only for a variant with one live price set without 
 list prices, at most one inventory item that no other variant uses and that has no level or
 reservation, no images and no soft deleted link row.
 
+## Linking an inventory item to a variant
+
+`POST /admin/products/:id/variants/:variant_id/inventory-items` (`{ inventory_item_id,
+required_quantity }`) runs `createLinksWorkflow`: one `product_variant_inventory_item` row (the
+table's default dates) and `LinkProductVariantInventoryItem.attached`, then answers the variant as
+`refetchVariant` reads it (the same as `GET /admin/products/:id/variants/:variant_id`). The route
+checks neither the product in the path nor that the variant or the item exist: for an unknown
+variant Medusa still writes a link row and answers `200 {}` (a recorded case). Ported only for a
+live variant of that product and a live item never linked to it, with a whole quantity of at least
+1. Updating (`updateLinksWorkflow`) and dismissing the link (`dismissLinksWorkflow`, whose answer's
+`id` is the workflow's result) stay Medusa's.
+
 ## Left to Medusa
 
 Deleting products (it touches already deleted variants: `product.product-variant.updated` for a
 deleted variant, and deletes price sets without pricing events), the batch routes
-(`/admin/products/batch`, `/:id/variants/batch`, `/:id/options/batch`), a variant's inventory item
-routes, the image routes, import and export.
+(`/admin/products/batch`, `/:id/variants/batch`, `/:id/options/batch`,
+`/:id/variants/inventory-items/batch`), updating or dismissing a variant's inventory item link, the image routes, import and export.

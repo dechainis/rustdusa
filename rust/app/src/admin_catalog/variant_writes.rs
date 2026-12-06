@@ -18,6 +18,8 @@
 //!   (`inventory.inventory-item.deleted`, `inventory-item.deleted`), then the variant
 //!   (`product.product-variant.deleted`, `product-variant.deleted`); its option rows stay.
 //!   Answered `{ id, object: "variant", deleted: true, parent: <the product> }`.
+//! - `POST /admin/products/:id/variants/:variant_id/inventory-items`: links an inventory item to
+//!   a variant ([`link_item`]).
 //!
 //! Left to Medusa: everything [`super::product_writes`] leaves to it on a variant (other keys,
 //! `inventory_items`, rules); a product with soft deleted option pivots, two options with one
@@ -63,6 +65,112 @@ pub async fn variants(
         .await;
     }
     state.upstream.forward(req).await
+}
+
+/// `POST /admin/products/:id/variants/:variant_id/inventory-items`.
+pub async fn link_inventory_item(
+    State(state): State<Shared>,
+    Path((product, id)): Path<(String, String)>,
+    req: Request<Body>,
+) -> Response {
+    if req.method() != Method::POST {
+        return state.upstream.forward(req).await;
+    }
+    auth_routes::with_body(
+        state,
+        req,
+        "link inventory item",
+        |state, parts, body| async move { link_item(&state, &parts, &body, &product, &id).await },
+    )
+    .await
+}
+
+/// `createLinksWorkflow` with one variant–inventory item link: the link row (the table's
+/// default dates) and `LinkProductVariantInventoryItem.attached`; answered with the variant
+/// (`refetchVariant`, as `GET /admin/products/:id/variants/:variant_id` writes it). Only for a
+/// live variant of that product and a live item that have never been linked, and a whole
+/// `required_quantity` of at least 1.
+async fn link_item(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    product: &str,
+    id: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !is_id(product) || !is_id(id) {
+        return Ok(None);
+    }
+    let Some(events) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    let Some(node) = super::products::parse_one(
+        parts.uri.query(),
+        super::products::PRODUCT_VARIANT,
+        super::products::variant_tree,
+    ) else {
+        return Ok(None);
+    };
+    let Some((item, quantity)) = object_body(parts, body).and_then(|b| {
+        if b.len() != 2 {
+            return None;
+        }
+        let item = super::catalog_writes::string(b.get("inventory_item_id")?)?;
+        let quantity = i32::try_from(b.get("required_quantity")?.as_i64()?).ok()?;
+        (is_id(&item) && quantity >= 1).then_some((item, quantity))
+    }) else {
+        return Ok(None);
+    };
+    let mut tx = state.db.begin().await?;
+    let ok: bool = sqlx::query_scalar(
+        "select exists(select 1 from product_variant v join product p on p.id = v.product_id \
+           and p.deleted_at is null where v.id = $1 and v.product_id = $2 and v.deleted_at is null) \
+         and exists(select 1 from inventory_item where id = $3 and deleted_at is null) \
+         and not exists(select 1 from product_variant_inventory_item \
+                        where variant_id = $1 and inventory_item_id = $3)",
+    )
+    .bind(id)
+    .bind(product)
+    .bind(&item)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !ok {
+        return Ok(None);
+    }
+    let link = crate::store::new_id("pvitem");
+    sqlx::query(
+        "insert into product_variant_inventory_item (id, variant_id, inventory_item_id, \
+           required_quantity) values ($1, $2, $3, $4)",
+    )
+    .bind(&link)
+    .bind(id)
+    .bind(&item)
+    .bind(quantity)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut published = Published::new();
+    published.module(
+        "LinkProductVariantInventoryItem.attached",
+        "ProductVariantInventoryInventoryItemLink",
+        "LinkProductVariantInventoryItem",
+        "attached",
+        &link,
+    );
+    published.emit(events, "inventory item linked").await;
+    let variant = super::products::variants(&state.db, &[id.to_owned()], &node)
+        .await?
+        .and_then(|mut v| v.pop());
+    Ok(Some(
+        variant
+            .and_then(|v| reply(StatusCode::OK, json!({ "variant": v })))
+            .unwrap_or_else(|| {
+                medusa_http::json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &json!({ "code": "unknown_error", "type": "unknown_error",
+                             "message": "An unknown error occurred." }),
+                )
+            }),
+    ))
 }
 
 /// `DELETE /admin/products/:id/variants/:variant_id`.
