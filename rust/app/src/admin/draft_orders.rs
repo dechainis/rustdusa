@@ -8,15 +8,17 @@
 //!   default fields keep `*items` (the formatted items with their totals, no variant). Filters,
 //!   `q`, `order` go to Medusa.
 //! - `GET /admin/draft-orders/:id`: `getOrderDetailWorkflow` filtered `is_draft_order: true`; the
-//!   validator takes `fields` only (`?version=` is a 400 of Medusa's). An order that is not a
-//!   draft is Medusa's 404.
+//!   validator takes `fields` only: one other key is answered with its 400, a missing order or
+//!   one that is not a draft with the 404.
 //! - `DELETE /admin/draft-orders/:id`: `deleteDraftOrdersWorkflow`, answered for a draft (status
 //!   `draft`, `is_draft_order`) with items, addresses and its summary only: no shipping method,
 //!   change, tax line, adjustment, transaction, credit line, return, claim, exchange or link
 //!   (`removeRemoteLinkStep` would detach those). The order module's `deleteOrders` hard deletes
 //!   the addresses, then the order (Postgres cascades to its items and summary), then the line
 //!   items, publishing `order.order-address.deleted`, `order.order.deleted` and
-//!   `order.order-line-item.deleted` for the rows each `DELETE ... RETURNING` gives back.
+//!   `order.order-line-item.deleted` for the rows each `DELETE ... RETURNING` gives back. Its
+//!   refusals are answered with any query: a missing order (404), one that is not a draft
+//!   (Medusa's generic 500: the workflow throws a plain `Error`).
 //!
 //! Every route answers only the plain bearer token of a user ([`super::admin_user`]). Creating a
 //! draft stays Medusa's; the update, the conversion and the edit routes are
@@ -109,17 +111,36 @@ async fn retrieve(
     query: Option<&str>,
     headers: &axum::http::HeaderMap,
 ) -> Result<Option<Response>, sqlx::Error> {
-    let shape = plain_query(query)
-        .and_then(|mut q| {
-            let node = take_fields(&mut q, RETRIEVE_CONFIG);
-            q.is_empty().then_some(node)
-        })
-        .and_then(|node| Shape::of(&node, &orders::defaults(RETRIEVE_CONFIG)));
-    let Some(shape) = shape else {
+    let Some(mut q) = plain_query(query) else {
         return Ok(None);
     };
-    if !is_id(id) || admin_user(state, headers).await.is_none() || !is_draft(&state.db, id).await? {
+    let node = take_fields(&mut q, RETRIEVE_CONFIG);
+    if !is_id(id) || admin_user(state, headers).await.is_none() {
         return Ok(None);
+    }
+    // `createSelectParams()` made strict: one unknown key is its 400 (several would be listed
+    // in the query's order, which is not kept here).
+    if !q.is_empty() {
+        let key = q.keys().next().expect("one key").clone();
+        let plain = !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        return Ok((q.len() == 1 && plain).then(|| {
+            writes::error(
+                400,
+                "invalid_data",
+                format!("Invalid request: Unrecognized fields: '{key}'"),
+            )
+        }));
+    }
+    let Some(shape) = Shape::of(&node, &orders::defaults(RETRIEVE_CONFIG)) else {
+        return Ok(None);
+    };
+    // `getOrderDetailWorkflow` filtered `is_draft_order: true` (`throwIfKeyNotFound`).
+    if !is_draft(&state.db, id).await? {
+        return Ok(Some(writes::error(
+            404,
+            "not_found",
+            format!("Order id not found: {id}"),
+        )));
     }
     Ok(orders::read(&state.db, id, shape, Mode::Detail, true)
         .await?
@@ -151,8 +172,35 @@ async fn delete(
     body: bytes::Bytes,
     id: String,
 ) -> Result<Option<Response>, sqlx::Error> {
-    if !is_id(&id) {
+    if !is_id(&id) || !body.is_empty() {
         return Ok(None);
+    }
+    // The refusals of `deleteDraftOrdersWorkflow` (the route reads no query): the order read by
+    // `useQueryGraphStep` (`throwIfKeyNotFound`, 404), then `validate-draft-orders`, whose plain
+    // `Error` ("One or more orders are not draft") is Medusa's generic 500.
+    if state.events.is_some()
+        && !parts.headers.contains_key(axum::http::header::COOKIE)
+        && admin_user(&state, &parts.headers).await.is_some()
+    {
+        let row: Option<(String, bool)> = sqlx::query_as(
+            "select status::text, is_draft_order from \"order\" where id = $1 and deleted_at is null",
+        )
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await?;
+        match row {
+            None => {
+                return Ok(Some(writes::error(
+                    404,
+                    "not_found",
+                    format!("Order id not found: {id}"),
+                )));
+            }
+            Some((status, draft)) if status != "draft" || !draft => {
+                return Ok(Some(super::drafts::unknown_error()));
+            }
+            Some(_) => {}
+        }
     }
     let Some(events) = writes::delete_prelude(&state, &parts, &body).await else {
         return Ok(None);

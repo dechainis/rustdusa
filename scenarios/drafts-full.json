@@ -1,0 +1,451 @@
+{
+  "headers": {},
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "headers": {},
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "headers": {
+        "x-publishable-api-key": "${PK}"
+      },
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&fields=id,*variants",
+      "headers": {
+        "x-publishable-api-key": "${PK}"
+      },
+      "capture": {
+        "variant": "products.0.variants.0.id"
+      }
+    },
+    {
+      "name": "a customer",
+      "path": "/admin/customers?email=ana@example.com&fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "customer": "customers.0.id"
+      }
+    },
+    {
+      "name": "create empty draft a (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-df-1@example.com",
+        "metadata": {
+          "keep": "yes"
+        }
+      },
+      "capture": {
+        "da": "draft_order.id"
+      }
+    },
+    {
+      "name": "create empty draft b (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-df-2@example.com"
+      },
+      "capture": {
+        "db": "draft_order.id"
+      }
+    },
+    {
+      "name": "create draft c with an item (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-df-3@example.com",
+        "items": [
+          {
+            "variant_id": "${variant}",
+            "quantity": 1
+          }
+        ]
+      },
+      "capture": {
+        "dc": "draft_order.id"
+      }
+    },
+    {
+      "name": "create empty draft d (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "region_id": "${region}",
+        "email": "zz-df-4@example.com"
+      },
+      "capture": {
+        "dd": "draft_order.id"
+      }
+    },
+    {
+      "name": "update a: email",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-df-1b@example.com"
+      }
+    },
+    {
+      "name": "update a: the same email (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-df-1b@example.com"
+      }
+    },
+    {
+      "name": "update a: metadata",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {
+          "n": 2,
+          "tag": "x"
+        }
+      }
+    },
+    {
+      "name": "update a: customer",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "customer_id": "${customer}"
+      }
+    },
+    {
+      "name": "update a: metadata key removed, fields",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}?fields=id,email,customer_id,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {
+          "tag": ""
+        }
+      }
+    },
+    {
+      "name": "update a: an empty metadata (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": {}
+      }
+    },
+    {
+      "name": "update a: an address (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_address": {
+          "first_name": "Ana",
+          "city": "Berlin",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "update a: unknown address key",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_address": {
+          "zip": "1"
+        }
+      }
+    },
+    {
+      "name": "update a: wrong types",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": 1,
+        "customer_id": true
+      }
+    },
+    {
+      "name": "update a: locale (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "locale": "de-DE"
+      }
+    },
+    {
+      "name": "draft a",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "changes of a",
+      "path": "/admin/orders/${da}/changes",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin edit of b",
+      "method": "POST",
+      "path": "/admin/draft-orders/${db}/edit",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update b with an active change (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-df-2b@example.com"
+      }
+    },
+    {
+      "name": "cancel the edit of b",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${db}/edit",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "convert b (empty)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${db}/convert-to-order",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "convert b again (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${db}/convert-to-order",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "convert d with fields",
+      "method": "POST",
+      "path": "/admin/draft-orders/${dd}/convert-to-order?fields=id,status,is_draft_order,email",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "convert c with an item (Medusa)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${dc}/convert-to-order?fields=id,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update b after the conversion (not a draft)",
+      "method": "POST",
+      "path": "/admin/draft-orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-df-2c@example.com"
+      }
+    },
+    {
+      "name": "read b as a draft (404)",
+      "path": "/admin/draft-orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "read b as a draft, unknown key",
+      "path": "/admin/draft-orders/${db}?version=2",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete b (not a draft: 500)",
+      "method": "DELETE",
+      "path": "/admin/draft-orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "draft list",
+      "path": "/admin/draft-orders?fields=id,email,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "order b: email",
+      "method": "POST",
+      "path": "/admin/orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "zz-df-2d@example.com"
+      }
+    },
+    {
+      "name": "order b: a country with no address",
+      "method": "POST",
+      "path": "/admin/orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_address": {
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "order b: not an email",
+      "method": "POST",
+      "path": "/admin/orders/${db}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "nope"
+      }
+    },
+    {
+      "name": "order b: unknown key",
+      "method": "POST",
+      "path": "/admin/orders/${db}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "status": "completed"
+      }
+    },
+    {
+      "name": "complete b: unknown key",
+      "method": "POST",
+      "path": "/admin/orders/${db}/complete",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "archive b: pending",
+      "method": "POST",
+      "path": "/admin/orders/${db}/archive",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "complete b",
+      "method": "POST",
+      "path": "/admin/orders/${db}/complete?fields=id,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "archive b",
+      "method": "POST",
+      "path": "/admin/orders/${db}/archive?fields=id,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "order b",
+      "path": "/admin/orders/${db}?fields=id,status,email,is_draft_order",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "order d",
+      "path": "/admin/orders/${dd}?fields=id,status,email,is_draft_order",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}

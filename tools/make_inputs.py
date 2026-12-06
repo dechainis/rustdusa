@@ -3263,3 +3263,70 @@ write("zzzzzzzzz-order-money.jsonl", [
     ("authorize unknown query", "POST", "/admin/orders/${ORDER}/payment-sessions/authorize?limit=1",
      MONEY_ADMIN, {"payment_session_id": "payses_missing"}),
 ])
+
+# Draft orders in full and the order update (rust/app/src/admin/drafts.rs, draft_order_writes.rs,
+# draft_orders.rs, order_lifecycle.rs): the zod 400s of every draft order body (nested addresses,
+# item lists and their refinement, several issues at once), the refusals with a `fields` query,
+# the read and delete refusals, and POST /admin/orders/:id's refusals (missing order, a country
+# that changes, an email with no `@`). Each case refuses before writing, so it does not depend on
+# what the files before leave. A draft's id is made during the run: the successes (update,
+# conversion) are chained in scenarios/drafts-full.json. Named zzzzzzzzz- to record last.
+DRAFTS_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+fd = "/admin/draft-orders"
+fdo = fd + "/${ORDER}"
+fdm = fd + "/order_missing"
+fo = "/admin/orders/${ORDER}"
+fom = "/admin/orders/order_missing"
+write("zzzzzzzzz-drafts.jsonl", [
+    ("update unknown address key", "POST", fdm, DRAFTS_ADMIN, {"shipping_address": {"city": "Lima", "zip": "1"}}),
+    ("update several issues", "POST", fdm, DRAFTS_ADMIN,
+     {"email": 1, "billing_address": {"city": 2}, "status": "x"}),
+    ("update four issues", "POST", fdm, DRAFTS_ADMIN,
+     {"email": 1, "customer_id": 2, "sales_channel_id": 3, "locale": 4}),
+    ("update address missing fields", "POST", fdm + "?fields=id,email", DRAFTS_ADMIN,
+     {"shipping_address": {"city": "Lima", "country_code": "pe"}}),
+    ("update address not a draft", "POST", fdo, DRAFTS_ADMIN, {"billing_address": {"first_name": None}}),
+    ("update metadata not an object", "POST", fdm, DRAFTS_ADMIN, {"metadata": 1}),
+    ("update missing fields only", "POST", fdm + "?fields=id", DRAFTS_ADMIN, {"metadata": {"a": 1}}),
+    ("update bad body with a query", "POST", fdm + "?x=1", DRAFTS_ADMIN, {"email": 5}),
+    ("convert not a draft fields", "POST", fdo + "/convert-to-order?fields=id,status", DRAFTS_ADMIN, None),
+    ("add items paths", "POST", fdm + "/edit/items", DRAFTS_ADMIN,
+     {"items": [{"title": "a"}, {"title": 1, "quantity": 1}]}),
+    ("add items empty title", "POST", fdm + "/edit/items", DRAFTS_ADMIN, {"items": [{"title": "", "quantity": 1}]}),
+    ("add items valid missing", "POST", fdm + "/edit/items", DRAFTS_ADMIN,
+     {"items": [{"variant_id": "${VARIANT}", "quantity": 1, "allow_backorder": True}]}),
+    ("add items no items", "POST", fdm + "/edit/items", DRAFTS_ADMIN, {}),
+    ("item action quantity string", "POST", fdm + "/edit/items/ordchact_missing", DRAFTS_ADMIN, {"quantity": "2"}),
+    ("item update unknown key", "POST", fdo + "/edit/items/item/ordli_missing", DRAFTS_ADMIN,
+     {"quantity": 1, "price": 2}),
+    ("promotions code not a string", "POST", fdm + "/edit/promotions", DRAFTS_ADMIN, {"promo_codes": [1]}),
+    ("promotions remove unknown key", "DELETE", fdm + "/edit/promotions", DRAFTS_ADMIN,
+     {"promo_codes": ["X"], "x": True}),
+    ("shipping add amount string", "POST", fdm + "/edit/shipping-methods", DRAFTS_ADMIN,
+     {"shipping_option_id": "so_missing", "custom_amount": "2"}),
+    ("shipping add metadata null", "POST", fdm + "/edit/shipping-methods", DRAFTS_ADMIN,
+     {"shipping_option_id": "so_missing", "metadata": None}),
+    ("shipping action amount string", "POST", fdm + "/edit/shipping-methods/ordchact_missing", DRAFTS_ADMIN,
+     {"shipping_option_id": "so_missing", "custom_amount": "x"}),
+    ("shipping method unknown key", "POST", fdo + "/edit/shipping-methods/method/ordsm_missing", DRAFTS_ADMIN,
+     {"amount": 1}),
+    ("read draft unknown key", "GET", fdm + "?offset=1", DRAFTS_ADMIN, None),
+    ("read order not a draft fields", "GET", fdo + "?fields=id,email", DRAFTS_ADMIN, None),
+    ("delete order not a draft query", "DELETE", fdo + "?x=1", DRAFTS_ADMIN, None),
+    ("delete missing again", "DELETE", fdm, DRAFTS_ADMIN, None),
+    # POST /admin/orders/:id
+    ("order update unknown address key", "POST", fo, DRAFTS_ADMIN, {"shipping_address": {"zip": "1"}}),
+    ("order update email number", "POST", fo, DRAFTS_ADMIN, {"email": 5}),
+    ("order update locale number", "POST", fo, DRAFTS_ADMIN, {"locale": 1}),
+    ("order update missing fields", "POST", fom + "?fields=id", DRAFTS_ADMIN, {"email": "zz-dr-1@example.com"}),
+    ("order update billing country", "POST", fo, DRAFTS_ADMIN, {"billing_address": {"country_code": "fr"}}),
+    ("order update same country", "POST", fo + "?fields=id", DRAFTS_ADMIN,
+     {"shipping_address": {"country_code": "de"}, "email": "nope"}),
+    ("order update not an email", "POST", fo, DRAFTS_ADMIN, {"email": "still nope"}),
+    ("order update doubtful email", "POST", fo, DRAFTS_ADMIN, {"email": "a@b"}),
+    ("order update version query", "POST", fom + "?version=1", DRAFTS_ADMIN, {"email": "zz-dr-2@example.com"}),
+    ("order archive missing fields", "POST", fom + "/archive?fields=id", DRAFTS_ADMIN, None),
+    ("order complete missing additional data", "POST", fom + "/complete", DRAFTS_ADMIN,
+     {"additional_data": {"a": 1}}),
+    ("order complete unknown key missing", "POST", fom + "/complete", DRAFTS_ADMIN, {"x": 1}),
+])
