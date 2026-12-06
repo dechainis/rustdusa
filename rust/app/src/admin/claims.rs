@@ -28,7 +28,7 @@ use crate::{
     fields::Node,
     graph::Graph,
     medusa_http,
-    order_changes::{self, Checks, Guard, Owner},
+    order_changes::{self, Begin, Begun, Checks, Guard, OwnedAction, Owner},
     store::{is_id, or_forward, orders, plain_query, reply, take_fields, take_page},
 };
 use axum::{
@@ -166,6 +166,19 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
             "Claim with id: {id} was not found"
         ))));
     };
+    Ok(fetch_claim(db, id, &order_id, node)
+        .await?
+        .and_then(|claim| reply(StatusCode::OK, json!({ "claim": claim }))))
+}
+
+/// The claim as the reads answer it with `node`, for a claim known to exist; `None` for one this
+/// port declines. The writes answer with it too.
+async fn fetch_claim(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     if sqlx::query_scalar::<_, bool>(UNCHECKED)
         .bind([id])
         .fetch_one(db)
@@ -187,7 +200,7 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
         return Ok(None);
     };
     if !node.children.is_empty() {
-        let Some(lists) = item_lists(db, id, &order_id).await? else {
+        let Some(lists) = item_lists(db, id, order_id).await? else {
             return Ok(None);
         };
         for (name, _) in &node.children {
@@ -200,7 +213,7 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
             claim.insert(name.clone(), Value::Array(list));
         }
     }
-    Ok(reply(StatusCode::OK, json!({ "claim": claim })))
+    Ok(Some(Value::Object(claim)))
 }
 
 /// The claim's live items as `formatClaim` writes them, each with whether it is an additional
@@ -741,7 +754,33 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
         .bind(order_id)
         .fetch_one(&s.db)
         .await?;
-        Ok((!found).then(|| medusa_http::not_found(format!("Order id not found: {order_id}"))))
+        if !found {
+            return Ok(Some(medusa_http::not_found(format!(
+                "Order id not found: {order_id}"
+            ))));
+        }
+        let Some(user) = admin_user(&s, &p.headers).await else {
+            return Ok(None);
+        };
+        let text = |k: &str| body.get(k).and_then(Value::as_str);
+        let new = Begin {
+            order_id,
+            owner: Owner::Claim,
+            claim_type: text("type"),
+            location_id: None,
+            metadata: body.get("metadata"),
+            created_by: &user.actor_id,
+            description: text("description"),
+            internal_note: text("internal_note"),
+        };
+        Ok(match order_changes::begin_answered(&s, &new).await? {
+            Begun::Forward => None,
+            Begun::Done(claim_id, order) => {
+                let node = orders::defaults(RETRIEVE_CONFIG);
+                let claim = fetch_claim(&s.db, &claim_id, order_id, &node).await?;
+                Some(order_changes::begun_answer(order, claim, "claim", &claim_id))
+            }
+        })
     })
     .await
 }
@@ -759,7 +798,20 @@ macro_rules! post_route {
 }
 
 post_route!(cancel, Schema::Cancel, Route::Cancel);
-post_route!(claim_items, Schema::ClaimItems, Route::Guarded);
+/// `POST /admin/claims/:id/claim-items`: [`add_claim_items`], else the refusals.
+pub async fn claim_items(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    crate::auth_routes::with_body(state, req, "admin claim items", move |s, p, b| async move {
+        match add_claim_items(&s, &p, &b, &id).await? {
+            Some(res) => Ok(Some(res)),
+            None => refuse(&s, &p, &b, &id, None, Schema::ClaimItems, Route::Guarded).await,
+        }
+    })
+    .await
+}
 post_route!(inbound_items, Schema::ReturnItems, Route::InboundItems);
 post_route!(outbound_items, Schema::AddItems, Route::Guarded);
 post_route!(inbound_shipping, Schema::Shipping, Route::Shipping);
@@ -786,11 +838,25 @@ async fn action_route(
 // ported: POST, DELETE
 pub async fn claim_item_action(
     State(state): State<Shared>,
-    Path(ids): Path<(String, String)>,
+    Path((id, action)): Path<(String, String)>,
     req: Request<Body>,
 ) -> Response {
-    let post = (Schema::ItemAction, Route::ClaimItemAction);
-    action_route(state, ids, req, post, Route::ClaimItemAction).await
+    let delete = req.method() == Method::DELETE;
+    if !delete && req.method() != Method::POST {
+        return state.upstream.forward(req).await;
+    }
+    let schema = if delete {
+        Schema::Empty
+    } else {
+        Schema::ItemAction
+    };
+    crate::auth_routes::with_body(state, req, "admin claim item action", move |s, p, b| async move {
+        match change_claim_item(&s, &p, &b, &id, &action, delete).await? {
+            Some(res) => Ok(Some(res)),
+            None => refuse(&s, &p, &b, &id, Some(&action), schema, Route::ClaimItemAction).await,
+        }
+    })
+    .await
 }
 
 // ported: POST, DELETE
@@ -962,6 +1028,293 @@ async fn cancel_request(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -
         .publish(events, &format!("claim {id} request canceled"))
         .await;
     Ok(Some(super::writes::deleted(id, "claim")))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Claim items: `WRITE_OFF_ITEM` actions and the preview
+
+/// One item of `POST /:id/claim-items` this port writes: a whole quantity, an optional reason and
+/// note (no description, no metadata).
+struct ClaimItem {
+    id: String,
+    quantity: i64,
+    reason: Option<String>,
+    internal_note: Option<String>,
+}
+
+fn claim_items_of(body: &Map<String, Value>) -> Option<Vec<ClaimItem>> {
+    let mut out = Vec::new();
+    for item in body.get("items")?.as_array()? {
+        let item = item.as_object()?;
+        if item.contains_key("description") || item.contains_key("metadata") {
+            return None;
+        }
+        let id = item.get("id")?.as_str()?;
+        if !is_id(id) {
+            return None;
+        }
+        let text = |k: &str| match item.get(k) {
+            None => Some(None),
+            Some(Value::String(s)) => Some(Some(s.clone())),
+            Some(_) => None,
+        };
+        out.push(ClaimItem {
+            id: id.to_owned(),
+            quantity: order_changes::whole(item.get("quantity")?)?,
+            reason: text("reason")?,
+            internal_note: text("internal_note")?,
+        });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// A claim whose writes this port answers in full: the claim and its active change past the
+/// guard (the order and the claim not canceled, one active change of the claim, not closed),
+/// that change being the order's only active change (the preview reads the order's).
+struct Ready {
+    claim: Claim,
+    change: order_changes::Change,
+}
+
+async fn ready(state: &Shared, parts: &Parts, id: &str) -> Result<Option<Ready>, sqlx::Error> {
+    if state.events.is_none() || !is_id(id) || !servable(state, parts).await {
+        return Ok(None);
+    }
+    let db = &state.db;
+    let Some(claim) = find_claim(db, id).await? else {
+        return Ok(None);
+    };
+    let both = Checks {
+        order: true,
+        change: true,
+    };
+    let owned = match order_changes::guard(db, &claim.order_id, (Owner::Claim, id, claim.canceled), both)
+        .await?
+    {
+        Guard::Passed(Some(change)) if !change.closed => change,
+        _ => return Ok(None),
+    };
+    let Some(change) = order_changes::active(db, &claim.order_id).await? else {
+        return Ok(None);
+    };
+    Ok((change.id == owned.id).then_some(Ready { claim, change }))
+}
+
+/// The answer of the claim item routes: `{ order_preview, claim }`, read after the write; Medusa's
+/// 500 should a reader decline now (both were checked before writing).
+async fn preview_answer(db: &sqlx::PgPool, id: &str, order_id: &str) -> Result<Response, sqlx::Error> {
+    let preview = order_changes::preview(db, order_id).await?;
+    let claim = fetch_claim(db, id, order_id, &orders::defaults(RETRIEVE_CONFIG)).await?;
+    Ok(preview
+        .zip(claim)
+        .and_then(|(p, c)| reply(StatusCode::OK, json!({ "order_preview": p, "claim": c })))
+        .unwrap_or_else(|| {
+            eprintln!("rustdusa: claim {id} changed, but its answer was declined");
+            unknown_error()
+        }))
+}
+
+/// `POST /admin/claims/:id/claim-items` (`orderClaimItemWorkflow`): one `WRITE_OFF_ITEM` per item
+/// (`reference` the claim, details `reference_id`, `reason`, `quantity`), each
+/// `order.order-change-action.created`, then the preview. The action's `validate` runs only in
+/// the preview, after Medusa wrote it (its compensation deletes the row, the `ordering` sequence
+/// spent): a body whose actions would not validate goes to Medusa before anything is written.
+/// With no promotion on the order, `computeAdjustmentsForPreviewWorkflow` writes nothing.
+async fn add_claim_items(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    let Some(items) = Schema::ClaimItems
+        .body(parts, body)
+        .and_then(|b| claim_items_of(&b))
+    else {
+        return Ok(None);
+    };
+    let Some(Ready { claim, change }) = ready(state, parts, id).await? else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let new: Vec<OwnedAction> = items
+        .iter()
+        .map(|item| {
+            let mut details = Map::new();
+            details.insert("reference_id".into(), json!(item.id));
+            if let Some(reason) = &item.reason {
+                details.insert("reason".into(), json!(reason));
+            }
+            details.insert("quantity".into(), json!(item.quantity));
+            OwnedAction {
+                change: &change,
+                owner: (Owner::Claim, id),
+                return_id: None,
+                reference: ("order_claim", id),
+                action: "WRITE_OFF_ITEM",
+                details: Value::Object(details),
+                internal_note: item.internal_note.as_deref(),
+            }
+        })
+        .collect();
+    let mut actions = order_changes::live_actions(db, &change.id).await?;
+    actions.extend(new.iter().map(OwnedAction::pending));
+    if order_changes::preview_with(db, &claim.order_id, &change, &actions)
+        .await?
+        .is_none()
+        || fetch_claim(db, id, &claim.order_id, &orders::defaults(RETRIEVE_CONFIG))
+            .await?
+            .is_none()
+    {
+        return Ok(None);
+    }
+    let at = super::writes::now();
+    let mut tx = db.begin().await?;
+    let mut ids = Vec::new();
+    for action in &new {
+        ids.push(order_changes::add_owned_action(&mut tx, action, at).await?);
+    }
+    tx.commit().await?;
+    let mut published = Published::new();
+    for action_id in &ids {
+        published.module(
+            "order.order-change-action.created",
+            ("order", "order_change_action", "created"),
+            action_id,
+        );
+    }
+    let events = state.events.as_ref().expect("checked by ready");
+    published
+        .publish(events, &format!("claim {id} items claimed"))
+        .await;
+    Ok(Some(preview_answer(db, id, &claim.order_id).await?))
+}
+
+/// `POST /admin/claims/:id/claim-items/:action_id` (`updateClaimItemWorkflow`: the action's
+/// `details` merged with `{ quantity }`, its `internal_note` set) and `DELETE`
+/// (`removeItemClaimActionWorkflow`: the action soft-deleted; with no shipping method on the
+/// change `refreshClaimShippingWorkflow` changes nothing), each with its module event, then the
+/// preview. Answered for an update with an `internal_note` (and maybe a whole `quantity`; no
+/// reason, no metadata), when the action is one of the change's `WRITE_OFF_ITEM`s and the
+/// change holds no shipping method. A missing or other action is the refusal's 500.
+async fn change_claim_item(
+    state: &Shared,
+    parts: &Parts,
+    body: &Bytes,
+    id: &str,
+    action_id: &str,
+    delete: bool,
+) -> Answer {
+    let update = if delete {
+        if Schema::Empty.body(parts, body).is_none() {
+            return Ok(None);
+        }
+        None
+    } else {
+        let Some(body) = Schema::ItemAction.body(parts, body) else {
+            return Ok(None);
+        };
+        if body.contains_key("reason_id") || body.contains_key("metadata") {
+            return Ok(None);
+        }
+        let Some(Value::String(note)) = body.get("internal_note") else {
+            return Ok(None);
+        };
+        let quantity = match body.get("quantity") {
+            None => None,
+            Some(v) => match order_changes::whole(v) {
+                Some(q) => Some(q),
+                None => return Ok(None),
+            },
+        };
+        Some((quantity, note.clone()))
+    };
+    if !is_id(action_id) {
+        return Ok(None);
+    }
+    let Some(Ready { claim, change }) = ready(state, parts, id).await? else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let mut actions = order_changes::live_actions(db, &change.id).await?;
+    if actions
+        .iter()
+        .any(|a| a.get("action").and_then(Value::as_str) == Some("SHIPPING_ADD"))
+    {
+        return Ok(None);
+    }
+    let Some(index) = actions.iter().position(|a| {
+        a.get("id").and_then(Value::as_str) == Some(action_id)
+            && a.get("action").and_then(Value::as_str) == Some("WRITE_OFF_ITEM")
+    }) else {
+        return Ok(None);
+    };
+    let details = match &update {
+        None => {
+            actions.remove(index);
+            None
+        }
+        Some((quantity, note)) => {
+            let Some(action) = actions[index].as_object_mut() else {
+                return Ok(None);
+            };
+            let Some(Value::Object(mut details)) = action.get("details").cloned() else {
+                return Ok(None);
+            };
+            if let Some(q) = quantity {
+                details.insert("quantity".into(), json!(q));
+            }
+            action.insert("details".into(), Value::Object(details.clone()));
+            action.insert("internal_note".into(), json!(note));
+            Some(Value::Object(details))
+        }
+    };
+    if order_changes::preview_with(db, &claim.order_id, &change, &actions)
+        .await?
+        .is_none()
+        || fetch_claim(db, id, &claim.order_id, &orders::defaults(RETRIEVE_CONFIG))
+            .await?
+            .is_none()
+    {
+        return Ok(None);
+    }
+    let at = super::writes::now();
+    let mut tx = db.begin().await?;
+    let written = match (&update, &details) {
+        (Some((_, note)), Some(details)) => {
+            sqlx::query(
+                "update order_change_action set details = $2, internal_note = $3, updated_at = $4 \
+                 where id = $1 and deleted_at is null",
+            )
+            .bind(action_id)
+            .bind(details)
+            .bind(note)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?
+        }
+        _ => {
+            sqlx::query(
+                "update order_change_action set deleted_at = $2, updated_at = $2 \
+                 where id = $1 and deleted_at is null",
+            )
+            .bind(action_id)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?
+        }
+    };
+    if written.rows_affected() != 1 {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    tx.commit().await?;
+    let mut published = Published::new();
+    let (name, verb) = if update.is_some() {
+        ("order.order-change-action.updated", "updated")
+    } else {
+        ("order.order-change-action.deleted", "deleted")
+    };
+    published.module(name, ("order", "order_change_action", verb), action_id);
+    let events = state.events.as_ref().expect("checked by ready");
+    published
+        .publish(events, &format!("claim {id} action {action_id} changed"))
+        .await;
+    Ok(Some(preview_answer(db, id, &claim.order_id).await?))
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ use crate::{
     fields::Node,
     graph::Graph,
     medusa_http,
+    order_changes::{self, Begin, Begun, Owner},
     store::{is_id, or_forward, orders, plain_query, reply, take_fields, take_page},
 };
 use axum::{
@@ -160,6 +161,19 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
             "Exchange with id: {id} was not found"
         ))));
     };
+    Ok(fetch_exchange(db, id, &order_id, node)
+        .await?
+        .and_then(|row| reply(StatusCode::OK, json!({ "exchange": row }))))
+}
+
+/// The exchange as the reads answer it with `node`, for an exchange known to exist; `None` for
+/// one this port declines. `POST /admin/exchanges` answers with it too.
+async fn fetch_exchange(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     if sqlx::query_scalar::<_, bool>(UNORDERED)
         .bind([id])
         .fetch_one(db)
@@ -179,11 +193,11 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
     place_item_reference(&mut row);
     if let Some(Value::Array(items)) = row.get_mut("additional_items")
         && !items.is_empty()
-        && !with_details(db, &order_id, items).await?
+        && !with_details(db, order_id, items).await?
     {
         return Ok(None);
     }
-    Ok(reply(StatusCode::OK, json!({ "exchange": row })))
+    Ok(Some(row))
 }
 
 /// Where Medusa writes an additional item's line item reference (`*additional_items`): `item`
@@ -723,8 +737,31 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
                 "Order with id {order_id} has been canceled."
             ))),
             // An order with a change in progress is refused only after the exchange was written
-            // (its display id is spent): left to Medusa, as is the answer with the order's totals.
-            Some(_) => None,
+            // (its display id is spent): left to Medusa by `begin_answered`.
+            Some(_) => {
+                let Some(user) = admin_user(&s, &p.headers).await else {
+                    return Ok(None);
+                };
+                let text = |k: &str| body.get(k).and_then(Value::as_str);
+                let new = Begin {
+                    order_id,
+                    owner: Owner::Exchange,
+                    claim_type: None,
+                    location_id: None,
+                    metadata: body.get("metadata"),
+                    created_by: &user.actor_id,
+                    description: text("description"),
+                    internal_note: text("internal_note"),
+                };
+                match order_changes::begin_answered(&s, &new).await? {
+                    Begun::Forward => None,
+                    Begun::Done(exchange_id, order) => {
+                        let node = orders::defaults(RETRIEVE_CONFIG);
+                        let exchange = fetch_exchange(&s.db, &exchange_id, order_id, &node).await?;
+                        Some(order_changes::begun_answer(order, exchange, "exchange", &exchange_id))
+                    }
+                }
+            }
         })
     })
     .await

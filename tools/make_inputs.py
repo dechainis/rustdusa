@@ -3185,3 +3185,21 @@ write("zzzzzzzz-mfa-uploads.jsonl", [
     ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
     ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
 ])
+
+# --- Batch 7: the order change core (rust/app/src/order_changes.rs) ----------------------------
+# Beginning a claim on the fixture's order (Rust writes the claim and its change and answers the
+# order as `retrieveOrder` reads it), the preview with the claim's change, and what goes to
+# Medusa: a second begin while the claim is open (Medusa writes the exchange or return, then
+# refuses), a query string. The claim's items, exchanges and returns begun and canceled are in
+# scenarios/order-changes-core.json, on an order made there (cases cannot carry the ids).
+# Named zzzzzzzzz- to record after every other file; it leaves the claim open.
+write("zzzzzzzzz-order-core.jsonl", [
+    ("preview before", "GET", "/admin/orders/${ORDER}/preview", ORDERS_ADMIN, None),
+    ("begin claim", "POST", "/admin/claims", ORDERS_ADMIN,
+     {"type": "replace", "order_id": "${ORDER}", "description": "core", "internal_note": "n", "metadata": {"k": "v"}}),
+    ("preview with the claim", "GET", "/admin/orders/${ORDER}/preview", ORDERS_ADMIN, None),
+    ("begin claim query with a change in progress", "POST", "/admin/claims?fields=id", ORDERS_ADMIN, {"type": "refund", "order_id": "${ORDER}"}),
+    ("begin exchange with a change in progress", "POST", "/admin/exchanges", ORDERS_ADMIN, {"order_id": "${ORDER}"}),
+    ("begin return with a change in progress", "POST", "/admin/returns", ORDERS_ADMIN, {"order_id": "${ORDER}"}),
+    ("preview at the end", "GET", "/admin/orders/${ORDER}/preview", ORDERS_ADMIN, None),
+])

@@ -1,7 +1,7 @@
 //! Order changes: the order module's `OrderChange` and `OrderChangeAction`, and the preview of an
 //! order with its active change applied (`previewOrderChange`, `calculateOrderChange`). Shared by
 //! every order flow that works through a change: order edits ([`crate::admin::order_edits`]),
-//! claims ([`crate::admin::claims`]), and the exchanges and returns still mostly in Medusa. The
+//! claims ([`crate::admin::claims`]), exchanges and returns. The
 //! API is documented in `rust/research/order-changes.md`.
 //!
 //! Sources (under `node_modules/@medusajs/`): `order/dist/services/order-module-service.js`
@@ -18,19 +18,33 @@
 //!   Medusa publishes for them;
 //! - the three ways Medusa serializes a change (the module's `createOrderChange` answer, the
 //!   query's default fields, the preview's embedded active change);
-//! - the preview of an order whose active change holds only `ITEM_UPDATE` actions that set a
-//!   quantity (no price, no metadata), on an order the order reader of
-//!   [`crate::store::orders`] reads: anything else is `None` and the caller forwards;
+//! - one preview for every change type (edit, return request and receive, claim, exchange) whose
+//!   actions are `ITEM_UPDATE` (a quantity), `RETURN_ITEM`, `RECEIVE_RETURN_ITEM`,
+//!   `RECEIVE_DAMAGED_RETURN_ITEM` or `WRITE_OFF_ITEM` ([`preview_with`]), on an order the order
+//!   reader of [`crate::store::orders`] reads: anything else is `None` and the caller forwards;
+//! - `retrieveOrder` with no config ([`retrieve_order`]) and the beginning of a claim, an
+//!   exchange or a return ([`begin`], [`begin_answered`]); actions owned by them
+//!   ([`add_owned_action`]);
+//! - the new order version of actions that change no total ([`apply_new_version`], from the
+//!   fulfillment unit);
 //! - the validation every change workflow of a return, claim or exchange runs before it writes
-//!   ([`guard`]: the order canceled, the owner canceled, no active change), and the lookup of an
-//!   action of the change ([`action_kind`]).
+//!   ([`guard`], [`return_guard`]: the order canceled, the owner canceled, no active change), and
+//!   the lookup of an action of the change ([`action_kind`]).
+//!
+//! Batch 7 notes: `rust/research/order-changes-core.md`.
 
 use crate::{
+    Shared,
+    admin::writes::Published,
+    fields::Node,
     decimal::Dec,
     events::Event,
     medusa_http,
     order_totals::format_order,
-    store::{new_id, orders},
+    store::{
+        new_id,
+        orders::{self, Mode, Shape},
+    },
 };
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -73,7 +87,7 @@ const CHANGE_KEYS: [&str; 26] = [
 ];
 
 /// `getActiveOrderChange_`'s select, in definition order: the change a preview embeds.
-const ACTIVE_KEYS: [&str; 14] = [
+pub(crate) const ACTIVE_KEYS: [&str; 14] = [
     "id",
     "return_id",
     "claim_id",
@@ -121,7 +135,7 @@ pub const GRAPH_KEYS: [&str; 24] = [
 
 /// Every column of `OrderChangeAction` in definition order; `amount`, a big number's getter,
 /// comes last after its raw twin's place.
-const ACTION_KEYS: [&str; 19] = [
+pub(crate) const ACTION_KEYS: [&str; 19] = [
     "id",
     "order_id",
     "return_id",
@@ -182,7 +196,7 @@ impl Change {
 
 /// A date of a `to_jsonb` row as `Date.toISOString()` writes it; `None` for one that does not
 /// parse.
-fn iso(v: &Value) -> Option<Value> {
+pub(crate) fn iso(v: &Value) -> Option<Value> {
     match v {
         Value::Null => Some(Value::Null),
         Value::String(s) => Some(Value::String(medusa_http::iso(
@@ -195,7 +209,7 @@ fn iso(v: &Value) -> Option<Value> {
 }
 
 /// `row`'s `keys` in that order, dates written as Medusa writes them.
-fn pick(row: &Value, keys: &[&str]) -> Option<Obj> {
+pub(crate) fn pick(row: &Value, keys: &[&str]) -> Option<Obj> {
     let row = row.as_object()?;
     let mut out = Map::new();
     for key in keys {
@@ -357,6 +371,81 @@ pub async fn add_action(
     Ok(id)
 }
 
+/// An action a claim, exchange or return workflow writes (`createOrderChangeActionsWorkflow`):
+/// the change's `order_id` and `version`, the owner's key, the return's for a return item of a
+/// claim or exchange, and the `reference` the workflow names.
+pub struct OwnedAction<'a> {
+    pub change: &'a Change,
+    pub owner: (Owner, &'a str),
+    /// `return_id` of a claim's or exchange's `RETURN_ITEM`.
+    pub return_id: Option<&'a str>,
+    /// `reference`, `reference_id` (`order_claim` and the claim's id for a `WRITE_OFF_ITEM`).
+    pub reference: (&'a str, &'a str),
+    pub action: &'a str,
+    pub details: Value,
+    pub internal_note: Option<&'a str>,
+}
+
+impl OwnedAction<'_> {
+    fn keys(&self) -> [Option<&str>; 3] {
+        let (owner, id) = self.owner;
+        let mut keys = [self.return_id, None, None];
+        match owner {
+            Owner::Return => keys[0] = Some(id),
+            Owner::Claim => keys[1] = Some(id),
+            Owner::Exchange => keys[2] = Some(id),
+        }
+        keys
+    }
+
+    /// The row as the preview reads it, before it is written (no id, `ordering` or dates: the
+    /// preview checks the action's `validate` and the answer it would build).
+    pub fn pending(&self) -> Value {
+        let [return_id, claim_id, exchange_id] = self.keys();
+        json!({
+            "id": "", "order_id": self.change.order_id, "return_id": return_id,
+            "claim_id": claim_id, "exchange_id": exchange_id, "ordering": 0,
+            "version": self.change.version, "reference": self.reference.0,
+            "reference_id": self.reference.1, "action": self.action, "details": self.details,
+            "internal_note": self.internal_note, "applied": false,
+            "order_change_id": self.change.id, "raw_amount": null, "created_at": null,
+            "updated_at": null, "deleted_at": null, "amount": null,
+        })
+    }
+}
+
+/// `addOrderAction_` of an [`OwnedAction`] (`ordering` from its sequence). Returns its id.
+pub async fn add_owned_action(
+    tx: &mut Transaction<'_, Postgres>,
+    new: &OwnedAction<'_>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<String, sqlx::Error> {
+    let id = new_id("ordchact");
+    let [return_id, claim_id, exchange_id] = new.keys();
+    sqlx::query(
+        "insert into order_change_action (id, order_id, return_id, claim_id, exchange_id, \
+           version, order_change_id, reference, reference_id, action, details, internal_note, \
+           created_at, updated_at) \
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)",
+    )
+    .bind(&id)
+    .bind(&new.change.order_id)
+    .bind(return_id)
+    .bind(claim_id)
+    .bind(exchange_id)
+    .bind(new.change.version)
+    .bind(&new.change.id)
+    .bind(new.reference.0)
+    .bind(new.reference.1)
+    .bind(new.action)
+    .bind(&new.details)
+    .bind(new.internal_note)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
 /// `softDeleteOrderChanges` of a change with no live action (the cascade to actions is left to
 /// Medusa).
 pub async fn soft_delete(
@@ -370,6 +459,180 @@ pub async fn soft_delete(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// What `POST /admin/claims`, `/admin/exchanges` and `/admin/returns` begin: the owner row
+/// (`createOrderClaimsStep`, `createOrderExchangesStep`, `createReturnsStep`) and its change
+/// (`createOrderChangeStep`), from the route's body and the user's id.
+pub struct Begin<'a> {
+    pub order_id: &'a str,
+    pub owner: Owner,
+    /// The claim's `type` (`refund`, `replace`).
+    pub claim_type: Option<&'a str>,
+    /// The return's `location_id`.
+    pub location_id: Option<&'a str>,
+    pub metadata: Option<&'a Value>,
+    pub created_by: &'a str,
+    pub description: Option<&'a str>,
+    pub internal_note: Option<&'a str>,
+}
+
+impl Owner {
+    /// The owner's id prefix, and the change's `change_type`.
+    fn begun(self) -> (&'static str, &'static str) {
+        match self {
+            Owner::Return => ("return", "return_request"),
+            Owner::Claim => ("claim", "claim"),
+            Owner::Exchange => ("oexc", "exchange"),
+        }
+    }
+
+    /// The module event of the owner's row (`order.order-claim.created`).
+    pub fn created_event(self) -> (&'static str, (&'static str, &'static str)) {
+        match self {
+            Owner::Return => ("order.return.created", ("order", "return")),
+            Owner::Claim => ("order.order-claim.created", ("order", "order_claim")),
+            Owner::Exchange => ("order.order-exchange.created", ("order", "order_exchange")),
+        }
+    }
+}
+
+/// `createOrderRelatedEntity_` then `createOrderChange_`: the owner row at the order's version
+/// (`display_id` from its sequence, `created_by` the user), then the change at the order's
+/// version plus one, `pending`, with the owner's key and the change type of [`Owner::begun`].
+/// The caller has checked that the order exists and has no active change (Medusa refuses that
+/// only after the owner row was written). Returns the owner's id and the change.
+pub async fn begin(
+    tx: &mut Transaction<'_, Postgres>,
+    new: &Begin<'_>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<Option<(String, Change)>, sqlx::Error> {
+    let (prefix, change_type) = new.owner.begun();
+    let owner_id = new_id(prefix);
+    let metadata = new.metadata.filter(|m| !m.is_null()).cloned();
+    let inserted = match new.owner {
+        Owner::Claim => sqlx::query(
+            "insert into order_claim (id, order_id, order_version, type, metadata, created_by, \
+               created_at, updated_at) \
+             select $1, o.id, o.version, $3::order_claim_type_enum, $4, $5, $6, $6 \
+             from \"order\" o where o.id = $2 and o.deleted_at is null",
+        )
+        .bind(&owner_id)
+        .bind(new.order_id)
+        .bind(new.claim_type)
+        .bind(metadata)
+        .bind(new.created_by)
+        .bind(at),
+        Owner::Exchange => sqlx::query(
+            "insert into order_exchange (id, order_id, order_version, metadata, created_by, \
+               created_at, updated_at) \
+             select $1, o.id, o.version, $3, $4, $5, $5 \
+             from \"order\" o where o.id = $2 and o.deleted_at is null",
+        )
+        .bind(&owner_id)
+        .bind(new.order_id)
+        .bind(metadata)
+        .bind(new.created_by)
+        .bind(at),
+        Owner::Return => sqlx::query(
+            "insert into \"return\" (id, order_id, order_version, location_id, metadata, \
+               created_by, created_at, updated_at) \
+             select $1, o.id, o.version, $3, $4, $5, $6, $6 \
+             from \"order\" o where o.id = $2 and o.deleted_at is null",
+        )
+        .bind(&owner_id)
+        .bind(new.order_id)
+        .bind(new.location_id)
+        .bind(metadata)
+        .bind(new.created_by)
+        .bind(at),
+    }
+    .execute(&mut **tx)
+    .await?;
+    if inserted.rows_affected() != 1 {
+        return Ok(None);
+    }
+    let row: Option<Value> = sqlx::query_scalar(&format!(
+        "insert into order_change (id, order_id, version, change_type, {}, description, \
+           internal_note, created_by, created_at, updated_at) \
+         select $1, o.id, o.version + 1, $3, $4, $5, $6, $7, $8, $8 from \"order\" o \
+           where o.id = $2 and o.deleted_at is null \
+         returning to_jsonb(order_change)",
+        new.owner.column()
+    ))
+    .bind(new_id("ordch"))
+    .bind(new.order_id)
+    .bind(change_type)
+    .bind(&owner_id)
+    .bind(new.description)
+    .bind(new.internal_note)
+    .bind(new.created_by)
+    .bind(at)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.and_then(Change::of).map(|change| (owner_id, change)))
+}
+
+/// What [`begin_answered`] did.
+pub enum Begun {
+    /// Nothing written: the request goes to Medusa.
+    Forward,
+    /// Written and published: the owner's id, and the order as [`retrieve_order`] reads it now
+    /// (`None` should it decline after all: the route answers Medusa's 500).
+    Done(String, Option<Obj>),
+}
+
+/// The success of `beginClaimOrderWorkflow`, `beginExchangeOrderWorkflow` and
+/// `beginReturnOrderWorkflow` past their refusals (checked by the caller): the rows of [`begin`]
+/// in one transaction, the events (the owner's `created`, then `order.order-change.created`, in
+/// one group), then the order the route answers with. Forwarded before writing when the order
+/// has an active change (Medusa refuses it only after the owner row was written, its
+/// `display_id` spent) or [`retrieve_order`] would decline.
+pub async fn begin_answered(state: &Shared, new: &Begin<'_>) -> Result<Begun, sqlx::Error> {
+    let Some(events) = state.events.as_ref() else {
+        return Ok(Begun::Forward);
+    };
+    let db = &state.db;
+    if !active_changes(db, new.order_id).await?.is_empty()
+        || order_parts(db, new.order_id).await?.is_none()
+    {
+        return Ok(Begun::Forward);
+    }
+    let mut tx = db.begin().await?;
+    let Some((owner_id, change)) = begin(&mut tx, new, crate::admin::writes::now()).await? else {
+        tx.rollback().await?;
+        return Ok(Begun::Forward);
+    };
+    tx.commit().await?;
+    let mut group = Group::default();
+    let (name, model) = new.owner.created_event();
+    group.module(name, model, "created", &owner_id);
+    group.module("order.order-change.created", CHANGE_EVENT, "created", &change.id);
+    if let Err(e) = events.emit(group.events).await {
+        eprintln!("rustdusa: {owner_id} begun, but its events were not published: {e}");
+    }
+    let order = retrieve_order(db, new.order_id).await?;
+    Ok(Begun::Done(owner_id, order))
+}
+
+/// The answer of a begun claim, exchange or return: `{ order, <key> }`, or Medusa's 500 when a
+/// reader declined after the rows were written.
+pub fn begun_answer(
+    order: Option<Obj>,
+    owner: Option<Value>,
+    key: &str,
+    id: &str,
+) -> axum::response::Response {
+    let answer = order.zip(owner).and_then(|(order, owner)| {
+        let mut out = Map::new();
+        out.insert("order".into(), Value::Object(order));
+        out.insert(key.to_owned(), owner);
+        crate::store::reply(axum::http::StatusCode::OK, Value::Object(out))
+    });
+    answer.unwrap_or_else(|| {
+        eprintln!("rustdusa: {key} {id} begun, but its answer was declined");
+        crate::admin::writes::error(500, "unknown_error", "An unknown error occurred.".into())
+    })
 }
 
 /// The events of one workflow run, sharing its group id.
@@ -412,12 +675,12 @@ impl Group {
 }
 
 /// A raw big number object as Medusa writes one.
-fn raw(value: &Dec) -> Option<Value> {
+pub(crate) fn raw(value: &Dec) -> Option<Value> {
     Some(json!({ "value": value.to_raw()?, "precision": 20 }))
 }
 
 /// The number a `raw_` object holds.
-fn raw_value(v: &Value) -> Option<Dec> {
+pub(crate) fn raw_value(v: &Value) -> Option<Dec> {
     match v.get("value")? {
         Value::String(s) => Dec::parse(s),
         Value::Number(n) => Dec::parse(&n.to_string()),
@@ -425,36 +688,168 @@ fn raw_value(v: &Value) -> Option<Dec> {
     }
 }
 
-/// A quantity an `ITEM_UPDATE` action sets: a whole number from 1 up, as the routes ported
-/// write it.
-fn whole(v: &Value) -> Option<i64> {
+/// A quantity the ported routes write into an action: a whole number from 1 up.
+pub(crate) fn whole(v: &Value) -> Option<i64> {
     v.as_i64().filter(|q| (1..=1_000_000_000).contains(q))
 }
 
+/// The change types whose previews this module builds: an order edit (and a draft order's), a
+/// return's request and receive, a claim, an exchange.
+const PREVIEWED: [&str; 5] = ["edit", "return_request", "return_receive", "claim", "exchange"];
+
+/// The change's live actions in `ordering`: `previewOrderChange` sorts what
+/// `retrieveOrderChange` loads (in no order) by `ordering`, so the physical order does not
+/// matter to a preview (it does to [`actions`], whose callers serialize the list as loaded).
+pub async fn live_actions(db: &PgPool, change_id: &str) -> Result<Vec<Value>, sqlx::Error> {
+    sqlx::query_scalar(
+        "select to_jsonb(a) from order_change_action a where order_change_id = $1 \
+         and deleted_at is null order by ordering",
+    )
+    .bind(change_id)
+    .fetch_all(db)
+    .await
+}
+
 /// An `ITEM_UPDATE` action this preview applies: details exactly `reference_id`, `quantity` and
-/// `quantity_diff` (no price, no metadata, no adjustments), not applied, no amount.
-fn simple_update(action: &Value, version: i32) -> Option<(String, i64)> {
-    if action.get("action")?.as_str()? != "ITEM_UPDATE"
-        || action.get("applied")?.as_bool()?
+/// `quantity_diff` (no price, no metadata, no adjustments).
+fn simple_update(details: &Obj) -> Option<(&str, i64)> {
+    if details.len() != 3 || !details.get("quantity_diff")?.is_i64() {
+        return None;
+    }
+    Some((
+        details.get("reference_id")?.as_str()?,
+        whole(details.get("quantity")?)?,
+    ))
+}
+
+/// The quantity fields of an order item row an action moves.
+fn item_quantity(item: &Obj, field: &str) -> Option<Dec> {
+    raw_value(item.get(&format!("raw_{field}"))?)
+}
+
+fn set_quantity(item: &mut Obj, field: &str, value: &Dec) -> Option<()> {
+    item.insert(field.to_owned(), value.to_json()?);
+    item.insert(format!("raw_{field}"), raw(value)?);
+    Some(())
+}
+
+/// What an action's `operation` returned: a big number (written with its raw twin), or nothing,
+/// which `processAction_` turns into the plain number `0` (no raw twin: `raw_amount` keeps the
+/// row's `null`).
+enum Amount {
+    Big(Dec),
+    Zero,
+}
+
+/// One action applied to the order item row it names (`calculateOrderChange` works on the
+/// formatted order, whose items carry the row as `detail`; changing the row and formatting
+/// again gives the same item), after its `validate`. Returns the item's index and the action's
+/// amount. `None` when `validate` would throw, or for an action type, a detail or an action row
+/// not ported (applied, with an amount, of another version).
+///
+/// Ported: `ITEM_UPDATE` (a whole quantity, see [`simple_update`]), `RETURN_ITEM`,
+/// `RECEIVE_RETURN_ITEM`, `RECEIVE_DAMAGED_RETURN_ITEM` and `WRITE_OFF_ITEM`
+/// (`order/dist/utils/actions/*.js`).
+fn apply(action: &Value, version: i32, items: &mut [Value]) -> Option<(usize, Amount)> {
+    if action.get("applied")?.as_bool()?
         || !action.get("amount")?.is_null()
         || action.get("version")?.as_i64()? != i64::from(version)
     {
         return None;
     }
+    let kind = action.get("action")?.as_str()?;
     let details = action.get("details")?.as_object()?;
-    if details.len() != 3 || !details.get("quantity_diff")?.is_i64() {
-        return None;
-    }
-    let reference = details.get("reference_id")?.as_str()?.to_owned();
-    Some((reference, whole(details.get("quantity")?)?))
+    let (reference, q) = if kind == "ITEM_UPDATE" {
+        simple_update(details)?
+    } else {
+        (
+            details.get("reference_id")?.as_str()?,
+            whole(details.get("quantity")?)?,
+        )
+    };
+    let q = Dec::from(q);
+    let index = items
+        .iter()
+        .position(|i| i.get("item_id").and_then(Value::as_str) == Some(reference))?;
+    let item = items.get_mut(index)?.as_object_mut()?;
+    // `existing.unit_price`: the formatted item's price (the order item's own, else the line
+    // item's).
+    let line = item.get("item")?.as_object()?;
+    let unit_price = match item.get("raw_unit_price")? {
+        Value::Null => raw_value(line.get("raw_unit_price")?)?,
+        own => raw_value(own)?,
+    };
+    let requested = item_quantity(item, "return_requested_quantity")?;
+    let amount = match kind {
+        "ITEM_UPDATE" => {
+            // `validate`: no lower than what was fulfilled.
+            if !item_quantity(item, "fulfilled_quantity")?.le(&q) {
+                return None;
+            }
+            let current = item_quantity(item, "quantity")?;
+            set_quantity(item, "quantity", &q)?;
+            Amount::Big(unit_price.mul(&q.sub(&current)))
+        }
+        "RETURN_ITEM" => {
+            let available = item_quantity(item, "fulfilled_quantity")?.sub(
+                &requested
+                    .add(&item_quantity(item, "return_received_quantity")?)
+                    .add(&item_quantity(item, "return_dismissed_quantity")?),
+            );
+            if !q.le(&available) {
+                return None;
+            }
+            set_quantity(item, "return_requested_quantity", &requested.add(&q))?;
+            Amount::Big(unit_price.mul(&q))
+        }
+        "RECEIVE_RETURN_ITEM" => {
+            if !q.le(&requested) {
+                return None;
+            }
+            let received = item_quantity(item, "return_received_quantity")?;
+            set_quantity(item, "return_received_quantity", &received.add(&q))?;
+            set_quantity(item, "return_requested_quantity", &requested.sub(&q))?;
+            Amount::Big(unit_price.mul(&q))
+        }
+        "RECEIVE_DAMAGED_RETURN_ITEM" => {
+            if !q.le(&requested) {
+                return None;
+            }
+            let dismissed = item_quantity(item, "return_dismissed_quantity")?;
+            let written_off = item_quantity(item, "written_off_quantity")?;
+            set_quantity(item, "return_dismissed_quantity", &dismissed.add(&q))?;
+            set_quantity(item, "return_requested_quantity", &requested.sub(&q))?;
+            set_quantity(item, "written_off_quantity", &written_off.add(&q))?;
+            Amount::Big(unit_price.mul(&q))
+        }
+        "WRITE_OFF_ITEM" => {
+            // `validate`: no more than the item's quantity less what was written off.
+            let written_off = item_quantity(item, "written_off_quantity")?;
+            if !q.le(&item_quantity(item, "quantity")?.sub(&written_off)) {
+                return None;
+            }
+            set_quantity(item, "written_off_quantity", &written_off.add(&q))?;
+            Amount::Zero
+        }
+        _ => return None,
+    };
+    Some((index, amount))
 }
 
-/// Whether the order's active change can be previewed here: one active change of its version
-/// plus one, holding only [`simple_update`] actions, on an order without promotions. Checked
-/// before a route writes an action, so that the preview it answers with is one this module
-/// builds.
+/// Whether the order's active change can be previewed here, for the order edit routes: one
+/// active `edit` change, holding only actions [`apply`] takes, on an order the preview builds.
+/// Checked before a route writes an action, so that the preview it answers with is one this
+/// module builds.
 pub async fn previewable(db: &PgPool, order_id: &str) -> Result<Option<Change>, sqlx::Error> {
-    Ok(preview_of(db, order_id).await?.map(|(change, _)| change))
+    let Some(change) = active(db, order_id).await? else {
+        return Ok(None);
+    };
+    if change.change_type.as_deref() != Some("edit") {
+        return Ok(None);
+    }
+    let actions = live_actions(db, &change.id).await?;
+    let built = preview_with(db, order_id, &change, &actions).await?;
+    Ok(built.map(|_| change))
 }
 
 /// `previewOrderChange(order_id)`: the order as `retrieveOrder` reads it (`id`, `version`,
@@ -464,18 +859,34 @@ pub async fn previewable(db: &PgPool, order_id: &str) -> Result<Option<Change>, 
 /// their computed `amount`), the totals worked out again by `decorateCartTotals` and the summary
 /// replaced by `getSummaryFromOrder`.
 ///
-/// `None` for an order or change this module does not preview (see [`previewable`]), or one the
-/// order reader declines.
+/// `None` for an order with no active change or several (with none it is the plain order,
+/// [`crate::store::orders::preview`]), or a change or order [`preview_with`] does not build.
 pub async fn preview(db: &PgPool, order_id: &str) -> Result<Option<Obj>, sqlx::Error> {
-    Ok(preview_of(db, order_id).await?.map(|(_, preview)| preview))
-}
-
-async fn preview_of(db: &PgPool, order_id: &str) -> Result<Option<(Change, Obj)>, sqlx::Error> {
     let Some(change) = active(db, order_id).await? else {
         return Ok(None);
     };
-    // A claim's, exchange's or return's change carries actions this preview does not apply.
-    if change.carry_over_promotions == Some(true) || change.change_type.as_deref() != Some("edit")
+    let actions = live_actions(db, &change.id).await?;
+    preview_with(db, order_id, &change, &actions).await
+}
+
+/// [`preview`] with the active change `change` and its live actions given, in `ordering`
+/// (rows not written yet appended, or an update or removal not written yet applied: a route
+/// checks what it will answer before it writes). `None` for a change type not in
+/// [`PREVIEWED`], promotions carried over or on the order, an action [`apply`] does not take or
+/// whose `validate` would throw, shipping methods of a return, claim or exchange, or an order
+/// the order reader of [`crate::store::orders`] declines (tax lines, adjustments, credit lines,
+/// transactions; items and shipping methods not in id order).
+pub async fn preview_with(
+    db: &PgPool,
+    order_id: &str,
+    change: &Change,
+    actions: &[Value],
+) -> Result<Option<Obj>, sqlx::Error> {
+    if change.carry_over_promotions == Some(true)
+        || !change
+            .change_type
+            .as_deref()
+            .is_some_and(|t| PREVIEWED.contains(&t))
     {
         return Ok(None);
     }
@@ -497,10 +908,7 @@ async fn preview_of(db: &PgPool, order_id: &str) -> Result<Option<(Change, Obj)>
     let Some(raw_order) = orders::raw_order(db, &row).await? else {
         return Ok(None);
     };
-    let Some(actions) = actions(db, &change.id).await? else {
-        return Ok(None);
-    };
-    Ok(build_preview(&change, raw_order, &actions, digits).map(|p| (change, p)))
+    Ok(build_preview(change, raw_order, actions, digits))
 }
 
 fn build_preview(
@@ -519,41 +927,46 @@ fn build_preview(
             }
         }
     }
-    let mut order_change = pick(&change.row, &ACTIVE_KEYS)?;
-    order_change.insert("order".into(), Value::Object(embedded));
-
     // `summary.original_order_total`: the order's total before the actions.
     let original = format_order(raw_order.clone(), true, digits)?;
     let original_total = raw_value(original.get("raw_total")?)?;
+    // `formatOrder` sets the order's `summary` to the summary row's `totals` object itself, and
+    // `decorateCartTotals` then rewrites its `pending_difference` (total minus the requested
+    // returns minus the transactions): the embedded entity shares that object, so it shows the
+    // value worked out again, not the stored one (seen on Medusa 2.23.1 once a return was
+    // requested).
+    let summary = original.get("summary")?;
+    let pending = summary.get("pending_difference")?.clone();
+    let raw_pending = summary.get("raw_pending_difference")?.clone();
+    let totals = embedded
+        .get_mut("summary")?
+        .as_array_mut()?
+        .first_mut()?
+        .get_mut("totals")?
+        .as_object_mut()?;
+    totals.insert("pending_difference".into(), pending);
+    if totals.contains_key("raw_pending_difference") {
+        totals.insert("raw_pending_difference".into(), raw_pending);
+    }
+    let mut order_change = pick(&change.row, &ACTIVE_KEYS)?;
+    order_change.insert("order".into(), Value::Object(embedded));
 
     // `calculateOrderChange` on the order item rows; the totals come from formatting again.
     let mut calc = raw_order;
     let items = calc.get_mut("items")?.as_array_mut()?;
     let mut touched: Vec<Vec<Value>> = vec![Vec::new(); items.len()];
     for action in actions {
-        let (reference, quantity) = simple_update(action, change.version)?;
-        let index = items
-            .iter()
-            .position(|i| i.get("item_id").and_then(Value::as_str) == Some(reference.as_str()))?;
-        let item = items.get_mut(index)?.as_object_mut()?;
-        // `validate`: no lower than what was fulfilled.
-        let fulfilled = raw_value(item.get("raw_fulfilled_quantity")?)?;
-        let quantity = Dec::from(quantity);
-        if !fulfilled.le(&quantity) {
-            return None;
-        }
-        let line = item.get("item")?.as_object()?;
-        let unit_price = match item.get("raw_unit_price")? {
-            Value::Null => raw_value(line.get("raw_unit_price")?)?,
-            own => raw_value(own)?,
-        };
-        let current = raw_value(item.get("raw_quantity")?)?;
-        let amount = unit_price.mul(&quantity.sub(&current));
-        item.insert("quantity".into(), quantity.to_json()?);
-        item.insert("raw_quantity".into(), raw(&quantity)?);
+        let (index, amount) = apply(action, change.version, items)?;
         let mut serialized = pick(action, &ACTION_KEYS)?;
-        serialized.insert("raw_amount".into(), raw(&amount)?);
-        serialized.insert("amount".into(), amount.to_json()?);
+        match amount {
+            Amount::Big(amount) => {
+                serialized.insert("raw_amount".into(), raw(&amount)?);
+                serialized.insert("amount".into(), amount.to_json()?);
+            }
+            Amount::Zero => {
+                serialized.insert("amount".into(), json!(0));
+            }
+        }
         touched[index].push(Value::Object(serialized));
     }
 
@@ -595,6 +1008,116 @@ fn build_preview(
     Some(out)
 }
 
+/// The order's columns as the module's `retrieveOrder` with no config serializes them, in the
+/// model's definition order (the addresses as their `{ id }` reference).
+const ORDER_COLUMNS: [&str; 22] = [
+    "id",
+    "display_id",
+    "custom_display_id",
+    "region_id",
+    "customer_id",
+    "version",
+    "sales_channel_id",
+    "status",
+    "is_draft_order",
+    "email",
+    "currency_code",
+    "locale",
+    "no_notification",
+    "metadata",
+    "canceled_at",
+    "shipping_address",
+    "billing_address",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+    "shipping_address_id",
+    "billing_address_id",
+];
+
+/// [`retrieve_order`] without its active change: the columns, items, shipping methods and credit
+/// lines, and apart the totals. `None` for an order the order reader declines (see
+/// [`preview_with`]) or without both addresses.
+async fn order_parts(db: &PgPool, order_id: &str) -> Result<Option<(Obj, Obj)>, sqlx::Error> {
+    let Some(row) = orders::order_row(db, order_id).await? else {
+        return Ok(None);
+    };
+    let digits = row
+        .get::<Option<i32>, _>("digits")
+        .and_then(|d| u32::try_from(d).ok());
+    let Some(raw_order) = orders::raw_order(db, &row).await? else {
+        return Ok(None);
+    };
+    let Some(mut formatted) = format_order(raw_order, true, digits) else {
+        return Ok(None);
+    };
+    let columns: Option<Value> = sqlx::query_scalar(
+        "select to_jsonb(o) from \"order\" o where id = $1 and deleted_at is null",
+    )
+    .bind(order_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(Value::Object(columns)) = columns else {
+        return Ok(None);
+    };
+    let mut out = Map::new();
+    for key in ORDER_COLUMNS {
+        let value = match key {
+            "shipping_address" | "billing_address" => match columns.get(&format!("{key}_id")) {
+                Some(Value::String(id)) => json!({ "id": id }),
+                _ => return Ok(None),
+            },
+            "canceled_at" | "created_at" | "updated_at" | "deleted_at" => {
+                match columns.get(key).and_then(iso) {
+                    Some(v) => v,
+                    None => return Ok(None),
+                }
+            }
+            _ => match columns.get(key) {
+                Some(v) => v.clone(),
+                None => return Ok(None),
+            },
+        };
+        out.insert(key.to_owned(), value);
+    }
+    for key in ["items", "shipping_methods", "credit_lines"] {
+        let Some(v) = formatted.shift_remove(key) else {
+            return Ok(None);
+        };
+        out.insert(key.to_owned(), v);
+    }
+    // The totals `decorateCartTotals` wrote, in its order, after everything loaded.
+    let Some(at) = formatted.keys().position(|k| k == "total") else {
+        return Ok(None);
+    };
+    let totals: Obj = formatted.into_iter().skip(at).collect();
+    Ok(Some((out, totals)))
+}
+
+/// `orderModuleService.retrieveOrder(id)` with no config, as the routes that begin a claim, an
+/// exchange or a return answer it (`order`): every column of the order, the formatted items,
+/// shipping methods and credit lines, the active change (`getActiveOrderChange_` without
+/// actions, its `order` the `{ id }` reference), then the order's totals. No summary and no
+/// transactions (not loaded).
+///
+/// `None` for an order [`order_parts`] declines, or without exactly one active change (none: the
+/// key would be left out, not checked; several: Medusa takes whichever Postgres returns first).
+pub async fn retrieve_order(db: &PgPool, order_id: &str) -> Result<Option<Obj>, sqlx::Error> {
+    let Some(change) = active(db, order_id).await? else {
+        return Ok(None);
+    };
+    let Some((mut out, totals)) = order_parts(db, order_id).await? else {
+        return Ok(None);
+    };
+    let Some(mut order_change) = pick(&change.row, &ACTIVE_KEYS) else {
+        return Ok(None);
+    };
+    order_change.insert("order".into(), json!({ "id": order_id }));
+    out.insert("order_change".into(), Value::Object(order_change));
+    out.extend(totals);
+    Ok(Some(out))
+}
+
 /// The order columns the order edit workflows check (`fieldsToRefreshOrderEdit`): its status,
 /// `canceled_at` and version. `None` when the order is missing or deleted.
 pub struct OrderState {
@@ -619,17 +1142,407 @@ pub async fn order_state(db: &PgPool, order_id: &str) -> Result<Option<OrderStat
 }
 
 // ---------------------------------------------------------------------------------------------
+// New order versions
+
+// `createOrderChange_` + `confirmOrderChange_` → `applyChangesToOrder` for actions that change no
+// total (fulfill, ship, deliver, a fulfillment canceled; a transfer's confirmation copies the
+// version with `versioned_with`): first written for `POST /admin/orders/:id/fulfillments`
+// (`admin::fulfillments`), shared with `admin::order_rest`.
+
+/// A whole quantity as Postgres prints a `numeric` Medusa wrote from a JavaScript number.
+pub(crate) fn quantity(text: &str) -> Option<i64> {
+    (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) && !text.starts_with("00"))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// A price as Medusa writes it (no trailing zeros): kept as its text.
+pub(crate) fn plain_price(text: &str) -> bool {
+    let (int, frac) = text.split_once('.').unwrap_or((text, ""));
+    !int.is_empty()
+        && int.bytes().all(|b| b.is_ascii_digit())
+        && (int == "0" || !int.starts_with('0'))
+        && (frac.is_empty() && !text.contains('.')
+            || !frac.is_empty() && frac.bytes().all(|b| b.is_ascii_digit()) && !frac.ends_with('0'))
+}
+
+fn raw_text(text: &str) -> Value {
+    json!({ "value": text, "precision": 20 })
+}
+
+/// An order item of the current version, with what the version copy and the fulfillment need.
+pub(crate) struct Item {
+    pub line_item_id: String,
+    pub quantity: i64,
+    pub fulfilled: i64,
+    pub shipped: i64,
+    pub delivered: i64,
+    pub return_requested: i64,
+    pub return_received: i64,
+    pub return_dismissed: i64,
+    pub written_off: i64,
+    pub unit_price: String,
+    pub metadata: Option<Value>,
+    pub(crate) variant_id: Option<String>,
+    pub(crate) product_id: Option<String>,
+    pub(crate) title: String,
+    pub(crate) variant_title: Option<String>,
+    pub(crate) variant_sku: Option<String>,
+    pub(crate) variant_barcode: Option<String>,
+    pub(crate) requires_shipping: bool,
+}
+
+/// What a new order version is made from: the order's current items and shipping rows, and its
+/// total (`T`), when the order holds nothing the copy here was not checked against.
+pub(crate) struct Versioned {
+    pub version: i32,
+    pub items: Vec<Item>,
+    pub(crate) shipping: Vec<sqlx::postgres::PgRow>,
+    pub(crate) total: String,
+}
+
+/// The order's current version, for `applyChangesToOrder` with actions that change no total
+/// (fulfill, ship, deliver). `None` for anything not checked.
+pub(crate) async fn versioned(
+    state: &Shared,
+    order_id: &str,
+    version: i32,
+) -> Result<Option<Versioned>, sqlx::Error> {
+    versioned_with(state, order_id, version, None).await
+}
+
+/// [`versioned`] for the confirmation of the order's one active change, `confirming`.
+pub(crate) async fn versioned_with(
+    state: &Shared,
+    order_id: &str,
+    version: i32,
+    confirming: Option<&str>,
+) -> Result<Option<Versioned>, sqlx::Error> {
+    let db = &state.db;
+    let blockers: i64 = sqlx::query_scalar(
+        "select (select count(*) from order_transaction where order_id = $1 and deleted_at is null) \
+           + (select count(*) from order_credit_line where order_id = $1 and deleted_at is null) \
+           + (select count(*) from order_change where order_id = $1 and deleted_at is null \
+                and status in ('pending', 'requested') and id is distinct from $3) \
+           + (select count(*) from order_line_item_adjustment a join order_item i \
+                on i.item_id = a.item_id where i.order_id = $1 and a.deleted_at is null) \
+           + (select count(*) from order_shipping_method_adjustment a join order_shipping s \
+                on s.shipping_method_id = a.shipping_method_id \
+                where s.order_id = $1 and a.deleted_at is null) \
+           + (select count(*) - 1 from order_summary where order_id = $1 and version = $2 \
+                and deleted_at is null)",
+    )
+    .bind(order_id)
+    .bind(version)
+    .bind(confirming)
+    .fetch_one(db)
+    .await?;
+    if blockers != 0 {
+        return Ok(None);
+    }
+    let rows = sqlx::query(
+        "select oi.item_id, oi.quantity::text as q, oi.fulfilled_quantity::text as f, \
+           oi.shipped_quantity::text as s, oi.delivered_quantity::text as d, \
+           oi.return_requested_quantity::text as rr, oi.return_received_quantity::text as rc, \
+           oi.return_dismissed_quantity::text as rd, oi.written_off_quantity::text as wo, \
+           oi.metadata, coalesce(oi.unit_price, li.unit_price)::text as unit_price, \
+           oi.compare_at_unit_price is null and li.compare_at_unit_price is null as no_compare, \
+           li.variant_id, li.product_id, li.title, li.variant_title, li.variant_sku, \
+           li.variant_barcode, li.requires_shipping \
+         from order_item oi join order_line_item li on li.id = oi.item_id and li.deleted_at is null \
+         where oi.order_id = $1 and oi.version = $2 and oi.deleted_at is null order by oi.id",
+    )
+    .bind(order_id)
+    .bind(version)
+    .fetch_all(db)
+    .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut items = Vec::new();
+    for r in &rows {
+        let q = |c: &str| quantity(&r.get::<String, _>(c));
+        let (
+            Some(quantity),
+            Some(fulfilled),
+            Some(shipped),
+            Some(delivered),
+            Some(rr),
+            Some(rc),
+            Some(rd),
+            Some(wo),
+        ) = (q("q"), q("f"), q("s"), q("d"), q("rr"), q("rc"), q("rd"), q("wo"))
+        else {
+            return Ok(None);
+        };
+        let unit_price: Option<String> = r.get("unit_price");
+        let Some(unit_price) = unit_price.filter(|p| plain_price(p)) else {
+            return Ok(None);
+        };
+        if quantity == 0 || !r.get::<bool, _>("no_compare") {
+            return Ok(None);
+        }
+        items.push(Item {
+            line_item_id: r.get("item_id"),
+            quantity,
+            fulfilled,
+            shipped,
+            delivered,
+            return_requested: rr,
+            return_received: rc,
+            return_dismissed: rd,
+            written_off: wo,
+            unit_price,
+            metadata: r
+                .get::<Option<sqlx::types::Json<Value>>, _>("metadata")
+                .map(|j| j.0),
+            variant_id: r.get("variant_id"),
+            product_id: r.get("product_id"),
+            title: r.get("title"),
+            variant_title: r.get("variant_title"),
+            variant_sku: r.get("variant_sku"),
+            variant_barcode: r.get("variant_barcode"),
+            requires_shipping: r.get("requires_shipping"),
+        });
+    }
+    let shipping = sqlx::query(
+        "select shipping_method_id, created_at, updated_at, return_id, claim_id, exchange_id \
+         from order_shipping where order_id = $1 and version = $2 and deleted_at is null \
+         order by id",
+    )
+    .bind(order_id)
+    .bind(version)
+    .fetch_all(db)
+    .await?;
+    if shipping.iter().any(|s| {
+        s.get::<Option<String>, _>("return_id").is_some()
+            || s.get::<Option<String>, _>("claim_id").is_some()
+            || s.get::<Option<String>, _>("exchange_id").is_some()
+    }) {
+        return Ok(None);
+    }
+    // The order's total, as the module computes it for the new summary.
+    let node = Node {
+        fields: vec!["total".to_owned()],
+        children: Vec::new(),
+    };
+    let Some(shape) = Shape::of(&node, &orders::defaults(crate::admin::orders::RETRIEVE_CONFIG)) else {
+        return Ok(None);
+    };
+    let Some(order) = orders::read(db, order_id, shape, Mode::Graph, true).await? else {
+        return Ok(None);
+    };
+    let Some(total) = order.get("total").and_then(js_number) else {
+        return Ok(None);
+    };
+    Ok(Some(Versioned {
+        version,
+        items,
+        shipping,
+        total,
+    }))
+}
+
+/// A number as JavaScript prints it, for the ones Rust prints the same way: whole numbers and
+/// decimals between 1e-6 and 1e15, not negative.
+pub(crate) fn js_number(v: &Value) -> Option<String> {
+    if let Some(n) = v.as_u64() {
+        return Some(n.to_string());
+    }
+    let f = v.as_f64()?;
+    (f.is_finite() && f >= 0.0 && (f == 0.0 || (1e-6..1e15).contains(&f)))
+        .then(|| f.to_string())
+        .filter(|s| !s.contains('e'))
+}
+
+/// Which quantity of an order item an action adds to.
+#[derive(Clone, Copy)]
+pub(crate) enum Counter {
+    Fulfilled,
+    Shipped,
+    Delivered,
+    /// A fulfillment canceled: its quantity taken off the fulfilled one.
+    Unfulfilled,
+}
+
+/// `createOrderChange_` + `confirmOrderChange_` for actions that change no total: the change
+/// (confirmed), its actions (applied), the order's items and shipping rows copied to the new
+/// version with the action's quantities added, the new summary, the order's version. Returns the
+/// change id and the action ids, for their events.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn apply_new_version(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: &str,
+    current: &Versioned,
+    created_by: Option<&str>,
+    (reference, reference_id): (&str, &str),
+    (action, counter): (&str, Counter),
+    changes: &[(String, i64, Value)],
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<(String, Vec<String>), sqlx::Error> {
+    let version = current.version + 1;
+    let change_id = new_id("ordch");
+    sqlx::query(
+        "insert into order_change (id, order_id, version, status, created_by, confirmed_at, \
+           created_at, updated_at) values ($1, $2, $3, 'confirmed', $4, $5, $5, $5)",
+    )
+    .bind(&change_id)
+    .bind(order_id)
+    .bind(version)
+    .bind(created_by)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    let mut action_ids = Vec::new();
+    for (line_item_id, _, quantity) in changes {
+        let id = new_id("ordchact");
+        sqlx::query(
+            "insert into order_change_action (id, order_id, version, order_change_id, reference, \
+               reference_id, action, details, applied, created_at, updated_at) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $9)",
+        )
+        .bind(&id)
+        .bind(order_id)
+        .bind(version)
+        .bind(&change_id)
+        .bind(reference)
+        .bind(reference_id)
+        .bind(action)
+        .bind(json!({ "reference_id": line_item_id, "quantity": quantity }))
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+        action_ids.push(id);
+    }
+    for item in &current.items {
+        let added: i64 = changes
+            .iter()
+            .filter(|(id, _, _)| *id == item.line_item_id)
+            .map(|(_, n, _)| n)
+            .sum();
+        let (fulfilled, shipped, delivered) = match counter {
+            Counter::Fulfilled => (item.fulfilled + added, item.shipped, item.delivered),
+            Counter::Shipped => (item.fulfilled, item.shipped + added, item.delivered),
+            Counter::Delivered => (item.fulfilled, item.shipped, item.delivered + added),
+            Counter::Unfulfilled => (item.fulfilled - added, item.shipped, item.delivered),
+        };
+        let n = |v: i64| v.to_string();
+        sqlx::query(
+            "insert into order_item (id, order_id, version, item_id, quantity, raw_quantity, \
+               fulfilled_quantity, raw_fulfilled_quantity, shipped_quantity, raw_shipped_quantity, \
+               return_requested_quantity, raw_return_requested_quantity, \
+               return_received_quantity, raw_return_received_quantity, \
+               return_dismissed_quantity, raw_return_dismissed_quantity, \
+               written_off_quantity, raw_written_off_quantity, metadata, created_at, updated_at, \
+               delivered_quantity, raw_delivered_quantity, unit_price, raw_unit_price) \
+             values ($1, $2, $3, $4, $5::numeric, $6, $7::numeric, $8, $9::numeric, $10, \
+               $11::numeric, $12, $13::numeric, $14, $15::numeric, $16, $17::numeric, $18, $19, \
+               $20, $20, $21::numeric, $22, $23::numeric, $24)",
+        )
+        .bind(new_id("orditem"))
+        .bind(order_id)
+        .bind(version)
+        .bind(&item.line_item_id)
+        .bind(n(item.quantity))
+        .bind(raw_text(&n(item.quantity)))
+        .bind(n(fulfilled))
+        .bind(raw_text(&n(fulfilled)))
+        .bind(n(shipped))
+        .bind(raw_text(&n(shipped)))
+        .bind(n(item.return_requested))
+        .bind(raw_text(&n(item.return_requested)))
+        .bind(n(item.return_received))
+        .bind(raw_text(&n(item.return_received)))
+        .bind(n(item.return_dismissed))
+        .bind(raw_text(&n(item.return_dismissed)))
+        .bind(n(item.written_off))
+        .bind(raw_text(&n(item.written_off)))
+        .bind(item.metadata.clone())
+        .bind(at)
+        .bind(n(delivered))
+        .bind(raw_text(&n(delivered)))
+        .bind(&item.unit_price)
+        .bind(raw_text(&item.unit_price))
+        .execute(&mut **tx)
+        .await?;
+    }
+    for s in &current.shipping {
+        // The copy keeps the row's own dates (`{ ...detail, version }` without its id).
+        sqlx::query(
+            "insert into order_shipping (id, order_id, version, shipping_method_id, created_at, \
+               updated_at) values ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(new_id("ordspmv"))
+        .bind(order_id)
+        .bind(version)
+        .bind(s.get::<String, _>("shipping_method_id"))
+        .bind(s.get::<chrono::DateTime<chrono::Utc>, _>("created_at"))
+        .bind(s.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"))
+        .execute(&mut **tx)
+        .await?;
+    }
+    // `getSummaryFromOrder` with no transaction and no credit line.
+    let t = &current.total;
+    let totals = format!(
+        "{{\"paid_total\": 0, \"raw_paid_total\": {{\"value\": \"0\", \"precision\": 20}}, \
+         \"refunded_total\": 0, \"raw_refunded_total\": {{\"value\": \"0\", \"precision\": 20}}, \
+         \"accounting_total\": {t}, \"raw_accounting_total\": {{\"value\": \"{t}\", \"precision\": 20}}, \
+         \"credit_line_total\": 0, \"raw_credit_line_total\": {{\"value\": \"0\", \"precision\": 20}}, \
+         \"transaction_total\": 0, \"raw_transaction_total\": {{\"value\": \"0\", \"precision\": 20}}, \
+         \"pending_difference\": {t}, \"raw_pending_difference\": {{\"value\": \"{t}\", \"precision\": 20}}, \
+         \"current_order_total\": {t}, \"raw_current_order_total\": {{\"value\": \"{t}\", \"precision\": 20}}, \
+         \"original_order_total\": {t}, \"raw_original_order_total\": {{\"value\": \"{t}\", \"precision\": 20}}}}"
+    );
+    sqlx::query(
+        "insert into order_summary (id, order_id, version, totals, created_at, updated_at) \
+         values ($1, $2, $3, $4::jsonb, $5, $5)",
+    )
+    .bind(new_id("ordsum"))
+    .bind(order_id)
+    .bind(version)
+    .bind(totals)
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("update \"order\" set version = $2, updated_at = $3 where id = $1")
+        .bind(order_id)
+        .bind(version)
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+    Ok((change_id, action_ids))
+}
+
+/// The events of a confirmed order change made by the module.
+pub(crate) fn change_events(events: &mut Published, change_id: &str, action_ids: &[String]) {
+    events.module(
+        "order.order-change.created",
+        ("order", "order_change", "created"),
+        change_id,
+    );
+    for id in action_ids {
+        events.module(
+            "order.order-change-action.created",
+            ("order", "order_change_action", "created"),
+            id,
+        );
+    }
+    events.module(
+        "order.order-change.updated",
+        ("order", "order_change", "updated"),
+        change_id,
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // The guard of the order change workflows
 
 /// The order module entity a change belongs to: its key column on `order_change` and the name
 /// `throwIfIsCancelled` gives it in its message.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Owner {
-    // For the return and exchange units, which still carry their own copies of the guard.
-    #[allow(dead_code)]
     Return,
     Claim,
-    #[allow(dead_code)]
     Exchange,
 }
 
@@ -757,6 +1670,82 @@ pub async fn guard(
         }
     }
     Ok(Guard::Passed(change))
+}
+
+/// What a return write route checks before it writes, past the return's 404, as far as ported
+/// (`admin::returns`, `admin::return_writes`).
+#[derive(Clone, Copy, PartialEq)]
+pub enum ReturnGuard {
+    /// Nothing more (the rest is left to Medusa).
+    None,
+    /// `cancelReturnWorkflow`: `throwIfIsCancelled(return)`.
+    ReturnCanceled,
+    /// `beginReceiveReturnWorkflow`: the order, then the return, canceled.
+    Canceled,
+    /// The order change workflows' guard: the order canceled, the return canceled, no active
+    /// order change for the return.
+    Change,
+}
+
+/// What [`return_guard`] found.
+pub enum ReturnChecked {
+    /// No live return with that id: the workflow's `404 Return id not found`.
+    NotFound,
+    /// The `400 invalid_data` message of the first check that fails.
+    Refused(String),
+    /// The workflow goes on, with the return's order id; empty for a return whose order is gone
+    /// (Medusa's 404 on the order, not ported).
+    Active(String),
+}
+
+/// The return's 404 and the checks of `guard`, in the order the return workflows run them:
+/// `throwIfIsCancelled(order, "Order")`, `throwIfIsCancelled(return, "Return")`, then an active
+/// change of the return (any of them: [`owned_active_changes`]; a closed one is not refused
+/// here, the routes that write decline it).
+pub async fn return_guard(
+    db: &PgPool,
+    id: &str,
+    guard: ReturnGuard,
+) -> Result<ReturnChecked, sqlx::Error> {
+    let found: Option<(String, bool)> = sqlx::query_as(
+        "select order_id, canceled_at is not null from \"return\" where id = $1 and deleted_at is null",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let Some((order_id, return_canceled)) = found else {
+        return Ok(ReturnChecked::NotFound);
+    };
+    let return_refusal = || ReturnChecked::Refused(canceled_message("Return", id));
+    match guard {
+        ReturnGuard::None => return Ok(ReturnChecked::Active(order_id)),
+        ReturnGuard::ReturnCanceled if return_canceled => return Ok(return_refusal()),
+        ReturnGuard::ReturnCanceled => return Ok(ReturnChecked::Active(order_id)),
+        ReturnGuard::Canceled | ReturnGuard::Change => {}
+    }
+    let order_canceled: Option<bool> = sqlx::query_scalar(
+        "select canceled_at is not null from \"order\" where id = $1 and deleted_at is null",
+    )
+    .bind(&order_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(order_canceled) = order_canceled else {
+        return Ok(ReturnChecked::Active(String::new()));
+    };
+    if order_canceled {
+        return Ok(ReturnChecked::Refused(canceled_message("Order", &order_id)));
+    }
+    if return_canceled {
+        return Ok(return_refusal());
+    }
+    if guard == ReturnGuard::Change
+        && owned_active_changes(db, &order_id, Owner::Return, id)
+            .await?
+            .is_empty()
+    {
+        return Ok(ReturnChecked::Refused(NO_ACTIVE_CHANGE.to_owned()));
+    }
+    Ok(ReturnChecked::Active(order_id))
 }
 
 /// The `action` of a change's live action (what the workflows find in `actions.*`); `None` when

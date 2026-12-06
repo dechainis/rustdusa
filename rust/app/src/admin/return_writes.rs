@@ -14,7 +14,7 @@
 //! `order/dist/services/order-module-service.js` (`previewOrderChange`, `addOrderAction_`).
 //!
 //! Every route answers `{ order_preview, return }` (but the receive's cancel, `{ id, object,
-//! deleted }`): `order_preview` is `previewOrderChange` of the order, here built for an order whose
+//! deleted }`): `order_preview` is `previewOrderChange` of the order, built by [`order_changes::preview_with`] for an order whose
 //! only active change is the return's (`return_request` or `return_receive`) holding only
 //! `RETURN_ITEM`, `RECEIVE_RETURN_ITEM` and `RECEIVE_DAMAGED_RETURN_ITEM` actions, on an order the
 //! order reader of [`crate::store::orders`] reads (no tax line, adjustment, promotion, credit
@@ -34,10 +34,8 @@ use super::writes::{Published, error, now};
 use crate::{
     Shared,
     auth_routes::with_body,
-    decimal::Dec,
     medusa_http,
     order_changes::{self, Change},
-    order_totals::format_order,
     store::{is_id, new_id, orders, reply},
 };
 use axum::{
@@ -47,7 +45,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Map, Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use std::collections::HashSet;
 
 type Obj = Map<String, Value>;
@@ -81,88 +79,7 @@ impl Kind {
     }
 }
 
-/// `getActiveOrderChange_`'s select: the change a preview embeds (as in [`order_changes`]).
-const ACTIVE_KEYS: [&str; 14] = [
-    "id",
-    "return_id",
-    "claim_id",
-    "exchange_id",
-    "version",
-    "change_type",
-    "description",
-    "status",
-    "internal_note",
-    "requested_by",
-    "requested_at",
-    "carry_over_promotions",
-    "no_notification",
-    "order_id",
-];
-
-/// Every column of `OrderChangeAction` in definition order, `amount` last.
-const ACTION_KEYS: [&str; 19] = [
-    "id",
-    "order_id",
-    "return_id",
-    "claim_id",
-    "exchange_id",
-    "ordering",
-    "version",
-    "reference",
-    "reference_id",
-    "action",
-    "details",
-    "internal_note",
-    "applied",
-    "order_change_id",
-    "raw_amount",
-    "created_at",
-    "updated_at",
-    "deleted_at",
-    "amount",
-];
-
-const DATES: [&str; 3] = ["created_at", "updated_at", "deleted_at"];
-
-fn iso(v: &Value) -> Option<Value> {
-    match v {
-        Value::Null => Some(Value::Null),
-        Value::String(s) => Some(Value::String(medusa_http::iso(
-            chrono::DateTime::parse_from_rfc3339(s)
-                .ok()?
-                .with_timezone(&chrono::Utc),
-        ))),
-        _ => None,
-    }
-}
-
-fn pick(row: &Value, keys: &[&str], dates: &[&str]) -> Option<Obj> {
-    let row = row.as_object()?;
-    let mut out = Map::new();
-    for key in keys {
-        let v = row.get(*key)?;
-        let v = if dates.contains(key) { iso(v)? } else { v.clone() };
-        out.insert((*key).to_owned(), v);
-    }
-    Some(out)
-}
-
-fn raw(value: &Dec) -> Option<Value> {
-    Some(json!({ "value": value.to_raw()?, "precision": 20 }))
-}
-
-fn raw_value(v: &Value) -> Option<Dec> {
-    match v.get("value")? {
-        Value::String(s) => Dec::parse(s),
-        Value::Number(n) => Dec::parse(&n.to_string()),
-        _ => None,
-    }
-}
-
-/// A quantity the routes ported take: a whole number from 1 up.
-fn whole(v: &Value) -> Option<i64> {
-    v.as_i64().filter(|q| (1..=1_000_000_000).contains(q))
-}
+use order_changes::{live_actions, whole};
 
 /// Medusa's answer to a plain `Error` a workflow step throws.
 fn unknown_error() -> Response {
@@ -176,226 +93,35 @@ fn unknown_error() -> Response {
 // The preview
 
 /// `previewOrderChange(order_id)` for an order whose active change is `change` (a return's),
-/// with `extra` actions (rows not written yet) after its own. `None` for anything this port does
-/// not preview, or actions whose `validate` would throw.
+/// with `extra` actions (rows not written yet) after its own: [`order_changes::preview_with`].
+/// `None` for anything the core does not preview, or actions whose `validate` would throw.
 async fn preview(
     db: &PgPool,
     order_id: &str,
     change: &Change,
     extra: &[Value],
 ) -> Result<Option<Obj>, sqlx::Error> {
-    if !preview_ok(db, order_id).await? {
-        return Ok(None);
-    }
-    let Some(row) = orders::order_row(db, order_id).await? else {
-        return Ok(None);
-    };
-    let digits = row
-        .get::<Option<i32>, _>("digits")
-        .and_then(|d| u32::try_from(d).ok());
-    let Some(raw_order) = orders::raw_order(db, &row).await? else {
-        return Ok(None);
-    };
     let mut actions = live_actions(db, &change.id).await?;
     actions.extend(extra.iter().cloned());
-    Ok(build(change, raw_order, &actions, digits))
+    preview_with(db, order_id, change, &actions).await
 }
 
-/// [`preview`] with the change's actions given (an update or a removal not written yet).
+/// [`preview`] with the change's actions given (an update or a removal not written yet). Only a
+/// return's own change (`return_request` or `return_receive`): a claim's or an exchange's change
+/// that took the return's id is left to Medusa here.
 async fn preview_with(
     db: &PgPool,
     order_id: &str,
     change: &Change,
     actions: &[Value],
 ) -> Result<Option<Obj>, sqlx::Error> {
-    if !preview_ok(db, order_id).await? {
+    if !matches!(
+        change.change_type.as_deref(),
+        Some("return_request" | "return_receive")
+    ) {
         return Ok(None);
     }
-    let Some(row) = orders::order_row(db, order_id).await? else {
-        return Ok(None);
-    };
-    let digits = row
-        .get::<Option<i32>, _>("digits")
-        .and_then(|d| u32::try_from(d).ok());
-    let Some(raw_order) = orders::raw_order(db, &row).await? else {
-        return Ok(None);
-    };
-    Ok(build(change, raw_order, actions, digits))
-}
-
-/// The change's live actions in `ordering`: `previewOrderChange` sorts what
-/// `retrieveOrderChange` loads (in no order) by `ordering`, and the workflows look an action up
-/// by id, so the physical order does not matter here.
-async fn live_actions(db: &PgPool, change_id: &str) -> Result<Vec<Value>, sqlx::Error> {
-    sqlx::query_scalar(
-        "select to_jsonb(a) from order_change_action a where order_change_id = $1 \
-         and deleted_at is null order by ordering",
-    )
-    .bind(change_id)
-    .fetch_all(db)
-    .await
-}
-
-/// The quantity fields of an order item a return action moves.
-fn quantity(item: &Obj, field: &str) -> Option<Dec> {
-    raw_value(item.get(&format!("raw_{field}"))?)
-}
-
-fn set_quantity(item: &mut Obj, field: &str, value: &Dec) -> Option<()> {
-    item.insert(field.to_owned(), value.to_json()?);
-    item.insert(format!("raw_{field}"), raw(value)?);
-    Some(())
-}
-
-/// One return action applied to the order item it names (`operation`), after its `validate`;
-/// returns the action's amount. `None` when `validate` would throw or the action is not one of
-/// the three.
-fn apply(action: &Value, version: i32, items: &mut [Value]) -> Option<(usize, Dec)> {
-    if action.get("applied")?.as_bool()?
-        || !action.get("amount")?.is_null()
-        || action.get("version")?.as_i64()? != i64::from(version)
-    {
-        return None;
-    }
-    let kind = action.get("action")?.as_str()?;
-    let details = action.get("details")?.as_object()?;
-    let reference = details.get("reference_id")?.as_str()?;
-    let q = Dec::from(whole(details.get("quantity")?)?);
-    let index = items
-        .iter()
-        .position(|i| i.get("item_id").and_then(Value::as_str) == Some(reference))?;
-    let item = items.get_mut(index)?.as_object_mut()?;
-    let requested = quantity(item, "return_requested_quantity")?;
-    match kind {
-        "RETURN_ITEM" => {
-            let available = quantity(item, "fulfilled_quantity")?.sub(
-                &requested
-                    .add(&quantity(item, "return_received_quantity")?)
-                    .add(&quantity(item, "return_dismissed_quantity")?),
-            );
-            if !q.le(&available) {
-                return None;
-            }
-            set_quantity(item, "return_requested_quantity", &requested.add(&q))?;
-        }
-        "RECEIVE_RETURN_ITEM" => {
-            if !q.le(&requested) {
-                return None;
-            }
-            let received = quantity(item, "return_received_quantity")?;
-            set_quantity(item, "return_received_quantity", &received.add(&q))?;
-            set_quantity(item, "return_requested_quantity", &requested.sub(&q))?;
-        }
-        "RECEIVE_DAMAGED_RETURN_ITEM" => {
-            if !q.le(&requested) {
-                return None;
-            }
-            let dismissed = quantity(item, "return_dismissed_quantity")?;
-            let written_off = quantity(item, "written_off_quantity")?;
-            set_quantity(item, "return_dismissed_quantity", &dismissed.add(&q))?;
-            set_quantity(item, "return_requested_quantity", &requested.sub(&q))?;
-            set_quantity(item, "written_off_quantity", &written_off.add(&q))?;
-        }
-        _ => return None,
-    }
-    // `existing.unit_price`: the formatted item's price (the order item's own, else the line
-    // item's).
-    let line = item.get("item")?.as_object()?;
-    let unit_price = match item.get("raw_unit_price")? {
-        Value::Null => raw_value(line.get("raw_unit_price")?)?,
-        own => raw_value(own)?,
-    };
-    Some((index, unit_price.mul(&q)))
-}
-
-fn build(change: &Change, raw_order: Obj, actions: &[Value], digits: Option<u32>) -> Option<Obj> {
-    if change.carry_over_promotions == Some(true)
-        || !matches!(
-            change.change_type.as_deref(),
-            Some("return_request" | "return_receive")
-        )
-    {
-        return None;
-    }
-    let mut embedded = raw_order.clone();
-    embedded.shift_remove("currency_code");
-    for method in embedded.get("shipping_methods")?.as_array()? {
-        for key in ["return_id", "exchange_id", "claim_id"] {
-            if !method.get(key)?.is_null() {
-                return None;
-            }
-        }
-    }
-    let original = format_order(raw_order.clone(), true, digits)?;
-    let original_total = raw_value(original.get("raw_total")?)?;
-    // `formatOrder` sets the order's `summary` to the summary row's `totals` object itself, and
-    // `decorateCartTotals` then rewrites its `pending_difference` (total minus the requested
-    // returns minus the transactions): the embedded entity shares that object, so it shows the
-    // value worked out again, not the stored one (seen on Medusa 2.23.1 once a return was
-    // requested).
-    let summary = original.get("summary")?;
-    let pending = summary.get("pending_difference")?.clone();
-    let raw_pending = summary.get("raw_pending_difference")?.clone();
-    let totals = embedded
-        .get_mut("summary")?
-        .as_array_mut()?
-        .first_mut()?
-        .get_mut("totals")?
-        .as_object_mut()?;
-    totals.insert("pending_difference".into(), pending);
-    if totals.contains_key("raw_pending_difference") {
-        totals.insert("raw_pending_difference".into(), raw_pending);
-    }
-    let mut order_change = pick(&change.row, &ACTIVE_KEYS, &["requested_at"])?;
-    order_change.insert("order".into(), Value::Object(embedded));
-
-    let mut calc = raw_order;
-    let items = calc.get_mut("items")?.as_array_mut()?;
-    let mut touched: Vec<Vec<Value>> = vec![Vec::new(); items.len()];
-    for action in actions {
-        let (index, amount) = apply(action, change.version, items)?;
-        let mut serialized = pick(action, &ACTION_KEYS, &DATES)?;
-        serialized.insert("raw_amount".into(), raw(&amount)?);
-        serialized.insert("amount".into(), amount.to_json()?);
-        touched[index].push(Value::Object(serialized));
-    }
-
-    let mut out = format_order(calc, true, digits)?;
-    out.shift_remove("currency_code");
-    let total = raw_value(out.get("raw_total")?)?;
-    // `getSummaryFromOrder` with no transaction and no credit line.
-    let zero = Dec::zero();
-    let figures = [
-        ("transaction_total", &zero),
-        ("original_order_total", &original_total),
-        ("current_order_total", &total),
-        ("pending_difference", &total),
-        ("paid_total", &zero),
-        ("refunded_total", &zero),
-        ("credit_line_total", &zero),
-        ("accounting_total", &total),
-    ];
-    let mut summary = Map::new();
-    for (name, value) in figures {
-        summary.insert(name.to_owned(), value.to_json()?);
-    }
-    for (name, value) in figures {
-        summary.insert(format!("raw_{name}"), raw(value)?);
-    }
-    if !out.contains_key("summary") {
-        return None;
-    }
-    out.insert("summary".into(), Value::Object(summary));
-    let at = out.keys().position(|k| k == "total")?;
-    out.shift_insert(at, "order_change".into(), Value::Object(order_change));
-    let items = out.get_mut("items")?.as_array_mut()?;
-    for (item, list) in items.iter_mut().zip(touched) {
-        if !list.is_empty() {
-            item.as_object_mut()?
-                .insert("actions".into(), Value::Array(list));
-        }
-    }
-    Some(out)
+    order_changes::preview_with(db, order_id, change, actions).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -936,17 +662,6 @@ async fn one_action(
         answer(db, id, &order_id, &change).await?,
         "return item action",
     ))
-}
-
-/// The preview's own conditions on the order (no promotion), as [`preview`] checks them.
-async fn preview_ok(db: &PgPool, order_id: &str) -> Result<bool, sqlx::Error> {
-    let promotions: i64 = sqlx::query_scalar(
-        "select count(*) from order_promotion where order_id = $1 and deleted_at is null",
-    )
-    .bind(order_id)
-    .fetch_one(db)
-    .await?;
-    Ok(promotions == 0)
 }
 
 // ---------------------------------------------------------------------------------------------
