@@ -1,8 +1,8 @@
 //! Order changes: the order module's `OrderChange` and `OrderChangeAction`, and the preview of an
 //! order with its active change applied (`previewOrderChange`, `calculateOrderChange`). Shared by
 //! every order flow that works through a change: order edits ([`crate::admin::order_edits`]),
-//! and the claims, exchanges and returns still in Medusa. The API is documented in
-//! `rust/research/order-changes.md`.
+//! claims ([`crate::admin::claims`]), and the exchanges and returns still mostly in Medusa. The
+//! API is documented in `rust/research/order-changes.md`.
 //!
 //! Sources (under `node_modules/@medusajs/`): `order/dist/services/order-module-service.js`
 //! (`createOrderChange_`, `previewOrderChange`, `getActiveOrderChange_`, `addOrderAction_`,
@@ -20,7 +20,10 @@
 //!   query's default fields, the preview's embedded active change);
 //! - the preview of an order whose active change holds only `ITEM_UPDATE` actions that set a
 //!   quantity (no price, no metadata), on an order the order reader of
-//!   [`crate::store::orders`] reads: anything else is `None` and the caller forwards.
+//!   [`crate::store::orders`] reads: anything else is `None` and the caller forwards;
+//! - the validation every change workflow of a return, claim or exchange runs before it writes
+//!   ([`guard`]: the order canceled, the owner canceled, no active change), and the lookup of an
+//!   action of the change ([`action_kind`]).
 
 use crate::{
     decimal::Dec,
@@ -613,4 +616,162 @@ pub async fn order_state(db: &PgPool, order_id: &str) -> Result<Option<OrderStat
         canceled: r.get("canceled"),
         version: r.get("version"),
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The guard of the order change workflows
+
+/// The order module entity a change belongs to: its key column on `order_change` and the name
+/// `throwIfIsCancelled` gives it in its message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Owner {
+    // For the return and exchange units, which still carry their own copies of the guard.
+    #[allow(dead_code)]
+    Return,
+    Claim,
+    #[allow(dead_code)]
+    Exchange,
+}
+
+impl Owner {
+    fn column(self) -> &'static str {
+        match self {
+            Owner::Return => "return_id",
+            Owner::Claim => "claim_id",
+            Owner::Exchange => "exchange_id",
+        }
+    }
+
+    /// `throwIfIsCancelled(obj, type)`'s `type`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Owner::Return => "Return",
+            Owner::Claim => "Claim",
+            Owner::Exchange => "Exchange",
+        }
+    }
+}
+
+/// One of an owner's active changes as the workflows read it: its id, and whether it already
+/// has a `confirmed_at`, `declined_at` or `canceled_at` (`throwIfOrderChangeIsNotActive`).
+#[derive(Clone, Debug)]
+pub struct OwnedChange {
+    pub id: String,
+    pub closed: bool,
+}
+
+/// The changes the workflows' `order_change` query finds for an owner: `order_id` and the
+/// owner's key, `status` `pending` or `requested`, not deleted. The query takes the first row
+/// Postgres returns (`list: false`, no `ORDER BY`): callers act only on zero or one.
+pub async fn owned_active_changes(
+    db: &PgPool,
+    order_id: &str,
+    owner: Owner,
+    owner_id: &str,
+) -> Result<Vec<OwnedChange>, sqlx::Error> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(&format!(
+        "select id, (confirmed_at is not null or declined_at is not null or canceled_at is not null) \
+         from order_change where order_id = $1 and {} = $2 and deleted_at is null \
+         and status in ('pending', 'requested') order by id",
+        owner.column()
+    ))
+    .bind(order_id)
+    .bind(owner_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, closed)| OwnedChange { id, closed })
+        .collect())
+}
+
+/// `throwIfIsCancelled(obj, type)`'s message.
+pub fn canceled_message(label: &str, id: &str) -> String {
+    format!("{label} with id {id} has been canceled.")
+}
+
+/// `throwIfOrderChangeIsNotActive` without a change.
+pub const NO_ACTIVE_CHANGE: &str = "An active Order Change is required to proceed";
+
+/// What a workflow's validation step checks, in its order (`throwIfIsCancelled(order, "Order")`,
+/// `throwIfIsCancelled(<owner>, <label>)`, `throwIfOrderChangeIsNotActive`).
+#[derive(Clone, Copy)]
+pub struct Checks {
+    /// The order's `canceled_at` (some validation steps do not take the order).
+    pub order: bool,
+    /// The owner's active change.
+    pub change: bool,
+}
+
+/// What [`guard`] found.
+#[derive(Debug)]
+pub enum Guard {
+    /// The `400 invalid_data` message of the first check that fails.
+    Refused(String),
+    /// Data the guard was not checked against (the order gone: Medusa's 404 on it; several
+    /// active changes, of which the workflow takes whichever Postgres returns first): forward.
+    Unchecked,
+    /// Every check passed, with the owner's one active change, if it has one.
+    Passed(Option<OwnedChange>),
+}
+
+/// The validation steps of the order change workflows (claims, exchanges and returns share
+/// them), on the rows their queries read. The caller has found the owner (`owner_id`, whether it
+/// is canceled) and its order; the order and the owner's active change are read here.
+pub async fn guard(
+    db: &PgPool,
+    order_id: &str,
+    (owner, owner_id, owner_canceled): (Owner, &str, bool),
+    checks: Checks,
+) -> Result<Guard, sqlx::Error> {
+    let order_canceled: Option<bool> = sqlx::query_scalar(
+        "select canceled_at is not null from \"order\" where id = $1 and deleted_at is null",
+    )
+    .bind(order_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(order_canceled) = order_canceled else {
+        return Ok(Guard::Unchecked);
+    };
+    if checks.order && order_canceled {
+        return Ok(Guard::Refused(canceled_message("Order", order_id)));
+    }
+    if owner_canceled {
+        return Ok(Guard::Refused(canceled_message(owner.label(), owner_id)));
+    }
+    let mut changes = owned_active_changes(db, order_id, owner, owner_id).await?;
+    if changes.len() > 1 {
+        return Ok(Guard::Unchecked);
+    }
+    let change = changes.pop();
+    if checks.change {
+        match &change {
+            None => return Ok(Guard::Refused(NO_ACTIVE_CHANGE.to_owned())),
+            Some(c) if c.closed => {
+                return Ok(Guard::Refused(format!(
+                    "Order change {} is not active to be modified",
+                    c.id
+                )));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(Guard::Passed(change))
+}
+
+/// The `action` of a change's live action (what the workflows find in `actions.*`); `None` when
+/// the change has no live action with that id.
+pub async fn action_kind(
+    db: &PgPool,
+    change_id: &str,
+    action_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "select action from order_change_action where id = $1 and order_change_id = $2 \
+         and deleted_at is null",
+    )
+    .bind(action_id)
+    .bind(change_id)
+    .fetch_optional(db)
+    .await
 }

@@ -1072,6 +1072,66 @@ fn router(state: Shared) -> Router {
             "/admin/layouts/{zone}/configuration",
             read(admin::misc_reads::layout_configuration),
         )
+        // admin claims
+        .route(
+            "/admin/claims",
+            read_write(admin::claims::list, "POST", admin::claims::begin),
+        )
+        .route("/admin/claims/{id}", read(admin::claims::one))
+        .route(
+            "/admin/claims/{id}/cancel",
+            write("POST", admin::claims::cancel),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/request",
+            axum::routing::any(admin::claims::request),
+        )
+        .route(
+            "/admin/claims/{id}/claim-items",
+            write("POST", admin::claims::claim_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/claim-items/{action_id}",
+            axum::routing::any(admin::claims::claim_item_action),
+        )
+        .route(
+            "/admin/claims/{id}/inbound/items",
+            write("POST", admin::claims::inbound_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/inbound/items/{action_id}",
+            axum::routing::any(admin::claims::inbound_item_action),
+        )
+        .route(
+            "/admin/claims/{id}/inbound/shipping-method",
+            write("POST", admin::claims::inbound_shipping),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/inbound/shipping-method/{action_id}",
+            axum::routing::any(admin::claims::inbound_shipping_action),
+        )
+        .route(
+            "/admin/claims/{id}/outbound/items",
+            write("POST", admin::claims::outbound_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/outbound/items/{action_id}",
+            axum::routing::any(admin::claims::outbound_item_action),
+        )
+        .route(
+            "/admin/claims/{id}/outbound/shipping-method",
+            write("POST", admin::claims::outbound_shipping),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/claims/{id}/outbound/shipping-method/{action_id}",
+            axum::routing::any(admin::claims::outbound_shipping_action),
+        )
         .fallback(forward)
         .with_state(state)
 }

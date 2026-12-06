@@ -19,6 +19,7 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod campaign_promotions;
+pub mod claims;
 pub mod currencies;
 pub mod draft_orders;
 pub mod fulfillment_set_writes;
