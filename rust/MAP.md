@@ -143,7 +143,8 @@ Foundations first, then by what a storefront uses, then the admin:
 1. Decided 2026-12-06: no stop between units ([ADR-023](DECISIONS.md)).
 2. Decided 2026-12-06: every Admin API feature is ported, MFA, RBAC, translations, search
    indexes and `cloud` included ([ADR-023](DECISIONS.md)).
-3. ADR-014: cutover by watching the fallback log on real traffic before switching Medusa off?
+3. Decided 2026-12-06: no cutover before everything is ported and rustdusa is validated as
+   Medusa on its own ([ADR-014](DECISIONS.md)).
 4. Decided 2026-12-06: `GET /store/product-categories` writing every category's `updated_at` for
    some `fields` is reproduced in Rust ([ADR-023](DECISIONS.md)); forwarded until then.
 5. The route family cannot be listed by `rust-anything obligations` (Medusa's routes live in a

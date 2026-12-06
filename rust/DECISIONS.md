@@ -119,11 +119,14 @@ search indexes and `cloud` forwarded until the rest is done, then decide.
 Consequences: Node cannot be switched off before that decision.
 
 ## ADR-014: Cutover
-Status: proposed (2026-12-04)
+Status: accepted (2026-12-06)
 Context: The user decides when a deployment switches.
-Decision: Run rustdusa in front of Medusa first (it already is the front door), watch the
-fallback log on real traffic, and switch Medusa off only when it stays empty.
-Consequences: `rust-anything app shadow` can check a build on live traffic before that.
+Decision: No deployment switches to rustdusa before the whole port is done (ADR-023) and it is
+validated that rustdusa alone is Medusa: every endpoint, worker, job and subscriber answered by
+Rust, every recorded case and scenario identical with the fallback log empty, and Medusa's own
+behavior checked against rustdusa without a Node process behind it.
+Consequences: Until then rustdusa runs only locally and in the checks. `rust-anything app shadow`
+on live traffic is part of that validation, before the switch.
 
 ## ADR-015: Recorded cases normalize dates
 Status: accepted (2026-12-04)
