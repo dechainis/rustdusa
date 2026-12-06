@@ -1,0 +1,457 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "option create",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Material",
+        "values": [
+          "Wood",
+          "Steel"
+        ]
+      },
+      "capture": {
+        "o1": "product_option.id",
+        "v1": "product_option.values.0.id"
+      }
+    },
+    {
+      "name": "option create ranked exclusive",
+      "method": "POST",
+      "path": "/admin/product-options?fields=id,title,is_exclusive,*values",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Finish",
+        "values": [
+          "Matte"
+        ],
+        "ranks": {
+          "Matte": 2
+        },
+        "is_exclusive": true
+      },
+      "capture": {
+        "o2": "product_option.id"
+      }
+    },
+    {
+      "name": "option create, global title taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Material",
+        "values": [
+          "X"
+        ]
+      }
+    },
+    {
+      "name": "option create with metadata (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Meta",
+        "values": [
+          "X"
+        ],
+        "metadata": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "name": "option read",
+      "method": "GET",
+      "path": "/admin/product-options/${o1}?fields=id,title,is_exclusive,values.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "option values read",
+      "method": "GET",
+      "path": "/admin/product-options/${o1}/values?fields=id,rank,*option",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "option update title",
+      "method": "POST",
+      "path": "/admin/product-options/${o1}?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Material 2"
+      }
+    },
+    {
+      "name": "option update exclusive to global",
+      "method": "POST",
+      "path": "/admin/product-options/${o2}?fields=id,is_exclusive",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "is_exclusive": false
+      }
+    },
+    {
+      "name": "option update global to exclusive (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options/${o2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "is_exclusive": true
+      }
+    },
+    {
+      "name": "option update no change (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options/${o1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Material 2"
+      }
+    },
+    {
+      "name": "value update",
+      "method": "POST",
+      "path": "/admin/product-options/${o1}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "Oak"
+      }
+    },
+    {
+      "name": "value update taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options/${o1}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "Steel"
+      }
+    },
+    {
+      "name": "value update wrong option (Medusa)",
+      "method": "POST",
+      "path": "/admin/product-options/${o2}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "value": "Pine"
+      }
+    },
+    {
+      "name": "value delete",
+      "method": "DELETE",
+      "path": "/admin/product-options/${o1}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "value delete again (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/product-options/${o1}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "value read deleted",
+      "method": "GET",
+      "path": "/admin/product-options/${o1}/values/${v1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "option delete",
+      "method": "DELETE",
+      "path": "/admin/product-options/${o1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "option delete again (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/product-options/${o1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "option read deleted",
+      "method": "GET",
+      "path": "/admin/product-options/${o1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "product create",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Scenario Lamp",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "S",
+            "options": {
+              "Size": "S"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "p": "product.id"
+      }
+    },
+    {
+      "name": "product options read",
+      "method": "GET",
+      "path": "/admin/products/${p}/options?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "variant add",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id,variants.title,variants.sku",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "M",
+        "sku": "SCN-LAMP-M",
+        "options": {
+          "Size": "M"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          },
+          {
+            "currency_code": "usd",
+            "amount": 13.5
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant add unmanaged",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id,variants.title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "L",
+        "manage_inventory": false,
+        "options": {
+          "Size": "L"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 14
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant add same options (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "M2",
+        "options": {
+          "Size": "M"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant add unknown value (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "XL",
+        "options": {
+          "Size": "XL"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant add sku taken (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "S2",
+        "sku": "SCN-LAMP-M",
+        "options": {
+          "Size": "S"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          }
+        ]
+      }
+    },
+    {
+      "name": "variants list",
+      "method": "GET",
+      "path": "/admin/products/${p}/variants?fields=id,title,sku",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "vs": "variants.0.id",
+        "vm": "variants.1.id",
+        "vl": "variants.2.id"
+      }
+    },
+    {
+      "name": "variant delete",
+      "method": "DELETE",
+      "path": "/admin/products/${p}/variants/${vm}?fields=id,variants.title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "variant delete unmanaged",
+      "method": "DELETE",
+      "path": "/admin/products/${p}/variants/${vl}?fields=id,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "variant delete again (Medusa)",
+      "method": "DELETE",
+      "path": "/admin/products/${p}/variants/${vm}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "variant add after delete",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants?fields=id,variants.title",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "M again",
+        "options": {
+          "Size": "M"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          }
+        ]
+      }
+    },
+    {
+      "name": "product read",
+      "method": "GET",
+      "path": "/admin/products/${p}?fields=id,variants.title,variants.prices.amount",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "options list",
+      "method": "GET",
+      "path": "/admin/product-options?limit=50&fields=id,title,is_exclusive",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}

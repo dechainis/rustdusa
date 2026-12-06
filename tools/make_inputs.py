@@ -1709,3 +1709,75 @@ write("a-orders.jsonl", [
     ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
     ("admin changes no token", "GET", ao + "/changes", {}, None),
 ])
+
+# Admin product options, adding and deleting variants (rust/app/src/admin_catalog/
+# product_options.rs, variant_writes.rs). Named zzzzzzz- to record after every other file (one reset
+# for all), so no other case sees its rows. The reads go to the fixture's options; the writes
+# answered in Rust here create options of their own with at most one value (rows of one table made
+# in one millisecond get ULIDs in no stable order); updates, deletes and variants on rows made
+# during the run are chained in scenarios/admin-product-options.json, and here go to ids that do
+# not exist or to rows of the fixture Medusa refuses to change.
+PO_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+PO_PROD = sql("select id from product where handle = 'gift-wrap'")
+PO_OPT = sql(f"select product_option_id from product_product_option where product_id = '{PO_PROD}' "
+             "order by product_option_id limit 1")
+PO_VAL = sql(f"select id from product_option_value where option_id = '{PO_OPT}' order by id limit 1")
+PO_OTHER = sql(f"select id from product_option where id <> '{PO_OPT}' order by id limit 1")
+PO_SHORTS = sql("select id from product where handle = 'shorts'")
+PO_VARIANT = sql(f"select id from product_variant where product_id = '{PO_SHORTS}' order by id limit 1")
+po = "/admin/product-options"
+write("zzzzzzz-admin-product-options.jsonl", [
+    ("options list", "GET", po, PO_ADMIN, None),
+    ("options list page", "GET", po + "?limit=2&offset=3", PO_ADMIN, None),
+    ("options list fields", "GET", po + "?fields=id,title,values.value,products.handle", PO_ADMIN, None),
+    ("options list star values", "GET", po + "?fields=id,*values", PO_ADMIN, None),
+    ("options list plus field", "GET", po + "?fields=%2Bdeleted_at", PO_ADMIN, None),
+    ("options list filter", "GET", po + "?title=Size", PO_ADMIN, None),
+    ("options list q", "GET", po + "?q=Size", PO_ADMIN, None),
+    ("options list order", "GET", po + "?order=title", PO_ADMIN, None),
+    ("options list deep relation", "GET", po + "?fields=id,*products.variants", PO_ADMIN, None),
+    ("options list root star", "GET", po + "?fields=*", PO_ADMIN, None),
+    ("options list no token", "GET", po, {}, None),
+    ("options list customer token", "GET", po, {"authorization": AUTH["authorization"]}, None),
+    ("option one", "GET", f"{po}/{PO_OPT}", PO_ADMIN, None),
+    ("option one fields", "GET", f"{po}/{PO_OPT}?fields=id,title,*products", PO_ADMIN, None),
+    ("option missing", "GET", f"{po}/opt_missing", PO_ADMIN, None),
+    ("option values", "GET", f"{po}/{PO_OPT}/values", PO_ADMIN, None),
+    ("option values page fields", "GET", f"{po}/{PO_OPT}/values?limit=1&offset=1&fields=id,value,*option",
+     PO_ADMIN, None),
+    ("option values filter", "GET", f"{po}/{PO_OPT}/values?value=White", PO_ADMIN, None),
+    ("option values missing option", "GET", f"{po}/opt_missing/values", PO_ADMIN, None),
+    ("option value one", "GET", f"{po}/{PO_OPT}/values/{PO_VAL}", PO_ADMIN, None),
+    ("option value one fields", "GET", f"{po}/{PO_OPT}/values/{PO_VAL}?fields=value,*option", PO_ADMIN, None),
+    ("option value missing", "GET", f"{po}/{PO_OPT}/values/optval_missing", PO_ADMIN, None),
+    ("option value of another option", "GET", f"{po}/{PO_OTHER}/values/{PO_VAL}", PO_ADMIN, None),
+    ("product options", "GET", f"/admin/products/{PO_PROD}/options", PO_ADMIN, None),
+    ("product options fields", "GET", f"/admin/products/{PO_PROD}/options?fields=id,*values,products.id",
+     PO_ADMIN, None),
+    ("product options missing product", "GET", "/admin/products/prod_missing/options", PO_ADMIN, None),
+    ("product options filter", "GET", f"/admin/products/{PO_PROD}/options?title=Paper", PO_ADMIN, None),
+    ("option create", "POST", po, PO_ADMIN, {"title": "Case Material", "values": ["Wood"]}),
+    ("option create exclusive ranked fields", "POST", po + "?fields=id,title,is_exclusive,*values", PO_ADMIN,
+     {"title": "Case Finish", "values": ["Matte"], "ranks": {"Matte": 3}, "is_exclusive": True}),
+    ("option create no values", "POST", po + "?fields=id,title,values.id", PO_ADMIN,
+     {"title": "Case Empty", "values": []}),
+    ("option create title taken", "POST", po, PO_ADMIN, {"title": "Case Material", "values": ["Steel"]}),
+    ("option create rank of unknown value", "POST", po, PO_ADMIN,
+     {"title": "Case Ranked", "values": ["A"], "ranks": {"B": 1}}),
+    ("option create metadata", "POST", po, PO_ADMIN, {"title": "Case Meta", "values": ["A"], "metadata": {"a": 1}}),
+    ("option create no title", "POST", po, PO_ADMIN, {"values": ["A"]}),
+    ("option create no token", "POST", po, {}, {"title": "Case Anonymous", "values": ["A"]}),
+    ("option update missing", "POST", f"{po}/opt_missing", PO_ADMIN, {"title": "x"}),
+    ("option delete missing", "DELETE", f"{po}/opt_missing", PO_ADMIN, None),
+    ("option delete used", "DELETE", f"{po}/{PO_OPT}", PO_ADMIN, None),
+    ("value update missing", "POST", f"{po}/{PO_OPT}/values/optval_missing", PO_ADMIN, {"value": "x"}),
+    ("value delete used", "DELETE", f"{po}/{PO_OPT}/values/{PO_VAL}", PO_ADMIN, None),
+    ("value delete missing", "DELETE", f"{po}/{PO_OPT}/values/optval_missing", PO_ADMIN, None),
+    ("variant add missing product", "POST", "/admin/products/prod_missing/variants?fields=id", PO_ADMIN,
+     {"title": "X", "options": {"Size": "S"}, "prices": [{"currency_code": "eur", "amount": 1}]}),
+    ("variant add existing combination", "POST", f"/admin/products/{PO_SHORTS}/variants?fields=id", PO_ADMIN,
+     {"title": "Again", "options": {"Size": "S"}, "prices": [{"currency_code": "eur", "amount": 1}]}),
+    ("variant delete missing", "DELETE", "/admin/products/prod_missing/variants/variant_missing", PO_ADMIN, None),
+    ("variant delete other product", "DELETE", f"/admin/products/{PO_PROD}/variants/{PO_VARIANT}", PO_ADMIN, None),
+    ("options list after", "GET", po + "?limit=50&fields=id,title,is_exclusive,values.value", PO_ADMIN, None),
+])
