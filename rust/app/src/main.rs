@@ -18,6 +18,9 @@
 //! - `RUSTDUSA_LOCKING=redis`: Medusa locks carts with `@medusajs/locking-redis`; the cart writes
 //!   served here take the same locks (see [`locking`]; also `RUSTDUSA_LOCKING_REDIS_URL`,
 //!   `RUSTDUSA_LOCKING_PREFIX`)
+//! - `RUSTDUSA_MEDUSA_CONFIG`: the JSON file `reference/src/scripts/dump-config.ts` writes from the
+//!   store's medusa-config (feature flags, plugins, search indexes; see [`config`]). Without it the
+//!   answers built from Medusa's configuration go to Medusa
 //! - `RUSTDUSA_STORE_SEARCH=off`: forward `POST /store/search`, for a store that exposes search
 //!   indexes (see [`store::search`])
 
@@ -32,6 +35,7 @@ mod auth_reset;
 mod auth_routes;
 mod auth_session;
 mod auth_verification;
+mod config;
 mod decimal;
 mod events;
 mod fields;
@@ -1513,6 +1517,28 @@ fn router(state: Shared) -> Router {
         .route(
             "/hooks/payment/{provider}",
             write("POST", admin::files_exports::payment_hook),
+        )
+        // configuration (batch 7): answered from Medusa's configuration read by rustdusa
+        .route(
+            "/admin/feature-flags",
+            read(admin::configuration::feature_flags),
+        )
+        .route("/admin/plugins", read(admin::configuration::plugins))
+        .route(
+            "/admin/search-indexes",
+            read(admin::configuration::search_indexes),
+        )
+        .route(
+            "/admin/search-indexes/{id}",
+            write("DELETE", admin::configuration::search_index_delete),
+        )
+        .route(
+            "/admin/translations/settings",
+            read(admin::configuration::translation_settings),
+        )
+        .route(
+            "/admin/translations/statistics",
+            read(admin::configuration::translation_statistics),
         )
         .fallback(forward)
         .with_state(state)

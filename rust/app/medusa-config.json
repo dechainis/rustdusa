@@ -1,0 +1,171 @@
+{
+ "medusa": "2.23.1",
+ "flag_definitions": [
+  {
+   "key": "backend_hmr",
+   "default_val": false,
+   "env_key": "MEDUSA_FF_BACKEND_HMR"
+  },
+  {
+   "key": "caching",
+   "default_val": false,
+   "env_key": "MEDUSA_FF_CACHING"
+  },
+  {
+   "key": "index_engine",
+   "default_val": false,
+   "env_key": "MEDUSA_FF_INDEX_ENGINE"
+  },
+  {
+   "key": "view_configurations",
+   "default_val": false,
+   "env_key": "MEDUSA_FF_VIEW_CONFIGURATIONS"
+  }
+ ],
+ "feature_flags": {},
+ "plugins": [
+  "@medusajs/draft-order",
+  "@medusajs/cloud"
+ ],
+ "modules": [
+  "cache",
+  "locking",
+  "search",
+  "event_bus",
+  "cloud",
+  "stock_location",
+  "inventory",
+  "pricing",
+  "promotion",
+  "customer",
+  "sales_channel",
+  "cart",
+  "api_key",
+  "store",
+  "order",
+  "settings",
+  "product",
+  "user",
+  "auth",
+  "file",
+  "region",
+  "currency",
+  "workflows",
+  "tax",
+  "payment",
+  "translation",
+  "fulfillment",
+  "notification"
+ ],
+ "search": {
+  "installed": true,
+  "indexes": []
+ },
+ "translatable_entities": [
+  {
+   "entity_type": "product_category",
+   "fields": [
+    "name",
+    "description"
+   ]
+  },
+  {
+   "entity_type": "product_collection",
+   "fields": [
+    "title"
+   ]
+  },
+  {
+   "entity_type": "product_variant",
+   "fields": [
+    "title",
+    "material"
+   ]
+  },
+  {
+   "entity_type": "product_option_value",
+   "fields": [
+    "value"
+   ]
+  },
+  {
+   "entity_type": "product_option",
+   "fields": [
+    "title"
+   ]
+  },
+  {
+   "entity_type": "product_tag",
+   "fields": [
+    "value"
+   ]
+  },
+  {
+   "entity_type": "product_type",
+   "fields": [
+    "value"
+   ]
+  },
+  {
+   "entity_type": "product",
+   "fields": [
+    "title",
+    "subtitle",
+    "description",
+    "material"
+   ]
+  },
+  {
+   "entity_type": "customer_group",
+   "fields": [
+    "name"
+   ]
+  },
+  {
+   "entity_type": "region",
+   "fields": [
+    "name"
+   ]
+  },
+  {
+   "entity_type": "tax_rate",
+   "fields": [
+    "name"
+   ]
+  },
+  {
+   "entity_type": "refund_reason",
+   "fields": [
+    "label",
+    "description"
+   ]
+  },
+  {
+   "entity_type": "return_reason",
+   "fields": [
+    "label",
+    "description"
+   ]
+  },
+  {
+   "entity_type": "property_label",
+   "fields": [
+    "label",
+    "description"
+   ]
+  },
+  {
+   "entity_type": "shipping_option_type",
+   "fields": [
+    "label",
+    "description"
+   ]
+  },
+  {
+   "entity_type": "shipping_option",
+   "fields": [
+    "name"
+   ]
+  }
+ ]
+}

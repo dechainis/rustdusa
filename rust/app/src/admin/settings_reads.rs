@@ -5,8 +5,8 @@
 //!   `ensureViewConfigurationsEnabled` (after `authenticate` and, for the labels, an `authorize`
 //!   that is a no-op without the RBAC module): with the `view_configurations` feature flag off
 //!   (its default) the answer is `404 {"type":"not_found","message":"Route not found"}`, before
-//!   any validation. Whether the flag is on is read from Medusa itself (`GET /admin/feature-flags`,
-//!   unauthenticated, the same flag router), see [`flag`]. With the flag on, Medusa answers.
+//!   any validation. Whether the flag is on is resolved by rustdusa itself from Medusa's
+//!   configuration and environment ([`crate::config`]), see [`flag`].
 //! - `/admin/index/details` and `POST /admin/index/sync`: `isIndexEnabledMiddleware` answers
 //!   `404 Trying to access '/admin/index/*' route but the index module is not configured` when
 //!   the index module is not installed (its `index_data` table does not exist) or the
@@ -17,12 +17,12 @@
 //!   settings row: `{"data":[],"count":0,"offset":0,"limit":0}`.
 //! - `GET /admin/audit-logs` (+ `/:id`) without the audit module: Express's `Cannot GET` page.
 //! - With `view_configurations` on: the reads of property labels and of view configurations
-//!   (list, one, active); see [`flag_on_read`].
+//!   (list, one, active), see [`flag_on_read`]; the writes are [`super::view_writes`].
+//! - `GET /admin/translations/entities` of an active type: its rows and their translations.
 //!
-//! Left to Medusa: feature flags, modules and plugins (Medusa's configuration), `/admin/search`
-//! and `/admin/search-indexes` (the search module's indexes are defined in code), translation
-//! settings, statistics and batches, the views' entities and columns, and every write of views
-//! and labels.
+//! Feature flags, plugins, search indexes and the translation settings and statistics are
+//! [`super::configuration`]. Left to Medusa: the views' entities and columns, view updates and
+//! `POST .../active`.
 //!
 //! A body Medusa's JSON parser would refuse, a missing credential (Medusa's 401), a session
 //! cookie, an API key and the RBAC module go to Medusa, as everywhere in this port.
@@ -36,8 +36,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Map, Value, json};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
 
 type Answer = Result<Option<Response>, sqlx::Error>;
 
@@ -59,37 +58,11 @@ impl Object {
 const LAYOUT: Object = Object("layout_configuration");
 const PREFERENCE: Object = Object("user_preference");
 
-/// How long the feature flags read from Medusa are trusted: they are fixed while Medusa runs,
-/// and a Medusa restarted with other flags is seen within this time.
-const FLAGS_TTL: Duration = Duration::from_secs(30);
-
-static FLAGS: Mutex<Option<(Instant, Map<String, Value>)>> = Mutex::new(None);
-
-/// The value of one of Medusa's feature flags, as `GET /admin/feature-flags` lists them
-/// (`featureFlagRouter.listFlags()`, the router `isFeatureEnabled` reads). `None` when Medusa
-/// cannot be asked or the flag is not a boolean: then the route forwards.
-pub(crate) async fn flag(state: &Shared, key: &str) -> Option<bool> {
-    let cached = FLAGS
-        .lock()
-        .ok()?
-        .as_ref()
-        .filter(|(at, _)| at.elapsed() < FLAGS_TTL)
-        .map(|(_, flags)| flags.clone());
-    let flags = match cached {
-        Some(flags) => flags,
-        None => {
-            let flags = state
-                .upstream
-                .get_json("/admin/feature-flags")
-                .await?
-                .get("feature_flags")?
-                .as_object()?
-                .clone();
-            *FLAGS.lock().ok()? = Some((Instant::now(), flags.clone()));
-            flags
-        }
-    };
-    flags.get(key)?.as_bool()
+/// The value of one of Medusa's feature flags, as `featureFlagRouter.isFeatureEnabled` reads it,
+/// from the configuration rustdusa reads itself ([`crate::config`]). `None` when it is not known
+/// (no configuration, or a value that is not a plain boolean): then the route forwards.
+pub(crate) fn flag(key: &str) -> Option<bool> {
+    crate::config::flag(key)
 }
 
 /// Whether the request's body is one Medusa's JSON body parser lets through to the route's
@@ -134,8 +107,19 @@ pub async fn view_configurations_list(State(state): State<Shared>, req: Request<
 
 async fn flag_off(state: Shared, req: Request<Body>, delete: bool) -> Response {
     let on_get = req.method() == Method::GET;
-    if on_get && flag(&state, "view_configurations").await == Some(true) {
-        return flag_on_read(state, req).await;
+    if flag("view_configurations") == Some(true) {
+        if on_get {
+            return flag_on_read(state, req).await;
+        }
+        return auth_routes::with_body(
+            state,
+            req,
+            "view configuration write",
+            |state, parts, body| async move {
+                super::view_writes::write(&state, &parts, &body).await
+            },
+        )
+        .await;
     }
     auth_routes::with_body(
         state,
@@ -144,7 +128,7 @@ async fn flag_off(state: Shared, req: Request<Body>, delete: bool) -> Response {
         |state, parts, body| async move {
             if (delete || parts.method != Method::DELETE)
                 && admin_request(&state, &parts, &body).await
-                && flag(&state, "view_configurations").await == Some(false)
+                && flag("view_configurations") == Some(false)
             {
                 return Ok(Some(not_found("Route not found")));
             }
@@ -467,8 +451,7 @@ pub async fn index(State(state): State<Shared>, req: Request<Body>) -> Response 
         );
         if route
             && admin_request(&state, &parts, &body).await
-            && (!index_installed(&state.db).await
-                || flag(&state, "index_engine").await == Some(false))
+            && (!index_installed(&state.db).await || flag("index_engine") == Some(false))
         {
             return Ok(Some(not_found(
                 "Trying to access '/admin/index/*' route but the index module is not configured",
@@ -551,11 +534,16 @@ fn cannot_get(path: &str) -> Response {
     res
 }
 
-/// `GET /admin/translations/entities` (`api/admin/translations/entities/route.js`) for a type
-/// with no live, active `translation_settings` row: the route answers before reading anything
-/// else. Taken: `type` and the validator's `limit` and `offset`, which that answer ignores.
-/// The route's `query.graph` asks for its cache, which acts only with the `caching` flag on:
-/// then Medusa answers.
+/// `GET /admin/translations/entities` (`api/admin/translations/entities/route.js`).
+///
+/// For a type with no live, active `translation_settings` row the route answers
+/// `{"data":[],"count":0,"offset":0,"limit":0}` before reading anything else. For an active type
+/// that names exactly one model (see [`super::configuration::graph_entity`]), `query.graph` lists
+/// its rows (`id` and the setting's fields, ordered by `id`, `limit` 20 by default) and each gets
+/// `translations`: its live translations of every locale with all their columns, in `id` order.
+/// Taken: `type` and the validator's `limit` and `offset`; an `id` filter goes to Medusa. The
+/// route's `query.graph` asks for its cache, which acts only with the `caching` flag on: then
+/// Medusa answers.
 pub async fn translation_entities(State(state): State<Shared>, req: Request<Body>) -> Response {
     let (req, body) = req.into_parts();
     let answer = async {
@@ -565,33 +553,165 @@ pub async fn translation_entities(State(state): State<Shared>, req: Request<Body
         let Some(kind) = q.remove("type") else {
             return Ok(None);
         };
-        if crate::store::take_page(&mut q, 20).is_none()
-            || !q.is_empty()
+        let Some(page) = crate::store::take_page(&mut q, 20) else {
+            return Ok(None);
+        };
+        if !q.is_empty()
             || kind.contains('\0')
             || req.headers.contains_key(header::COOKIE)
             || admin_user(&state, &req.headers).await.is_none()
-            || flag(&state, "caching").await != Some(false)
+            || flag("caching") != Some(false)
         {
             return Ok(None);
         }
-        let active: bool = sqlx::query_scalar(
-            "select exists (select 1 from translation_settings where deleted_at is null \
-             and entity_type = $1 and is_active = true)",
+        let active: Option<Value> = sqlx::query_scalar(
+            "select fields from translation_settings where deleted_at is null \
+             and entity_type = $1 and is_active = true order by id asc limit 1",
         )
         .bind(&kind)
-        .fetch_one(&state.db)
+        .fetch_optional(&state.db)
         .await?;
-        if active {
-            return Ok(None);
-        }
-        Ok(crate::store::reply(
-            StatusCode::OK,
-            json!({ "data": [], "count": 0, "offset": 0, "limit": 0 }),
-        ))
+        let Some(fields) = active else {
+            return Ok(crate::store::reply(
+                StatusCode::OK,
+                json!({ "data": [], "count": 0, "offset": 0, "limit": 0 }),
+            ));
+        };
+        translated_entities(&state, &kind, &fields, &page).await
     }
     .await;
     let req = Request::from_parts(req, body);
     or_forward(&state, req, "translation entities", answer).await
+}
+
+/// The rows of an active translatable type with their translations (see
+/// [`translation_entities`]).
+async fn translated_entities(
+    state: &Shared,
+    kind: &str,
+    fields: &Value,
+    page: &crate::store::Page,
+) -> Answer {
+    let (Some((module, class)), Some(list)) =
+        (super::configuration::graph_entity(kind), fields.as_array())
+    else {
+        return Ok(None);
+    };
+    let entity = crate::model::entity(module, class);
+    let mut wanted = vec!["id".to_owned()];
+    for f in list {
+        let Some(name) = f.as_str() else {
+            return Ok(None);
+        };
+        let scalar = entity
+            .prop(name)
+            .is_some_and(|p| p.is_scalar() && p.persist && !p.hidden);
+        if !scalar || wanted.iter().any(|w| w == name) {
+            return Ok(None);
+        }
+        wanted.push(name.to_owned());
+    }
+    let live = if entity.soft_delete {
+        " where deleted_at is null"
+    } else {
+        ""
+    };
+    let db = &state.db;
+    let ids_sql = format!(
+        "select id from \"{}\"{live} order by id asc limit {} offset {}",
+        entity.table, page.limit, page.offset
+    );
+    let count_sql = format!("select count(*) from \"{}\"{live}", entity.table);
+    let (ids, count) = tokio::try_join!(
+        sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(db),
+        sqlx::query_scalar::<_, i64>(&count_sql).fetch_one(db)
+    )?;
+    let node = crate::fields::Node {
+        fields: wanted,
+        children: Vec::new(),
+    };
+    let Some(mut rows) = crate::graph::Graph::new(db, module)
+        .fetch(class, &ids, &node)
+        .await?
+    else {
+        return Ok(None);
+    };
+    if !rows.is_empty() {
+        let translation_ids: Vec<String> = sqlx::query_scalar(
+            "select id from translation where deleted_at is null and reference_id = any($1) \
+             order by id asc",
+        )
+        .bind(&ids)
+        .fetch_all(db)
+        .await?;
+        let star = crate::fields::Node {
+            fields: vec!["*".to_owned()],
+            children: Vec::new(),
+        };
+        let Some(mut translations) = crate::graph::Graph::new(db, "translation")
+            .fetch("Translation", &translation_ids, &star)
+            .await?
+        else {
+            return Ok(None);
+        };
+        // The module's `listTranslations` keeps only the fields its settings make translatable
+        // (`filterTranslationFields`): those of an active setting of the translation's
+        // `reference`, in the setting's order; none otherwise.
+        let settings: Vec<(String, Value, bool)> = sqlx::query_as(
+            "select entity_type, fields, is_active from translation_settings \
+             where deleted_at is null order by id asc",
+        )
+        .fetch_all(db)
+        .await?;
+        for t in &mut translations {
+            let reference = t
+                .get("reference")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            // The last row of a type wins in Medusa's reduce; the unique index keeps one.
+            let allowed: Vec<String> = settings
+                .iter()
+                .rev()
+                .find(|(kind, _, _)| Some(kind) == reference.as_ref())
+                .filter(|(_, _, active)| *active)
+                .and_then(|(_, f, _)| f.as_array())
+                .map(|f| {
+                    f.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let Some(obj) = t.as_object_mut() else {
+                return Ok(None);
+            };
+            let Some(Value::Object(stored)) = obj.get("translations") else {
+                return Ok(None);
+            };
+            let mut kept = Map::new();
+            for field in &allowed {
+                if let Some(v) = stored.get(field) {
+                    kept.insert(field.clone(), v.clone());
+                }
+            }
+            obj.insert("translations".into(), Value::Object(kept));
+        }
+        for row in &mut rows {
+            let id = row.get("id").cloned();
+            let mine: Vec<Value> = translations
+                .iter()
+                .filter(|t| t.get("reference_id") == id.as_ref())
+                .cloned()
+                .collect();
+            let Some(obj) = row.as_object_mut() else {
+                return Ok(None);
+            };
+            obj.insert("translations".into(), Value::Array(mine));
+        }
+    }
+    Ok(crate::store::reply(
+        StatusCode::OK,
+        json!({ "data": rows, "count": count, "offset": page.offset, "limit": page.limit }),
+    ))
 }
 
 /// One widget's preferences as `LayoutWidgetPreference` keeps them (unknown keys stripped), or
