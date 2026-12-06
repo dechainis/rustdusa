@@ -2440,3 +2440,62 @@ write("zzzzzzz-promo-misc.jsonl", [
     ("views entities flag off", "GET", "/admin/views/entities", PROMO_ADMIN, None),
     ("index details not configured", "GET", "/admin/index/details", PROMO_ADMIN, None),
 ])
+
+# The RBAC routes (rust/app/src/rbac.rs): `/rbac/*` and `/admin/users/:id/roles(/:role_id)`. Their
+# route files are disabled while the RBAC module is not installed, as in this plain Medusa, so an
+# authenticated request meets Express's `404 Cannot <METHOD> <path>` page. Every endpoint and method
+# once with the admin's token (and a query string, and bodies the parsers take), then what goes to
+# Medusa: no token or another actor's (its 401s), an `Origin`, a JSON array or string body, a path
+# that needs encoding, a method no route file exports. Nothing here writes.
+rb = "/rbac/roles/role_missing"
+write("zzzzzzzz-rbac.jsonl", [
+    ("me permissions", "GET", "/rbac/me/permissions", ADMIN, None),
+    ("me permissions scope", "GET", "/rbac/me/permissions?scope=store&scope_id=x", ADMIN, None),
+    ("policies list", "GET", "/rbac/policies", ADMIN, None),
+    ("policies list query", "GET", "/rbac/policies?limit=5&fields=id", ADMIN, None),
+    ("policies create", "POST", "/rbac/policies", ADMIN,
+     {"key": "product:read", "resource": "product", "operation": "read"}),
+    ("policies assignable", "GET", "/rbac/policies/assignable", ADMIN, None),
+    ("policy retrieve", "GET", "/rbac/policies/rpol_missing", ADMIN, None),
+    ("policy update", "POST", "/rbac/policies/rpol_missing", ADMIN, {"name": "x"}),
+    ("policy delete", "DELETE", "/rbac/policies/rpol_missing", ADMIN, None),
+    ("policy roles", "GET", "/rbac/policies/rpol_missing/roles", ADMIN, None),
+    ("roles list", "GET", "/rbac/roles", ADMIN, None),
+    ("roles create", "POST", "/rbac/roles", ADMIN, {"name": "Editor"}),
+    ("roles create empty body", "POST", "/rbac/roles", ADMIN, {}),
+    ("roles assignable", "GET", "/rbac/roles/assignable", ADMIN, None),
+    ("role retrieve", "GET", rb, ADMIN, None),
+    ("role update", "POST", rb, ADMIN, {"name": "Editor 2"}),
+    ("role delete", "DELETE", rb, ADMIN, None),
+    ("role policies", "GET", f"{rb}/policies", ADMIN, None),
+    ("role policies add", "POST", f"{rb}/policies", ADMIN, {"policies": ["rpol_missing"]}),
+    ("role policies remove", "DELETE", f"{rb}/policies", ADMIN, {"policies": ["rpol_missing"]}),
+    ("role policy remove", "DELETE", f"{rb}/policies/rpol_missing", ADMIN, None),
+    ("role users", "GET", f"{rb}/users", ADMIN, None),
+    ("role users assign", "POST", f"{rb}/users", ADMIN, {"users": ["${USER}"]}),
+    ("role users remove", "DELETE", f"{rb}/users", ADMIN, {"users": ["${USER}"]}),
+    ("role assignments", "GET", f"{rb}/assignments", ADMIN, None),
+    ("role assignments create", "POST", f"{rb}/assignments", ADMIN,
+     {"assignments": [{"reference": "user", "reference_id": "${USER}"}]}),
+    ("role assignments remove", "DELETE", f"{rb}/assignments", ADMIN,
+     {"assignments": [{"reference": "user", "reference_id": "${USER}"}]}),
+    ("user roles", "GET", "/admin/users/${USER}/roles", ADMIN, None),
+    ("user roles query", "GET", "/admin/users/${USER}/roles?limit=1", ADMIN, None),
+    ("user roles assign", "POST", "/admin/users/${USER}/roles", ADMIN,
+     {"assignments": [{"role_id": "role_missing"}]}),
+    ("user roles unassign", "DELETE", "/admin/users/${USER}/roles", ADMIN,
+     {"assignments": [{"role_id": "role_missing"}]}),
+    ("user role unassign", "DELETE", "/admin/users/${USER}/roles/role_missing", ADMIN, None),
+    ("user roles unknown user", "GET", "/admin/users/user_missing/roles", ADMIN, None),
+    # Left to Medusa
+    ("roles no token", "GET", "/rbac/roles", {}, None),
+    ("roles customer token", "GET", "/rbac/roles", CUSTOMER_AUTH, None),
+    ("roles create no token", "POST", "/rbac/roles", {}, {"name": "Editor"}),
+    ("user roles no token", "GET", "/admin/users/${USER}/roles", {}, None),
+    ("roles origin", "GET", "/rbac/roles", {**ADMIN, "origin": "http://localhost:9000"}, None),
+    ("roles array body", "POST", "/rbac/roles", ADMIN, [{"name": "Editor"}]),
+    ("roles string body", "POST", "/rbac/roles", ADMIN, "Editor"),
+    ("role encoded path", "GET", "/rbac/roles/a%20b", ADMIN, None),
+    ("user role other method", "POST", "/admin/users/${USER}/roles/role_missing", ADMIN, {}),
+    ("me permissions post", "POST", "/rbac/me/permissions", ADMIN, {}),
+])
