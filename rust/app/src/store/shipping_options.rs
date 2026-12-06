@@ -18,8 +18,10 @@
 //! The answer is written by the generic reader ([`crate::graph`]) from the workflow's own field
 //! list; the price set's prices come from the pricing module through the reader too.
 //!
-//! Taken here: `cart_id` and `is_return` (`true` or `false`), for options with a flat price. Left
-//! to Medusa: `fields`, `limit`, `offset` and any other parameter; a cart with a locale (its
+//! Taken here: `cart_id` and `is_return` (`true` or `false`), `limit` and `offset` (validated,
+//! then unused by the route) and `fields` adding the option's own columns with `+`, for options
+//! with a flat price. Left
+//! to Medusa: other `fields` and any other parameter; a cart with a locale (its
 //! translations), without a region, sales channel or currency; a postal code when a
 //! candidate zone has a `zip` geo zone (its `jsonb` comparison); options priced by their provider
 //! (`calculated`); rules on other attributes or with other operators; prices with price lists,
@@ -27,7 +29,7 @@
 //! soft-deleted rows on the way (links, locations, zones, variants), whose handling was not
 //! checked.
 
-use super::{answerable, is_id, or_forward, plain_query, reply};
+use super::{answerable, is_id, or_forward, reply};
 use crate::{
     Shared,
     fields::{self, Node},
@@ -77,17 +79,60 @@ const RULE_ATTRIBUTES: [&str; 2] = ["is_return", "enabled_in_store"];
 struct Query {
     cart_id: String,
     is_return: bool,
+    /// The route's `req.queryConfig.fields`, which the workflow puts before its own.
+    fields: Vec<String>,
 }
 
+/// The route's own columns a request may add with `+` (`defaultStoreShippingOptionsFields`).
+/// The list query config has no defaults (`listTransformQueryConfig`), so without `fields` the
+/// route passes none, and `fields=+metadata` passes `["metadata", "id"]`.
+const OWN_FIELDS: [&str; 8] = [
+    "id",
+    "name",
+    "price_type",
+    "service_zone_id",
+    "shipping_profile_id",
+    "provider_id",
+    "shipping_option_type_id",
+    "metadata",
+];
+
 fn parse(raw: Option<&str>) -> Option<Query> {
-    let mut q = plain_query(raw)?;
+    let mut q = crate::query_filters::parse(raw)?;
+    // `createFindParams`: validated, then unused (the route passes no pagination). An `order`
+    // must be an allowed field (`prepareListQuery`): left to Medusa.
+    crate::query_filters::take_page(&mut q, 20)?;
+    let fields = match crate::query_filters::take_text(&mut q, "fields").ok()? {
+        None => vec![],
+        Some(list) => {
+            let mut out: Vec<String> = Vec::new();
+            for f in list.split(',').filter(|f| !f.is_empty()) {
+                let name = f.strip_prefix(['+', ' '])?;
+                if !OWN_FIELDS.contains(&name) {
+                    return None;
+                }
+                if !out.iter().any(|o| o == name) {
+                    out.push(name.to_owned());
+                }
+            }
+            if !out.iter().any(|o| o == "id") {
+                out.push("id".to_owned());
+            }
+            out
+        }
+    };
+    let mut q = crate::query_filters::into_plain(q)?;
     let cart_id = q.remove("cart_id").filter(|c| is_id(c))?;
     let is_return = match q.remove("is_return").as_deref() {
         None | Some("false") => false,
         Some("true") => true,
         Some(_) => return None,
     };
-    q.is_empty().then_some(Query { cart_id, is_return })
+    q.is_empty().then_some(Query {
+        cart_id,
+        is_return,
+        fields,
+    })
 }
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
@@ -184,7 +229,13 @@ async fn build(db: &PgPool, q: &Query) -> Result<Option<Response>, sqlx::Error> 
         insufficient.insert(o.clone(), Value::Bool(short.contains(&locations[o])));
     }
 
-    let fields: Vec<String> = FIELDS.iter().map(|f| f.to_string()).collect();
+    // `deduplicate([...fields, ...the workflow's])`.
+    let mut fields: Vec<String> = q.fields.clone();
+    for f in FIELDS {
+        if !fields.iter().any(|x| x == f) {
+            fields.push(f.to_string());
+        }
+    }
     let node = fields::tree(&fields);
     let Some(list) = Graph::new(db, "fulfillment")
         .with_computed("ShippingOption", "calculated_price", calculated_values)
@@ -664,7 +715,12 @@ mod tests {
         assert!(parse(Some("cart_id=")).is_none());
         assert!(parse(Some("cart_id=cart_1&is_return=1")).is_none());
         assert!(parse(Some("cart_id=cart_1&fields=metadata")).is_none());
-        assert!(parse(Some("cart_id=cart_1&limit=1")).is_none());
+        assert!(parse(Some("cart_id=cart_1&order=name")).is_none());
+        assert!(parse(Some("cart_id=cart_1&fields=%2Bdata")).is_none());
+        // Validated and unused by the route; `+` adds one of the option's own columns first.
+        assert!(parse(Some("cart_id=cart_1&limit=1&offset=2")).is_some());
+        let q = parse(Some("cart_id=cart_1&fields=%2Bmetadata")).unwrap();
+        assert_eq!(q.fields, ["metadata", "id"]);
     }
 
     #[test]

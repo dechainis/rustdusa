@@ -20,7 +20,10 @@
 //!   `GET /admin/products/:id/variants/<unknown>` answers `200 {}` (`remapVariantResponse` of
 //!   `undefined`).
 //!
-//! Left to Medusa: filters, `q`, `order`, `with_deleted`; `inventory_quantity`
+//! The product list also takes `order` on one plain column and the product's own filters
+//! ([`crate::query_filters`]: `status`, `id`, `title`, `handle`...).
+//!
+//! Left to Medusa: the other filters, `q`, `with_deleted`; `inventory_quantity`
 //! (`wrapVariantsWithTotalInventoryQuantity`); a variant's `images` on the variant routes (built
 //! from the product's, with what the request loaded of it); `price_set`, `calculated_price`,
 //! `inventory` and the other links not listed below; a price with rules or of a price list; a
@@ -33,7 +36,7 @@ use crate::{
     Shared,
     fields::{self, Node},
     graph::Graph,
-    medusa_http, model,
+    medusa_http, model, query_filters,
 };
 use axum::{
     body::Body,
@@ -70,22 +73,36 @@ const PRICE_KEYS: [&str; 8] = [
 // Routes
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let parsed = parse_page(req.uri().query(), PRODUCTS, product_tree);
+    // Page, `order` and the product's own filters ([`query_filters`]).
+    let parsed = query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let spec = query_filters::spec(PRODUCTS)?;
+        let page = query_filters::take_page(&mut q, DEFAULT_LIMIT)?;
+        let entity = model::entity("product", "Product");
+        let order = match query_filters::take_text(&mut q, "order").ok()? {
+            Some(o) => Some(query_filters::order_by(entity, &o, Some("t"))?),
+            None => None,
+        };
+        let requested = query_filters::take_text(&mut q, "fields").ok()?;
+        let filters = query_filters::filters(&mut q, spec, "product", "Product", Some("t"), 1)?;
+        let node = product_tree(requested.as_deref(), PRODUCTS)?;
+        q.is_empty().then_some((page, order, filters, node))
+    });
     let answer = match parsed {
-        Some((page, node)) if answerable(&state, req.headers()) => {
+        Some((page, order, filters, node)) if answerable(&state, req.headers()) => {
             async {
-                let ids_sql = format!(
-                    "select id from product where deleted_at is null \
-                     order by id asc limit {} offset {}",
-                    page.limit, page.offset
-                );
-                let (ids, count) = tokio::try_join!(
-                    sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(&state.db),
-                    sqlx::query_scalar::<_, i64>(
-                        "select count(*) from product where deleted_at is null"
-                    )
-                    .fetch_one(&state.db)
-                )?;
+                let Some((ids, count)) = query_filters::page_ids(
+                    &state.db,
+                    "product",
+                    "t.deleted_at is null",
+                    &[],
+                    &filters,
+                    order.as_ref(),
+                    &page,
+                )
+                .await?
+                else {
+                    return Ok(None);
+                };
                 Ok(products(&state.db, &ids, &node).await?.and_then(|items| {
                     page_reply("products", items, count, page.offset, page.limit)
                 }))

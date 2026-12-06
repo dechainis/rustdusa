@@ -3185,3 +3185,105 @@ write("zzzzzzzz-mfa-uploads.jsonl", [
     ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
     ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
 ])
+
+# List filters (rust/app/src/query_filters.rs): the filters, `q`, `order`, `limit=0`,
+# `with_deleted` and `fields=*` of admin and store lists, as their validators take them, and what
+# Rust leaves to Medusa (a value of another shape, an operator not taken, a filter through a
+# relation). Named zzzzzzzzz- to record after every other file. Nothing here writes; the filters
+# pick rows of the fixture (ids, emails, codes), so rows other files create do not change them.
+LF_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+V["LF_BUYER"] = sql(f"select customer_id from \"order\" where id = '{V['ORDER']}'")
+V["LF_ITEM"] = sql(f"select id from order_item where order_id = '{V['ORDER']}' and deleted_at is null order by id limit 1")
+V["LF_SHIRT"] = sql("select id from product where handle = 't-shirt'")
+V["LF_SKU1"] = sql(f"select sku from product_variant where product_id = '{V['LF_SHIRT']}' and deleted_at is null order by id limit 1")
+V["LF_SKU2"] = sql(f"select sku from product_variant where product_id = '{V['LF_SHIRT']}' and deleted_at is null order by id offset 1 limit 1")
+V["LF_TAX_REGION"] = sql("select tax_region_id from tax_rate where code = 'IT-VAT'")
+LF_BUYER = {**KEY, "authorization": "Bearer " + jwt({
+    "actor_id": V["LF_BUYER"], "actor_type": "customer", "auth_identity_id": "authid_none",
+    "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+    "app_metadata": {"customer_id": V["LF_BUYER"]}, "user_metadata": {}, "iat": 1796400000,
+    "exp": 4102444800,
+})}
+lc = "/admin/customers"
+write("zzzzzzzzz-list-filters.jsonl", [
+    # Customers: every shape of the validator
+    ("customers email", "GET", lc + "?email=ana@example.com&fields=id,email", LF_ADMIN, None),
+    ("customers email list", "GET", lc + "?email[]=ana@example.com&email[]=buyer@example.com&fields=id,email", LF_ADMIN, None),
+    ("customers q two words", "GET", lc + "?q=ana+paz&fields=id,first_name", LF_ADMIN, None),
+    ("customers q empty", "GET", lc + "?q=&email=ana@example.com&fields=id", LF_ADMIN, None),
+    ("customers id in", "GET", lc + "?id[$in][]=${CUSTOMER}&fields=id", LF_ADMIN, None),
+    ("customers id nin", "GET", lc + "?id[$nin][]=${CUSTOMER}&email=buyer@example.com&fields=id", LF_ADMIN, None),
+    ("customers id like", "GET", lc + "?id[$like]=cus_%25&email=ana@example.com&fields=id", LF_ADMIN, None),
+    ("customers id eq", "GET", lc + "?id[$eq]=${CUSTOMER}&fields=id", LF_ADMIN, None),
+    ("customers id ne", "GET", lc + "?id[$ne]=${CUSTOMER}&email=ana@example.com&fields=id", LF_ADMIN, None),
+    ("customers has account", "GET", lc + "?has_account=true&email=ana@example.com&fields=id,has_account", LF_ADMIN, None),
+    ("customers created after", "GET", lc + "?created_at[$gt]=2000-01-01T00:00:00Z&email=ana@example.com&fields=id", LF_ADMIN, None),
+    ("customers created before", "GET", lc + "?created_at[$lte]=2000-01-01&fields=id", LF_ADMIN, None),
+    ("customers with deleted false", "GET", lc + "?with_deleted=false&email=ana@example.com&fields=id", LF_ADMIN, None),
+    ("customers limit zero filtered", "GET", lc + "?limit=0&email=ana@example.com", LF_ADMIN, None),
+    ("customers star filtered", "GET", lc + "?fields=*&email=ana@example.com", LF_ADMIN, None),
+    ("customers order email filtered", "GET", lc + "?order=-email&email[]=ana@example.com&email[]=buyer@example.com&fields=email", LF_ADMIN, None),
+    ("customers has account bad", "GET", lc + "?has_account=yes", LF_ADMIN, None),
+    ("customers email operator", "GET", lc + "?email[$like]=ana%25", LF_ADMIN, None),
+    ("customers id regexp", "GET", lc + "?id[$re]=cus", LF_ADMIN, None),
+    ("customers bad date", "GET", lc + "?created_at[$lt]=not-a-date", LF_ADMIN, None),
+    ("customers groups", "GET", lc + "?groups=cusgroup_missing", LF_ADMIN, None),
+    ("customers and", "GET", lc + "?$and[0][email]=ana@example.com", LF_ADMIN, None),
+    ("customers with deleted bad", "GET", lc + "?with_deleted=yes", LF_ADMIN, None),
+    ("customers indexed array", "GET", lc + "?email[0]=ana@example.com", LF_ADMIN, None),
+    # Users
+    ("users first name none", "GET", "/admin/users?first_name=nobody&fields=id", LF_ADMIN, None),
+    ("users q upper case", "GET", "/admin/users?q=ADMIN@EXAMPLE&fields=id,email", LF_ADMIN, None),
+    ("users id list", "GET", "/admin/users?id[]=${USER}&fields=id", LF_ADMIN, None),
+    ("users email list refused", "GET", "/admin/users?email[]=admin@example.com", LF_ADMIN, None),
+    # Locales
+    ("locales codes", "GET", "/admin/locales?code[]=en-US&code[]=es-ES&fields=code", LF_ADMIN, None),
+    ("locales q two words", "GET", "/admin/locales?q=english+states&fields=code,name", LF_ADMIN, None),
+    ("locales code ordered", "GET", "/admin/locales?code[]=en-US&code[]=es-ES&order=-code&fields=code", LF_ADMIN, None),
+    ("locales q no match limit zero", "GET", "/admin/locales?q=zzz&limit=0", LF_ADMIN, None),
+    # Tax rates
+    ("tax rates default of region", "GET", "/admin/tax-rates?is_default=true&tax_region_id=${LF_TAX_REGION}&fields=id,code", LF_ADMIN, None),
+    ("tax rates q ordered", "GET", "/admin/tax-rates?q=IT-&order=code&fields=id,code", LF_ADMIN, None),
+    ("tax rates region list", "GET", "/admin/tax-rates?tax_region_id[]=${LF_TAX_REGION}&fields=code&order=-code", LF_ADMIN, None),
+    ("tax rates default bad", "GET", "/admin/tax-rates?is_default=maybe", LF_ADMIN, None),
+    # Product tags and options
+    ("tags values", "GET", "/admin/product-tags?value[]=cotton&value[]=summer&fields=id,value", LF_ADMIN, None),
+    ("tags q ordered", "GET", "/admin/product-tags?q=cot&order=-value&fields=value", LF_ADMIN, None),
+    ("options title", "GET", "/admin/product-options?title=Color&fields=id,title", LF_ADMIN, None),
+    ("options exclusive q", "GET", "/admin/product-options?is_exclusive=true&q=colo&fields=id,title", LF_ADMIN, None),
+    ("options exclusive bad", "GET", "/admin/product-options?is_exclusive=1", LF_ADMIN, None),
+    # Orders, draft orders, claims, payments, line items
+    ("store orders statuses", "GET", "/store/orders?status[]=pending&status[]=completed&fields=id,status", LF_BUYER, None),
+    ("store orders id", "GET", "/store/orders?id=${ORDER}&fields=id", LF_BUYER, None),
+    ("store orders bad status", "GET", "/store/orders?status=bogus&fields=id", LF_BUYER, None),
+    ("store orders q", "GET", "/store/orders?q=x", LF_BUYER, None),
+    ("admin orders not canceled", "GET", "/admin/orders?status[$ne]=canceled&id=${ORDER}&fields=id,status", LF_ADMIN, None),
+    ("admin orders of customer by display id", "GET", "/admin/orders?customer_id=${LF_BUYER}&id=${ORDER}&order=-display_id&fields=id,display_id", LF_ADMIN, None),
+    ("admin orders sales channel", "GET", "/admin/orders?sales_channel_id[]=sc_missing", LF_ADMIN, None),
+    ("drafts unknown region", "GET", "/admin/draft-orders?region_id=reg_missing&fields=id", LF_ADMIN, None),
+    ("drafts sales channel list", "GET", "/admin/draft-orders?sales_channel_id[]=sc_missing&fields=id", LF_ADMIN, None),
+    ("drafts sales channel string", "GET", "/admin/draft-orders?sales_channel_id=sc_missing", LF_ADMIN, None),
+    ("claims unknown orders", "GET", "/admin/claims?order_id[]=order_missing&fields=id", LF_ADMIN, None),
+    ("claims status", "GET", "/admin/claims?status=requested", LF_ADMIN, None),
+    ("payments unknown session", "GET", "/admin/payments?payment_session_id=payses_missing&fields=id", LF_ADMIN, None),
+    ("line items by id", "GET", "/admin/orders/${ORDER}/line-items?id[]=${LF_ITEM}&fields=id,item_id", LF_ADMIN, None),
+    ("line items unknown version", "GET", "/admin/orders/${ORDER}/line-items?version=7", LF_ADMIN, None),
+    ("line items bad version", "GET", "/admin/orders/${ORDER}/line-items?version=abc", LF_ADMIN, None),
+    # Store variants, admin products, store product, shipping options, rule values
+    ("variants skus", "GET", "/store/product-variants?fields=id,sku&sku[]=${LF_SKU1}&sku[]=${LF_SKU2}", KEY, None),
+    ("variants of product by sku", "GET", "/store/product-variants?fields=id,sku&product_id=${LF_SHIRT}&manage_inventory=true&order=-sku&limit=3", KEY, None),
+    ("variants backorder bad", "GET", "/store/product-variants?fields=id&allow_backorder=maybe", KEY, None),
+    ("variants q", "GET", "/store/product-variants?fields=id&q=shirt", KEY, None),
+    ("products statuses and handles", "GET", "/admin/products?status[]=published&status[]=draft&handle[]=t-shirt&handle[]=draft-cap&fields=id,status", LF_ADMIN, None),
+    ("products ordered by handle", "GET", "/admin/products?fields=id,handle&handle[]=t-shirt&handle[]=shorts&handle[]=draft-cap&order=handle", LF_ADMIN, None),
+    ("products status string", "GET", "/admin/products?status=published", LF_ADMIN, None),
+    ("products status unknown", "GET", "/admin/products?status[]=gone", LF_ADMIN, None),
+    ("products with deleted", "GET", "/admin/products?with_deleted=true&fields=id&handle=t-shirt", LF_ADMIN, None),
+    ("store product offset", "GET", "/store/products/${LF_SHIRT}?offset=3&fields=id,title", KEY, None),
+    ("store product bad limit", "GET", "/store/products/${LF_SHIRT}?limit=abc", KEY, None),
+    ("shipping options added column", "GET", "/store/shipping-options?cart_id=${CART_READY}&fields=%2Bshipping_option_type_id&offset=2", KEY, None),
+    ("shipping options plain field", "GET", "/store/shipping-options?cart_id=${CART_READY}&fields=name", KEY, None),
+    ("rule values region q", "GET", "/admin/promotions/rule-value-options/rules/region?value[]=${REGION}&q=eur", LF_ADMIN, None),
+    ("rule values currency q", "GET", "/admin/promotions/rule-value-options/rules/currency_code?q=eur", LF_ADMIN, None),
+    ("rule values empty value", "GET", "/admin/promotions/rule-value-options/rules/region?value=", LF_ADMIN, None),
+])

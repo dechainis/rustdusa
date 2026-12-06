@@ -148,10 +148,18 @@ pub fn take_page(q: &mut Query, default_limit: i64) -> Option<Page> {
 /// a plain string.
 pub fn take_fields(q: &mut Query, config: &str) -> Option<crate::fields::Node> {
     let fields = take_text(q, "fields").ok()?;
-    Some(crate::fields::tree(&crate::fields::select(
+    let mut node = crate::fields::tree(&crate::fields::select(
         fields.as_deref(),
         model::route(config),
-    )))
+    ));
+    // A bare `*` becomes `.*`: an expand named "" that Medusa's query planner keeps on the
+    // root's own service (`compile.js`, `parseProperties`) and that adds nothing to the answer
+    // (seen on `fields=*` of the customer, user, product tag, locale and product option lists:
+    // the root keeps its own fields). Dropped here, on the lists of this module only.
+    node.children.retain(|(name, child)| {
+        !(name.is_empty() && child.fields == ["*"] && child.children.is_empty())
+    });
+    Some(node)
 }
 
 /// How a route's validator takes a filter key.
@@ -165,6 +173,8 @@ pub enum Shape {
     Operators,
     /// `z.array(z.string())`: a single value is a 400.
     List,
+    /// `z.nativeEnum(...).array()`: an array of these values only.
+    ListOf(&'static [&'static str]),
     /// `booleanString()`: `true` or `false`.
     Bool,
 }
@@ -178,8 +188,8 @@ pub struct Filter {
 }
 
 /// The filters a list route takes, as its validator declares them.
-pub struct Spec {
-    pub filters: &'static [Filter],
+pub struct Spec<'a> {
+    pub filters: &'a [Filter],
     /// Whether the validator takes `q`.
     pub q: bool,
     /// The route passes only `req.queryConfig.pagination` to its query, not `withDeleted`:
@@ -217,6 +227,8 @@ pub fn searchable(module: &str, entity: &str) -> Option<&'static [&'static str]>
         ("tax", "TaxRate") => &["code", "name"],
         // translation/dist/models/locale.js
         ("translation", "Locale") => &["code", "name"],
+        // region/dist/models/region.js
+        ("region", "Region") => &["name", "currency_code"],
         _ => return None,
     })
 }
@@ -237,11 +249,11 @@ const DATES: [Filter; 2] = [
 ];
 
 /// The filters of the list route whose query config is `config`, when ported.
-pub fn spec(config: &str) -> Option<&'static Spec> {
+pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
     use Shape::*;
     // admin/customers/validators.js `AdminCustomersParamsFields` (`groups` left to Medusa: it
     // filters through the link).
-    static CUSTOMERS: Spec = Spec {
+    static CUSTOMERS: Spec<'static> = Spec {
         filters: &[
             f("id", Operators),
             f("email", TextOrList),
@@ -257,7 +269,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         ignores_with_deleted: true,
     };
     // admin/users/validators.js `AdminGetUsersParams`.
-    static USERS: Spec = Spec {
+    static USERS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("email", Text),
@@ -270,14 +282,14 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         ignores_with_deleted: true,
     };
     // admin/locales/validators.js `AdminGetLocalesParamsFields`.
-    static LOCALES: Spec = Spec {
+    static LOCALES: Spec<'static> = Spec {
         filters: &[f("code", TextOrList)],
         q: true,
         ignores_with_deleted: true,
     };
     // admin/tax-rates/validators.js `AdminGetTaxRatesParamsFields` (`is_default` is the literal
     // `"true"` or `"false"`).
-    static TAX_RATES: Spec = Spec {
+    static TAX_RATES: Spec<'static> = Spec {
         filters: &[
             f("tax_region_id", Operators),
             f("is_default", Bool),
@@ -288,7 +300,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         ignores_with_deleted: true,
     };
     // admin/product-tags/validators.js `AdminGetProductTagsParamsFields`.
-    static PRODUCT_TAGS: Spec = Spec {
+    static PRODUCT_TAGS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("value", TextOrList),
@@ -300,7 +312,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         ignores_with_deleted: true,
     };
     // admin/product-options/validators.js `AdminGetProductOptionsParamsFields`.
-    static PRODUCT_OPTIONS: Spec = Spec {
+    static PRODUCT_OPTIONS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("title", TextOrList),
@@ -313,14 +325,14 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
     };
     // store/orders/validators.js `StoreGetOrdersParamsFields`. The route passes only the
     // pagination to `getOrdersListWorkflow`.
-    static STORE_ORDERS: Spec = Spec {
+    static STORE_ORDERS: Spec<'static> = Spec {
         filters: &[f("id", TextOrList), f("status", TextOrList)],
         q: false,
         ignores_with_deleted: true,
     };
     // admin/orders/validators.js `AdminGetOrdersParams` (`q` searches the order's addresses
     // with a join, `sales_channel_id` and `total` are left to Medusa).
-    static ADMIN_ORDERS: Spec = Spec {
+    static ADMIN_ORDERS: Spec<'static> = Spec {
         filters: &[
             f("id", Operators),
             f("status", Operators),
@@ -334,7 +346,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
     };
     // admin/draft-orders/validators.js `AdminGetDraftOrdersParamsFields` (`q` joins the
     // addresses: left to Medusa).
-    static DRAFT_ORDERS: Spec = Spec {
+    static DRAFT_ORDERS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             DATES[0],
@@ -347,7 +359,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         ignores_with_deleted: true,
     };
     // admin/payments/validators.js `AdminGetPaymentsParamsFields` (`q` left to Medusa).
-    static PAYMENTS: Spec = Spec {
+    static PAYMENTS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("payment_session_id", TextOrList),
@@ -359,7 +371,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
     };
     // admin/claims/validators.js `AdminGetOrdersParams` (`status`, which a claim does not have,
     // is left to Medusa).
-    static CLAIMS: Spec = Spec {
+    static CLAIMS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("order_id", TextOrList),
@@ -372,7 +384,7 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
     // store/product-variants/validators.js `StoreProductVariantFilterFields` (`q` joins the
     // product, a searchable relation; `options` filters through a relation: both left to
     // Medusa).
-    static STORE_VARIANTS: Spec = Spec {
+    static STORE_VARIANTS: Spec<'static> = Spec {
         filters: &[
             f("id", TextOrList),
             f("sku", TextOrList),
@@ -385,7 +397,31 @@ pub fn spec(config: &str) -> Option<&'static Spec> {
         q: false,
         ignores_with_deleted: true,
     };
+    // admin/products/validators.js `AdminGetProductsParams` with `GetProductsParams`: the
+    // product's own columns. `q` (variants are searchable), `tag_id`, `category_id`,
+    // `option_id`, `option_value_id`, `sales_channel_id`, `price_list_id`, `variants` and
+    // `with_deleted` (the route honors it) are left to Medusa.
+    static ADMIN_PRODUCTS: Spec<'static> = Spec {
+        filters: &[
+            f(
+                "status",
+                ListOf(&["draft", "proposed", "published", "rejected"]),
+            ),
+            f("id", TextOrList),
+            f("title", TextOrList),
+            f("handle", TextOrList),
+            f("is_giftcard", Bool),
+            f("external_id", TextOrList),
+            f("collection_id", TextOrList),
+            f("type_id", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: false,
+        ignores_with_deleted: false,
+    };
     Some(match config {
+        "admin/products#listProductQueryConfig" => &ADMIN_PRODUCTS,
         "store/product-variants#listProductVariantConfig" => &STORE_VARIANTS,
         "admin/payments#listTransformQueryConfig" => &PAYMENTS,
         "admin/claims#listTransformQueryConfig" => &CLAIMS,
@@ -625,7 +661,17 @@ pub fn filters(
                 let p = bind(&mut out, s, ty);
                 out.sql.push(format!("{c} = {p}"));
             }
-            (Shape::Bool | Shape::List, Value::String(_)) => return None,
+            (Shape::Bool | Shape::List | Shape::ListOf(_), Value::String(_)) => return None,
+            (Shape::ListOf(allowed), Value::Array(items)) => {
+                if !items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|s| allowed.contains(&s)))
+                {
+                    return None;
+                }
+                let sql = list(&mut out, items, false)?;
+                out.sql.push(sql);
+            }
             (_, Value::String(s)) => {
                 let p = bind(&mut out, s, ty);
                 out.sql.push(format!("{c} = {p}"));
@@ -669,7 +715,10 @@ mod tests {
 
     #[test]
     fn parses_like_qs() {
-        let q = parse(Some("a=1&b[]=x&b[]=y&c=1&c=2&d[$in][]=p&d[$ne]=z&q=hello+world")).unwrap();
+        let q = parse(Some(
+            "a=1&b[]=x&b[]=y&c=1&c=2&d[$in][]=p&d[$ne]=z&q=hello+world",
+        ))
+        .unwrap();
         assert_eq!(
             Value::Object(q.into_iter().collect()),
             json!({"a": "1", "b": ["x", "y"], "c": ["1", "2"],

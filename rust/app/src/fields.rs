@@ -137,12 +137,6 @@ pub fn tree(fields: &[String]) -> Node {
         if segments.iter().any(|s| UNSAFE.contains(s)) {
             continue;
         }
-        // A bare `*` becomes `.*`: a relation named "" that Medusa's query leaves out of the
-        // answer (seen on `fields=*` of the customer, user, product tag, locale and product
-        // option lists: the root keeps its own fields and nothing is added).
-        if field == ".*" {
-            continue;
-        }
         let property = segments.pop().expect("split yields one");
         let mut node = &mut root;
         for s in segments {

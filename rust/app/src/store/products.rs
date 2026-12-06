@@ -346,6 +346,13 @@ pub async fn retrieve(
             None => None,
         };
         let requested = q.remove("fields");
+        // The route validates with the list's `StoreGetProductsParams` but its query config is
+        // not a list: `limit` and `offset` are checked as numbers and not used.
+        for key in ["limit", "offset"] {
+            if let Some(v) = q.remove(key) {
+                digits(&v)?;
+            }
+        }
         if !q.is_empty() {
             return None;
         }
