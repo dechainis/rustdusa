@@ -101,9 +101,10 @@ shipping methods, and every preview `order_changes::preview` does not build.
 
 ## Behaviour of Medusa kept
 
-- A preview after confirmation creates nothing: but confirming an edit cancels the order's payment
-  collection and creates a new one (seen in the scenario: two collections, the first `canceled`),
-  and replaces the reservations.
+- Confirming an edit (Medusa's) cancels the order's payment collection and creates a new one
+  (seen in the scenario: two collections, the first `canceled`), and replaces the reservations.
+- The preview of an order with an active change embeds the change with the order entity as the
+  module loaded it (unformatted rows, `summary` as a list), beside the formatted order.
 - `quantity_diff` is computed against the order's version, not against earlier actions of the
   same change (`+1` then `−1` for 2 → 3 → 1), while the preview's amounts follow the actions in
   order (`+10`, then `−20` for a price of 10).
