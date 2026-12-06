@@ -36,7 +36,7 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::Request,
+    extract::{Path, Request, State},
     http::{Method, StatusCode, header, request::Parts},
     response::Response,
 };
@@ -626,6 +626,102 @@ async fn delete_row(
         StatusCode::OK,
         json!({ "id": id, "object": route.deleted_object, "deleted": true }),
     ))
+}
+
+/// `POST /admin/collections/:id/products` (`batchLinkProductsToCollectionWorkflow`): one product
+/// added to a live collection (its `collection_id` set, moved from any other collection) or one
+/// removed from it (set to `null`); the product module's `updateCollections_` writes only a
+/// product whose `collection_id` changes. Events: `product.product.updated`, then the workflow's
+/// `product.updated` with `{ id }`. The answer is the collection read again with `fields` (no
+/// relation). Left to Medusa: several ids, both lists, an empty body, a product that is not live,
+/// removing a product the collection does not hold, adding one it holds already, and what
+/// [`one`] leaves to Medusa.
+pub async fn collection_products(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    auth_routes::with_body(state, req, "collection products", |s, p, b| async move {
+        link_products(&s, &p, &b, &id).await
+    })
+    .await
+}
+
+async fn link_products(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    id: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !is_id(id) {
+        return Ok(None);
+    }
+    let Some(body) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let mut change = None;
+    for (k, v) in &body {
+        let add = match k.as_str() {
+            "add" => true,
+            "remove" => false,
+            _ => return Ok(None),
+        };
+        match v.as_array().map(Vec::as_slice) {
+            Some([]) => {}
+            Some([p]) if change.is_none() => match string(p) {
+                Some(p) if is_id(&p) => change = Some((add, p)),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        }
+    }
+    let Some((add, product)) = change else {
+        return Ok(None);
+    };
+    let Some(events) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    let Some(node) = answer_node(&COLLECTIONS, parts) else {
+        return Ok(None);
+    };
+    let mut tx = state.db.begin().await?;
+    let live: bool = sqlx::query_scalar(
+        "select exists(select 1 from product_collection where id = $1 and deleted_at is null)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let current: Option<Option<String>> = sqlx::query_scalar(
+        "select collection_id from product where id = $1 and deleted_at is null for update",
+    )
+    .bind(&product)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let holds = current.as_deref() == Some(id);
+    if !live || holds == add {
+        return Ok(None);
+    }
+    sqlx::query("update product set collection_id = $2, updated_at = $3 where id = $1")
+        .bind(&product)
+        .bind(add.then_some(id))
+        .bind(now())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let mut published = Published::new();
+    published.module(
+        "product.product.updated",
+        "product",
+        "product",
+        "updated",
+        &product,
+    );
+    published.workflow("product.updated", &product);
+    published.emit(events, "collection products").await;
+    answer_written(state, &COLLECTIONS, id, &node).await
 }
 
 #[cfg(test)]

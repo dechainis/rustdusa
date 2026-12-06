@@ -18,6 +18,7 @@
 
 pub mod api_key_writes;
 pub mod api_keys;
+pub mod campaign_promotions;
 pub mod currencies;
 pub mod draft_orders;
 pub mod fulfillments;
@@ -28,6 +29,7 @@ pub mod order_lifecycle;
 pub mod orders;
 pub mod payment_writes;
 pub mod payments;
+pub mod reason_writes;
 pub mod region_writes;
 pub mod regions;
 pub mod sales_channels;

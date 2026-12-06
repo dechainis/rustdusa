@@ -1898,3 +1898,89 @@ write("zzzzzzz-draft-orders.jsonl", [
     ("convert missing", "POST", ado + "/order_missing/convert-to-order", ADMIN, None),
     ("list at the end", "GET", ado + "?fields=id,email,total", ADMIN, None),
 ])
+
+# Small admin writes (rust/app/src/admin/reason_writes.rs, admin_catalog/category_writes.rs):
+# return and refund reasons, product categories, and the batches of products in a category or a
+# collection. Named zzzzzzz- to record after every other file (one reset for all). Rows created
+# here have ids no later input can name, so updating and deleting a created reason or category, a
+# child category, reranking, and the batches are chained in scenarios/admin-small-writes.json.
+# Here: creations, the fixture's refund reasons (updated, one deleted) and its Internal category
+# (updated), and what Rust leaves to Medusa. One row per request: rows created in one millisecond
+# get ULIDs in no stable order.
+V.update({
+    "REFR_SHIPPING": first("refund_reason", "code = 'shipping_issue'"),
+    "REFR_CARE": first("refund_reason", "code = 'customer_care_adjustment'"),
+    "REFR_PRICING": first("refund_reason", "code = 'pricing_error'"),
+    "PCAT_APPAREL": first("product_category", "handle = 'apparel'"),
+    "PCAT_LONG": first("product_category", "handle = 'long-sleeves'"),
+    "PCAT_INTERNAL": first("product_category", "handle = 'internal'"),
+    "PCAT_HIDDEN": first("product_category", "handle = 'hidden'"),
+})
+rr = "/admin/return-reasons"
+rf = "/admin/refund-reasons"
+pc = "/admin/product-categories"
+write("zzzzzzz-admin-small-writes.jsonl", [
+    # Return reasons
+    ("return reason create", "POST", rr, ADMIN, {"value": "too_big", "label": "Too big"}),
+    ("return reason create description fields", "POST", rr + "?fields=id,value,label,description", ADMIN,
+     {"value": "too_small", "label": "Too small", "description": "Smaller than expected"}),
+    ("return reason create null description metadata", "POST", rr, ADMIN,
+     {"value": "damaged", "label": "Damaged", "description": None, "metadata": {"source": "admin", "n": 1}}),
+    ("return reason create no label", "POST", rr, ADMIN, {"value": "x"}),
+    ("return reason create unknown key", "POST", rr, ADMIN, {"value": "x", "label": "X", "foo": 1}),
+    ("return reason create parent missing", "POST", rr, ADMIN,
+     {"value": "x", "label": "X", "parent_return_reason_id": "rr_missing"}),
+    ("return reason create no token", "POST", rr, {}, {"value": "x", "label": "X"}),
+    ("return reason update missing", "POST", rr + "/rr_missing", ADMIN, {"value": "y", "label": "Y"}),
+    ("return reason delete missing", "DELETE", rr + "/rr_missing", ADMIN, None),
+    ("return reasons after", "GET", rr + "?fields=id,value,label,description,metadata", ADMIN, None),
+    # Refund reasons
+    ("refund reason create", "POST", rf, ADMIN, {"label": "Late delivery", "code": "late_delivery"}),
+    ("refund reason create null description fields", "POST", rf + "?fields=id,code,description", ADMIN,
+     {"label": "Goodwill", "code": "goodwill", "description": None}),
+    ("refund reason create no code", "POST", rf, ADMIN, {"label": "X"}),
+    ("refund reason create unknown key", "POST", rf, ADMIN, {"label": "X", "code": "x", "metadata": {}}),
+    ("refund reason update label", "POST", rf + "/${REFR_SHIPPING}", ADMIN, {"label": "Shipping problem"}),
+    ("refund reason update description fields", "POST", rf + "/${REFR_CARE}?fields=id,code,description",
+     ADMIN, {"description": "Kept the customer happy", "code": "care"}),
+    ("refund reason update same label", "POST", rf + "/${REFR_SHIPPING}", ADMIN, {"label": "Shipping problem"}),
+    ("refund reason update missing", "POST", rf + "/refr_missing", ADMIN, {"label": "Y"}),
+    ("refund reason update unknown key", "POST", rf + "/${REFR_CARE}", ADMIN, {"foo": "y"}),
+    ("refund reason delete", "DELETE", rf + "/${REFR_PRICING}", ADMIN, None),
+    ("refund reason delete missing", "DELETE", rf + "/refr_missing", ADMIN, None),
+    ("refund reason delete no token", "DELETE", rf + "/${REFR_CARE}", {}, None),
+    ("refund reasons after", "GET", rf + "?fields=id,code,label,description", ADMIN, None),
+    # Product categories
+    ("category create root", "POST", pc, ADMIN, {"name": "Lab Shoes"}),
+    ("category create child fields", "POST", pc + "?fields=id,name,handle,rank,mpath,parent_category_id,"
+     "is_active,description", ADMIN,
+     {"name": "Lab Socks", "handle": "lab-socks", "description": "Warm", "is_active": True,
+      "parent_category_id": "${PCAT_APPAREL}"}),
+    ("category create rank past the end", "POST", pc + "?fields=id,rank,mpath,*parent_category", ADMIN,
+     {"name": "Lab Cuffs", "rank": 5, "parent_category_id": "${PCAT_LONG}", "is_internal": True,
+      "external_id": "ext-1", "metadata": {"a": 1}}),
+    ("category create rank first", "POST", pc, ADMIN,
+     {"name": "Lab First", "rank": 0, "parent_category_id": "${PCAT_APPAREL}"}),
+    ("category create handle taken", "POST", pc, ADMIN, {"name": "Shirts again", "handle": "shirts"}),
+    ("category create parent missing", "POST", pc, ADMIN, {"name": "Orphan", "parent_category_id": "pcat_missing"}),
+    ("category create unicode name", "POST", pc, ADMIN, {"name": "Café"}),
+    ("category create additional data", "POST", pc, ADMIN, {"name": "Extra", "additional_data": {"a": 1}}),
+    ("category create no name", "POST", pc, ADMIN, {"handle": "no-name"}),
+    ("category create no token", "POST", pc, {}, {"name": "X"}),
+    ("category update", "POST", pc + "/${PCAT_INTERNAL}", ADMIN,
+     {"description": "Staff only", "metadata": {"team": "ops"}, "external_id": "int-1"}),
+    ("category update same values", "POST", pc + "/${PCAT_INTERNAL}?fields=id,description", ADMIN,
+     {"description": "Staff only"}),
+    ("category update rank", "POST", pc + "/${PCAT_INTERNAL}", ADMIN, {"rank": 0}),
+    ("category update parent", "POST", pc + "/${PCAT_HIDDEN}", ADMIN, {"parent_category_id": "${PCAT_APPAREL}"}),
+    ("category update handle taken", "POST", pc + "/${PCAT_INTERNAL}", ADMIN, {"handle": "shirts"}),
+    ("category update missing", "POST", pc + "/pcat_missing", ADMIN, {"name": "Y"}),
+    ("category delete with children", "DELETE", pc + "/${PCAT_APPAREL}", ADMIN, None),
+    ("category delete missing", "DELETE", pc + "/pcat_missing", ADMIN, None),
+    ("category products missing", "POST", pc + "/pcat_missing/products", ADMIN, {"add": ["prod_missing"]}),
+    ("categories after", "GET", pc + "?fields=id,name,handle,rank,mpath,parent_category_id,description,"
+     "external_id,metadata&limit=50", ADMIN, None),
+    # Batches
+    ("collection products missing", "POST", "/admin/collections/pcol_missing/products", ADMIN,
+     {"add": ["prod_missing"]}),
+])

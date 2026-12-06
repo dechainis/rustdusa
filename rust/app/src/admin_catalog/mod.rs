@@ -18,6 +18,7 @@
 
 pub mod catalog_writes;
 pub mod categories;
+pub mod category_writes;
 pub mod inventory;
 pub mod price_lists;
 pub mod product_writes;
