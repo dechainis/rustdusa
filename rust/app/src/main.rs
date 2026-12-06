@@ -937,7 +937,7 @@ fn router(state: Shared) -> Router {
         )
         // draft orders
         .route("/admin/draft-orders", read(admin::draft_orders::list))
-        // ported: GET, DELETE
+        // ported: GET, POST, DELETE
         .route(
             "/admin/draft-orders/{id}",
             axum::routing::any(admin::draft_orders::draft_order),
@@ -1191,6 +1191,56 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/exchanges/{id}/outbound/shipping-method/{action_id}",
             axum::routing::any(admin::exchanges::outbound_shipping_action),
+        )
+        // draft order writes
+        .route(
+            "/admin/draft-orders/{id}/convert-to-order",
+            write("POST", admin::draft_order_writes::convert),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/draft-orders/{id}/edit",
+            axum::routing::any(admin::draft_order_writes::edit),
+        )
+        .route(
+            "/admin/draft-orders/{id}/edit/confirm",
+            write("POST", admin::draft_order_writes::confirm),
+        )
+        .route(
+            "/admin/draft-orders/{id}/edit/request",
+            write("POST", admin::draft_order_writes::request),
+        )
+        .route(
+            "/admin/draft-orders/{id}/edit/items",
+            write("POST", admin::draft_order_writes::add_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/draft-orders/{id}/edit/items/{action_id}",
+            axum::routing::any(admin::draft_order_writes::item_action),
+        )
+        .route(
+            "/admin/draft-orders/{id}/edit/items/item/{item_id}",
+            write("POST", admin::draft_order_writes::update_item),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/draft-orders/{id}/edit/promotions",
+            axum::routing::any(admin::draft_order_writes::promotions),
+        )
+        .route(
+            "/admin/draft-orders/{id}/edit/shipping-methods",
+            write("POST", admin::draft_order_writes::add_shipping_method),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/draft-orders/{id}/edit/shipping-methods/{action_id}",
+            axum::routing::any(admin::draft_order_writes::shipping_action),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/draft-orders/{id}/edit/shipping-methods/method/{method_id}",
+            axum::routing::any(admin::draft_order_writes::shipping_method),
         )
         .fallback(forward)
         .with_state(state)

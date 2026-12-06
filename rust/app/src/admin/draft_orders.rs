@@ -18,8 +18,9 @@
 //!   items, publishing `order.order-address.deleted`, `order.order.deleted` and
 //!   `order.order-line-item.deleted` for the rows each `DELETE ... RETURNING` gives back.
 //!
-//! Every route answers only the plain bearer token of a user ([`super::admin_user`]). Creating,
-//! updating and converting a draft and the edit routes (order changes) stay Medusa's.
+//! Every route answers only the plain bearer token of a user ([`super::admin_user`]). Creating a
+//! draft stays Medusa's; the update, the conversion and the edit routes are
+//! [`super::draft_order_writes`].
 
 use super::{admin_user, writes};
 use crate::{
@@ -256,7 +257,8 @@ async fn delete(
     ))
 }
 
-/// `/admin/draft-orders/:id`: the read and the deletion here; the update goes to Medusa.
+/// `/admin/draft-orders/:id`: the read and the deletion here; the update's refusals in
+/// [`super::draft_order_writes::update`].
 pub async fn draft_order(
     State(state): State<Shared>,
     Path(id): Path<String>,
@@ -275,6 +277,7 @@ pub async fn draft_order(
             })
             .await
         }
+        "POST" => super::draft_order_writes::update(state, id, req).await,
         _ => state.upstream.forward(req).await,
     }
 }
