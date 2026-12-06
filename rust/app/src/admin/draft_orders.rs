@@ -195,6 +195,11 @@ async fn delete(
             .bind(&id)
             .fetch_all(&mut *tx)
             .await?;
+    // Medusa reads the items without an ORDER BY, so with several line items the order of their
+    // `order.order-line-item.deleted` events is the table's physical order: left to Medusa.
+    if line_items.len() > 1 {
+        return Ok(None);
+    }
     let shared: i64 = sqlx::query_scalar(
         "select count(*) from order_item where item_id = any($1) and order_id <> $2",
     )
