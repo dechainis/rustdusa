@@ -10,7 +10,11 @@
 //!   `.../location-levels/:location_id`;
 //! - [`locations`]: `POST /admin/stock-locations`;
 //! - [`reservations`]: `GET /admin/reservations` and `/:id`;
-//! - [`service_zones`]: `GET /admin/fulfillment-sets/:id/service-zones/:zone_id`.
+//! - [`service_zones`]: `GET /admin/fulfillment-sets/:id/service-zones/:zone_id`;
+//! - [`location_writes`]: `POST` / `DELETE /admin/stock-locations/:id`, its sales channel,
+//!   fulfillment provider and fulfillment set routes, `GET .../inventory-items/:id/location-levels`;
+//! - [`reservation_writes`]: `POST /admin/reservations`, `POST` / `DELETE /admin/reservations/:id`
+//!   (`rust/research/stock-fulfillment.md`).
 //!
 //! Who may ask: the common admin check ([`crate::admin::admin_user`]: a plain bearer token of a
 //! `user`, no RBAC module), no cookie, and Medusa's bus (`REDIS_URL`) for the writes. Each write
@@ -20,15 +24,15 @@
 //! always). The answers are read again with the request's `fields`, as the routes'
 //! `refetch*` helpers do.
 //!
-//! Left to Medusa: every batch route, reservation writes, stock location updates, deletions,
-//! links (sales channels, fulfillment providers and sets), the fulfillment sets and the writes on
-//! their service zones; and, on the routes here, every case the workflows refuse or this port has
+//! Left to Medusa: every batch route; and, on the routes here, every case the workflows refuse or this port has
 //! not checked (see each module). This assumes the plain workflows: no hook handlers
 //! (`stockLocationsCreated`) and no audit module.
 
 pub mod items;
 pub mod levels;
+pub mod location_writes;
 pub mod locations;
+pub mod reservation_writes;
 pub mod reservations;
 pub mod service_zones;
 

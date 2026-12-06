@@ -217,7 +217,7 @@ fn valid_handle(h: &str) -> bool {
 /// An amount as `new BigNumber(amount).toString()` writes it: the JavaScript number's own text.
 /// `None` for a negative number, one JavaScript prints with an exponent, or more than 15
 /// significant digits.
-pub(super) fn amount_text(v: &Value) -> Option<String> {
+pub(crate) fn amount_text(v: &Value) -> Option<String> {
     let Value::Number(n) = v else { return None };
     let text = if let Some(u) = n.as_u64() {
         u.to_string()

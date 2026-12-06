@@ -19,6 +19,7 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod currencies;
+pub mod fulfillment_set_writes;
 pub mod layouts;
 pub mod locales;
 pub mod orders;
@@ -27,6 +28,7 @@ pub mod region_writes;
 pub mod regions;
 pub mod sales_channels;
 pub mod settings_writes;
+pub mod shipping_option_writes;
 pub mod shipping_profiles;
 pub mod stock_locations;
 pub mod stores;

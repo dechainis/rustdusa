@@ -1,0 +1,767 @@
+{
+  "settle_seconds": 3,
+  "headers": {
+    "authorization": "Bearer ${token}"
+  },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "headers": {
+        "authorization": null
+      },
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "token": "token"
+      }
+    },
+    {
+      "name": "sales channels",
+      "path": "/admin/sales-channels?fields=id",
+      "capture": {
+        "sc": "sales_channels.0.id"
+      }
+    },
+    {
+      "name": "shipping profiles",
+      "path": "/admin/shipping-profiles?fields=id",
+      "capture": {
+        "sp": "shipping_profiles.0.id"
+      }
+    },
+    {
+      "name": "regions",
+      "path": "/admin/regions?fields=id",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "create location",
+      "method": "POST",
+      "path": "/admin/stock-locations",
+      "body": {
+        "name": "Lima Depot",
+        "address": {
+          "address_1": "Av. Uno 123",
+          "country_code": "pe",
+          "city": "Lima"
+        },
+        "metadata": {
+          "zone": "east"
+        }
+      },
+      "capture": {
+        "loc": "stock_location.id"
+      }
+    },
+    {
+      "name": "create bare location",
+      "method": "POST",
+      "path": "/admin/stock-locations?fields=id",
+      "body": {
+        "name": "Callao Depot"
+      },
+      "capture": {
+        "loc2": "stock_location.id"
+      }
+    },
+    {
+      "name": "rename location, merge metadata",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}",
+      "body": {
+        "name": "  Lima Depot 2 ",
+        "metadata": {
+          "dock": 3
+        }
+      }
+    },
+    {
+      "name": "same name again",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}?fields=id,name,updated_at",
+      "body": {
+        "name": "Lima Depot 2"
+      }
+    },
+    {
+      "name": "change the address",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}",
+      "body": {
+        "name": "Lima Depot 2",
+        "address": {
+          "address_1": "Av. Dos 456",
+          "country_code": "pe",
+          "city": null,
+          "phone": "+51 1 555"
+        }
+      }
+    },
+    {
+      "name": "metadata null",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}?fields=id,metadata",
+      "body": {
+        "name": "Lima Depot 2",
+        "metadata": null
+      }
+    },
+    {
+      "name": "address on the bare location",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc2}?fields=id,name,address.id,address.address_1",
+      "body": {
+        "name": "Callao Depot",
+        "address": {
+          "address_1": "Jr. Tres",
+          "country_code": "pe"
+        }
+      }
+    },
+    {
+      "name": "link the sales channel",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/sales-channels",
+      "body": {
+        "add": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "link the manual provider",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/fulfillment-providers?fields=id,name",
+      "body": {
+        "add": [
+          "manual_manual"
+        ]
+      }
+    },
+    {
+      "name": "link the manual provider to the bare location",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc2}/fulfillment-providers?fields=id",
+      "body": {
+        "add": [
+          "manual_manual"
+        ]
+      }
+    },
+    {
+      "name": "create a fulfillment set",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/fulfillment-sets",
+      "body": {
+        "name": "Lima delivery",
+        "type": "shipping"
+      }
+    },
+    {
+      "name": "create a pickup set",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc2}/fulfillment-sets?fields=id",
+      "body": {
+        "name": "Callao pickup",
+        "type": "pickup"
+      }
+    },
+    {
+      "name": "the sets",
+      "path": "/admin/stock-locations/${loc}?fields=id,fulfillment_sets.id",
+      "capture": {
+        "fs": "stock_location.fulfillment_sets.0.id"
+      }
+    },
+    {
+      "name": "the pickup set",
+      "path": "/admin/stock-locations/${loc2}?fields=id,fulfillment_sets.id",
+      "capture": {
+        "fs2": "stock_location.fulfillment_sets.0.id"
+      }
+    },
+    {
+      "name": "create a service zone",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones",
+      "body": {
+        "name": "Lima metro",
+        "geo_zones": [
+          {
+            "type": "country",
+            "country_code": "pe"
+          },
+          {
+            "type": "province",
+            "country_code": "pe",
+            "province_code": "pe-lim",
+            "metadata": {
+              "a": 1
+            }
+          },
+          {
+            "type": "city",
+            "country_code": "pe",
+            "province_code": "pe-lim",
+            "city": "Lima"
+          },
+          {
+            "type": "zip",
+            "country_code": "pe",
+            "province_code": "pe-lim",
+            "city": "Lima",
+            "postal_expression": {
+              "re": "^15"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "create a zone without geo zones",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs2}/service-zones?fields=id,name,service_zones.id,service_zones.name",
+      "body": {
+        "name": "Callao counter"
+      }
+    },
+    {
+      "name": "zone ids",
+      "path": "/admin/stock-locations/${loc}?fields=id,fulfillment_sets.service_zones.id,fulfillment_sets.service_zones.geo_zones.id,fulfillment_sets.service_zones.geo_zones.type",
+      "capture": {
+        "zone": "stock_location.fulfillment_sets.0.service_zones.0.id"
+      }
+    },
+    {
+      "name": "zone2 id",
+      "path": "/admin/stock-locations/${loc2}?fields=id,fulfillment_sets.service_zones.id",
+      "capture": {
+        "zone2": "stock_location.fulfillment_sets.0.service_zones.0.id"
+      }
+    },
+    {
+      "name": "the zone",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones/${zone}?fields=id,geo_zones.id,geo_zones.type",
+      "capture": {
+        "gz": "service_zone.geo_zones.0.id"
+      }
+    },
+    {
+      "name": "rename the zone",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones/${zone}",
+      "body": {
+        "name": "Lima and Callao"
+      }
+    },
+    {
+      "name": "rename the zone, same name",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones/${zone}?fields=id,service_zones.id,service_zones.name",
+      "body": {
+        "name": "Lima and Callao"
+      }
+    },
+    {
+      "name": "zone of another set",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs2}/service-zones/${zone}",
+      "body": {
+        "name": "x"
+      }
+    },
+    {
+      "name": "zone name taken",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs2}/service-zones/${zone2}",
+      "body": {
+        "name": "Lima and Callao"
+      }
+    },
+    {
+      "name": "replace the geo zones",
+      "method": "POST",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones/${zone}",
+      "body": {
+        "geo_zones": [
+          {
+            "id": "${gz}"
+          },
+          {
+            "type": "country",
+            "country_code": "cl"
+          }
+        ]
+      }
+    },
+    {
+      "name": "create a shipping option",
+      "method": "POST",
+      "path": "/admin/shipping-options",
+      "body": {
+        "name": "Lima courier",
+        "service_zone_id": "${zone}",
+        "shipping_profile_id": "${sp}",
+        "provider_id": "manual_manual",
+        "price_type": "flat",
+        "type": {
+          "label": "Courier",
+          "code": "courier",
+          "description": "Same day"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12.5
+          },
+          {
+            "currency_code": "usd",
+            "amount": 15
+          }
+        ],
+        "rules": [
+          {
+            "attribute": "enabled_in_store",
+            "operator": "eq",
+            "value": "true"
+          },
+          {
+            "attribute": "is_return",
+            "operator": "eq",
+            "value": "false"
+          }
+        ],
+        "data": {
+          "id": "manual-fulfillment"
+        },
+        "metadata": {
+          "tier": 1
+        }
+      },
+      "capture": {
+        "so": "shipping_option.id",
+        "sotype": "shipping_option.type.id"
+      }
+    },
+    {
+      "name": "create an option on an existing type",
+      "method": "POST",
+      "path": "/admin/shipping-options?fields=id,name,type.code,prices.amount,prices.currency_code",
+      "body": {
+        "name": "Lima courier 2",
+        "service_zone_id": "${zone}",
+        "shipping_profile_id": "${sp}",
+        "provider_id": "manual_manual",
+        "price_type": "flat",
+        "type_id": "${sotype}",
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 9
+          }
+        ]
+      },
+      "capture": {
+        "so2": "shipping_option.id"
+      }
+    },
+    {
+      "name": "create an option with a region price",
+      "method": "POST",
+      "path": "/admin/shipping-options?fields=id",
+      "body": {
+        "name": "Lima courier 3",
+        "service_zone_id": "${zone}",
+        "shipping_profile_id": "${sp}",
+        "provider_id": "manual_manual",
+        "price_type": "flat",
+        "type_id": "${sotype}",
+        "prices": [
+          {
+            "region_id": "${region}",
+            "amount": 7
+          }
+        ]
+      }
+    },
+    {
+      "name": "create an option, provider not at the location",
+      "method": "POST",
+      "path": "/admin/shipping-options",
+      "body": {
+        "name": "Lima courier 4",
+        "service_zone_id": "${zone2}",
+        "shipping_profile_id": "${sp}",
+        "provider_id": "manual_other",
+        "price_type": "flat",
+        "type_id": "${sotype}",
+        "prices": []
+      }
+    },
+    {
+      "name": "update the option",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so}",
+      "body": {
+        "name": "Lima courier plus",
+        "metadata": {
+          "tier": 2,
+          "x": "y"
+        },
+        "data": {
+          "id": "manual-fulfillment",
+          "v": 2
+        }
+      }
+    },
+    {
+      "name": "update the option, nothing new",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so}?fields=id,name,updated_at",
+      "body": {
+        "name": "Lima courier plus"
+      }
+    },
+    {
+      "name": "rename the option, merge metadata",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so}?fields=id,name,metadata,data",
+      "body": {
+        "name": "Lima courier max",
+        "metadata": {
+          "x": "",
+          "y": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "update the option prices",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so2}?fields=id,prices.amount,prices.currency_code",
+      "body": {
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 11
+          }
+        ]
+      }
+    },
+    {
+      "name": "add and remove rules",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so2}/rules/batch",
+      "body": {
+        "create": [
+          {
+            "attribute": "customer_group",
+            "operator": "in",
+            "value": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "rule": "created.0.id"
+      }
+    },
+    {
+      "name": "update a rule",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so2}/rules/batch",
+      "body": {
+        "update": [
+          {
+            "id": "${rule}",
+            "attribute": "customer_group",
+            "operator": "nin",
+            "value": "c"
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete a rule",
+      "method": "POST",
+      "path": "/admin/shipping-options/${so2}/rules/batch",
+      "body": {
+        "delete": [
+          "${rule}"
+        ]
+      }
+    },
+    {
+      "name": "delete the option",
+      "method": "DELETE",
+      "path": "/admin/shipping-options/${so2}"
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/shipping-options/${so2}"
+    },
+    {
+      "name": "the store sees the courier",
+      "path": "/admin/shipping-options/${so}"
+    },
+    {
+      "name": "an item at the location",
+      "method": "POST",
+      "path": "/admin/inventory-items?fields=id",
+      "body": {
+        "sku": "SF-ITEM",
+        "location_levels": [
+          {
+            "location_id": "${loc}",
+            "stocked_quantity": 10
+          }
+        ]
+      },
+      "capture": {
+        "item": "inventory_item.id"
+      }
+    },
+    {
+      "name": "a level at the bare location",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels?fields=id",
+      "body": {
+        "location_id": "${loc2}",
+        "stocked_quantity": 2
+      }
+    },
+    {
+      "name": "the item's levels",
+      "path": "/admin/inventory-items/${item}/location-levels"
+    },
+    {
+      "name": "the item's levels, fields",
+      "path": "/admin/inventory-items/${item}/location-levels?fields=id,location_id,available_quantity&limit=1"
+    },
+    {
+      "name": "reserve 3",
+      "method": "POST",
+      "path": "/admin/reservations",
+      "body": {
+        "inventory_item_id": "${item}",
+        "location_id": "${loc}",
+        "quantity": 3,
+        "description": "hold",
+        "metadata": {
+          "who": "ops"
+        }
+      },
+      "capture": {
+        "res": "reservation.id"
+      }
+    },
+    {
+      "name": "reserve more than stocked",
+      "method": "POST",
+      "path": "/admin/reservations",
+      "body": {
+        "inventory_item_id": "${item}",
+        "location_id": "${loc2}",
+        "quantity": 5
+      }
+    },
+    {
+      "name": "reserve 4 more",
+      "method": "POST",
+      "path": "/admin/reservations?fields=id,quantity,inventory_item.reserved_quantity",
+      "body": {
+        "inventory_item_id": "${item}",
+        "location_id": "${loc}",
+        "quantity": 4,
+        "line_item_id": null
+      },
+      "capture": {
+        "res2": "reservation.id"
+      }
+    },
+    {
+      "name": "change the quantity",
+      "method": "POST",
+      "path": "/admin/reservations/${res}",
+      "body": {
+        "quantity": 5,
+        "description": "hold more"
+      }
+    },
+    {
+      "name": "move it",
+      "method": "POST",
+      "path": "/admin/reservations/${res2}?fields=id,location_id,quantity",
+      "body": {
+        "location_id": "${loc2}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "update metadata",
+      "method": "POST",
+      "path": "/admin/reservations/${res}?fields=id,metadata",
+      "body": {
+        "metadata": {
+          "n": 2
+        }
+      }
+    },
+    {
+      "name": "levels after",
+      "path": "/admin/inventory-items/${item}/location-levels?fields=id,location_id,reserved_quantity,stocked_quantity"
+    },
+    {
+      "name": "delete a reservation",
+      "method": "DELETE",
+      "path": "/admin/reservations/${res}"
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/reservations/${res}"
+    },
+    {
+      "name": "levels at the end",
+      "path": "/admin/inventory-items/${item}/location-levels?fields=id,location_id,reserved_quantity"
+    },
+    {
+      "name": "unlink the provider from the bare location",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc2}/fulfillment-providers?fields=id",
+      "body": {
+        "remove": [
+          "manual_manual"
+        ]
+      }
+    },
+    {
+      "name": "unlink the sales channel",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/sales-channels?fields=id",
+      "body": {
+        "remove": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "delete the empty zone",
+      "method": "DELETE",
+      "path": "/admin/fulfillment-sets/${fs2}/service-zones/${zone2}"
+    },
+    {
+      "name": "delete the pickup set",
+      "method": "DELETE",
+      "path": "/admin/fulfillment-sets/${fs2}"
+    },
+    {
+      "name": "delete the pickup set again",
+      "method": "DELETE",
+      "path": "/admin/fulfillment-sets/${fs2}"
+    },
+    {
+      "name": "delete the zone with an option",
+      "method": "DELETE",
+      "path": "/admin/fulfillment-sets/${fs}/service-zones/${zone}"
+    },
+    {
+      "name": "delete the set",
+      "method": "DELETE",
+      "path": "/admin/fulfillment-sets/${fs}"
+    },
+    {
+      "name": "a third location",
+      "method": "POST",
+      "path": "/admin/stock-locations?fields=id",
+      "body": {
+        "name": "Ate Depot"
+      },
+      "capture": {
+        "loc3": "stock_location.id"
+      }
+    },
+    {
+      "name": "its set",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc3}/fulfillment-sets?fields=id",
+      "body": {
+        "name": "Ate delivery",
+        "type": "shipping"
+      }
+    },
+    {
+      "name": "delete a location with a set",
+      "method": "DELETE",
+      "path": "/admin/stock-locations/${loc3}"
+    },
+    {
+      "name": "delete the bare location",
+      "method": "DELETE",
+      "path": "/admin/stock-locations/${loc2}"
+    },
+    {
+      "name": "link the sales channel again",
+      "method": "POST",
+      "path": "/admin/stock-locations/${loc}/sales-channels?fields=id",
+      "body": {
+        "add": [
+          "${sc}"
+        ]
+      }
+    },
+    {
+      "name": "delete the location",
+      "method": "DELETE",
+      "path": "/admin/stock-locations/${loc}"
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/stock-locations/${loc}"
+    },
+    {
+      "name": "manual options",
+      "path": "/admin/fulfillment-providers/manual_manual/options"
+    },
+    {
+      "name": "tax region province",
+      "path": "/admin/tax-regions?fields=id&province_code=it-mi",
+      "capture": {
+        "txreg": "tax_regions.0.id"
+      }
+    },
+    {
+      "name": "update a tax region",
+      "method": "POST",
+      "path": "/admin/tax-regions/${txreg}",
+      "body": {
+        "province_code": "it-rm",
+        "metadata": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "name": "update a tax region provider",
+      "method": "POST",
+      "path": "/admin/tax-regions/${txreg}?fields=id,provider_id,metadata",
+      "body": {
+        "provider_id": "tp_system",
+        "metadata": {
+          "b": 2
+        }
+      }
+    }
+  ]
+}

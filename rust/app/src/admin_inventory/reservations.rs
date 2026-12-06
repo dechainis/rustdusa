@@ -25,7 +25,7 @@ use serde_json::json;
 use sqlx::PgPool;
 
 const LIST_CONFIG: &str = "admin/reservations#listTransformQueryConfig";
-const RETRIEVE_CONFIG: &str = "admin/reservations#retrieveTransformQueryConfig";
+pub(super) const RETRIEVE_CONFIG: &str = "admin/reservations#retrieveTransformQueryConfig";
 const DEFAULT_LIMIT: i64 = 20;
 const FORMULAS: [&str; 2] = ["reserved_quantity", "stocked_quantity"];
 
@@ -46,7 +46,7 @@ static JOINER_ALIASES: &[(&str, &str)] = &[
 
 /// The trees answered: fields picked one by one, and the item under them the same way; a plain
 /// field naming a relation is left to Medusa.
-fn checked(node: &Node) -> bool {
+pub(super) fn checked(node: &Node) -> bool {
     let plain = |entity: &str, n: &Node| {
         let e = model::entity("inventory", entity);
         !n.star()
@@ -140,7 +140,7 @@ pub async fn retrieve(
 
 /// The reservations with these ids, in this order, with their items' formulas where the tree
 /// names them; `None` when the reader declines.
-async fn reservations(
+pub(super) async fn reservations(
     db: &PgPool,
     ids: &[String],
     node: &Node,

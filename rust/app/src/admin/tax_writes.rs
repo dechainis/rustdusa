@@ -49,7 +49,7 @@ use axum::{
     response::Response,
 };
 use serde_json::{Map, Value, json};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 
 const RATE_CONFIG: &str = "admin/tax-rates#retrieveTransformQueryConfig";
 const REGION_CONFIG: &str = "admin/tax-regions#retrieveTransformQueryConfig";
@@ -954,8 +954,100 @@ pub async fn create_region(State(state): State<Shared>, req: Request<Body>) -> R
     .await
 }
 
-/// `/admin/tax-regions/:id`: the read in [`crate::admin::retrieve`], the deletion here, every
-/// other method (the update) forwarded.
+/// `POST /admin/tax-regions/:id` (`updateTaxRegionsWorkflow`): the tax module's internal
+/// `update` of `province_code` and `metadata` (merged); `tax.tax-region.updated` only when a
+/// column changes, no workflow event; answered with `query.graph` as the region's create is.
+/// Left to Medusa: `provider_id` (on a province it is a 500 on a plain Medusa), `metadata: {}`,
+/// a `province_code` added to a country region, taken from a province, or already used in the
+/// country, a region that is not live (Medusa's 404), and any other key.
+async fn update_region(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    id: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    let Some(r) = prepare(state, parts, REGION_CONFIG).await else {
+        return Ok(None);
+    };
+    let Some(m) = object_body(&parts.headers, body) else {
+        return Ok(None);
+    };
+    if m.is_empty() || !only(&m, &["province_code", "metadata"]) {
+        return Ok(None);
+    }
+    let Some(province) = nullish_string(m.get("province_code")) else {
+        return Ok(None);
+    };
+    let Some(meta) = nullish_metadata(m.get("metadata")) else {
+        return Ok(None);
+    };
+    if matches!(&meta, Some(Some(Value::Object(o))) if o.is_empty()) {
+        return Ok(None);
+    }
+    let mut tx = state.db.begin().await?;
+    let row = sqlx::query(
+        "select country_code, province_code, parent_id, metadata from tax_region \
+         where id = $1 and deleted_at is null for update",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let country: String = row.get("country_code");
+    let stored_province: Option<String> = row.get("province_code");
+    let parent: Option<String> = row.get("parent_id");
+    let stored_meta: Option<Value> = row.get("metadata");
+    let new_province = province.clone().unwrap_or(stored_province.clone());
+    if new_province != stored_province {
+        let Some(code) = &new_province else {
+            return Ok(None);
+        };
+        let taken: i64 = sqlx::query_scalar(
+            "select count(*) from tax_region where country_code = $1 and province_code = $2 \
+             and deleted_at is null",
+        )
+        .bind(&country)
+        .bind(code)
+        .fetch_one(&mut *tx)
+        .await?;
+        if parent.is_none() || taken > 0 {
+            return Ok(None);
+        }
+    }
+    let new_meta = match meta {
+        None => stored_meta.clone(),
+        Some(None) => None,
+        Some(Some(Value::Object(o))) => {
+            match super::writes::updated_metadata(stored_meta.clone(), &Some(o)) {
+                Some(Some(v)) => Some(v),
+                _ => return Ok(None),
+            }
+        }
+        Some(Some(_)) => return Ok(None),
+    };
+    let mut published = Published::new();
+    if new_province != stored_province
+        || new_meta.clone().filter(|v| !v.is_null()) != stored_meta.clone().filter(|v| !v.is_null())
+    {
+        sqlx::query(
+            "update tax_region set province_code = $2, metadata = $3, updated_at = $4 \
+             where id = $1",
+        )
+        .bind(id)
+        .bind(&new_province)
+        .bind(&new_meta)
+        .bind(now())
+        .execute(&mut *tx)
+        .await?;
+        published.module("tax", "tax.tax-region.updated", "tax_region", "updated", id);
+    }
+    tx.commit().await?;
+    published.emit(bus(state), "update tax region").await;
+    written(state, parts, "tax_region", "TaxRegion", id, &r.node).await
+}
+
+/// `/admin/tax-regions/:id`: the read in [`crate::admin::retrieve`], the update and the deletion
+/// here, every other method forwarded.
 pub async fn region(
     State(state): State<Shared>,
     Path(id): Path<String>,
@@ -963,6 +1055,12 @@ pub async fn region(
 ) -> Response {
     if req.method() == Method::GET {
         return super::retrieve(state, id, req, &super::tax_regions::TAX_REGIONS).await;
+    }
+    if req.method() == Method::POST && is_id(&id) {
+        return auth_routes::with_body(state, req, "update tax region", |s, p, b| async move {
+            update_region(&s, &p, &b, &id).await
+        })
+        .await;
     }
     if req.method() != Method::DELETE || !is_id(&id) {
         return state.upstream.forward(req).await;
