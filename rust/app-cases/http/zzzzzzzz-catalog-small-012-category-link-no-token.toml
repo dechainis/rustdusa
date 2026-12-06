@@ -1,0 +1,20 @@
+[request]
+method = "POST"
+path = "/admin/product-categories/pcat_01M91AJXR3VXJWZB9TA34X15XQ/products"
+body = '{"add": ["prod_01M91CWEACH87TM25WZP1KCFND"]}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
