@@ -1,0 +1,19 @@
+[request]
+method = "DELETE"
+path = "/auth/session"
+
+[request.headers]
+cookie = "connect.sid=s:zzzzzzzzzAuthUnknownSession0000.p2UutdA9c8EOALZXtIzMYCd/VbbZi3quX8VbfRBH95k"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

@@ -27,6 +27,7 @@ mod admin_customers;
 mod admin_inventory;
 mod admin_pricing;
 mod auth;
+mod auth_answers;
 mod auth_mfa;
 mod auth_reset;
 mod auth_routes;
@@ -132,8 +133,8 @@ async fn main() {
 fn router(state: Shared) -> Router {
     Router::new()
         // auth: Medusa's `/auth/:actor_type/:auth_provider` routes. The handlers answer
-        // `emailpass` with the `customer` and `user` actors and forward every other actor type
-        // or provider (`auth_routes::emailpass_actor`). Every route under `/auth/{x}/` names its
+        // `emailpass` with any actor type and the other providers' refusals
+        // (`auth_routes::actor_and_provider`). Every route under `/auth/{x}/` names its
         // first parameter `actor_type`; in `/auth/{actor_type}/user` it is Medusa's
         // `:auth_provider` (a static last segment wins, as in Medusa's router).
         // ported: GET, POST
@@ -1516,6 +1517,11 @@ fn router(state: Shared) -> Router {
             write("POST", admin::files_exports::payment_hook),
         )
         .fallback(forward)
+        // auth answers: Medusa's `authenticate` refusals, before every route (and the fallback)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth_answers::gate,
+        ))
         .with_state(state)
 }
 

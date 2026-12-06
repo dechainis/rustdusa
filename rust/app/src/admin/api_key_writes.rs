@@ -61,7 +61,7 @@ fn redact(token: &str) -> String {
 
 /// `ApiKeyModuleService.calculateHash`: Node's `crypto.scrypt(token, salt, 64)` with its
 /// defaults, in hex. The salt is used as the hex string's bytes.
-fn secret_hash(token: &str, salt: &str) -> Option<String> {
+pub(crate) fn secret_hash(token: &str, salt: &str) -> Option<String> {
     let params = scrypt::Params::new(14, 8, 1, 64).ok()?;
     let mut out = [0u8; 64];
     scrypt::scrypt(token.as_bytes(), salt.as_bytes(), &params, &mut out).ok()?;

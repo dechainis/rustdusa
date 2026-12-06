@@ -3575,3 +3575,161 @@ write("zzzzzzzzz-list-filters.jsonl", [
     ("rule values currency q", "GET", "/admin/promotions/rule-value-options/rules/currency_code?q=eur", LF_ADMIN, None),
     ("rule values empty value", "GET", "/admin/promotions/rule-value-options/rules/region?value=", LF_ADMIN, None),
 ])
+
+# Authentication answered in Rust (rust/app/src/auth_answers.rs, auth_routes.rs, auth_reset.rs,
+# auth_session.rs): Medusa's `authenticate` refusals on admin, RBAC, store and auth routes, the
+# tokens jsonwebtoken refuses or accepts (other HMAC algorithms, no `exp`, `nbf`), secret API keys
+# as Basic, bodies the parsers refuse before authentication, and the login, registration and reset
+# variants (other actor types and providers, bodies). Reads and refusals only (no known email is
+# reset, no login changes anything): later files see nothing.
+def jwt_alg(claims, alg, secret="supersecret", header=None):
+    enc = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    head = enc(json.dumps(header or {"alg": alg, "typ": "JWT"}, separators=(",", ":")).encode())
+    body = enc((claims if isinstance(claims, str) else json.dumps(claims, separators=(",", ":"))).encode())
+    digest = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}.get(alg)
+    sig = enc(hmac.new(secret.encode(), f"{head}.{body}".encode(), digest).digest()) if digest else ""
+    return f"{head}.{body}.{sig}"
+
+
+def write_raw(name, cases):
+    """`write` that also takes a body sent as it is: `(content type, text)`."""
+    seen = set()
+    with open(os.path.join(ROOT, "rust/inputs", name), "w") as f:
+        for i, (label, method, path, headers, body) in enumerate(cases):
+            slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:60]
+            case = f"{name.split('.')[0]}-{i + 1:03d}-{slug}"
+            assert case not in seen
+            seen.add(case)
+            entry = {"name": case, "method": method, "path": fill(path), "headers": headers}
+            if isinstance(body, tuple):
+                entry["headers"] = {**headers, "content-type": body[0]}
+                entry["body"] = body[1]
+            elif body is not None:
+                entry["headers"] = {**headers, "content-type": "application/json"}
+                entry["body"] = fill(json.dumps(body))
+            f.write(json.dumps(entry) + "\n")
+    print(f"{name}: {len(cases)} requests")
+
+
+def bearer(token):
+    return {"authorization": f"Bearer {token}"}
+
+
+def signed_cookie(sid, secret="supersecret"):
+    sig = base64.b64encode(hmac.new(secret.encode(), sid.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    return f"connect.sid=s:{sid}.{sig}"
+
+
+A_NO_EXP = {k: v for k, v in admin_claims.items() if k != "exp"}
+SECRET_OTHER = SECRET[:20] + ("0" if SECRET[20] != "0" else "1") + SECRET[21:]
+customer_claims = {
+    "actor_id": V["CUSTOMER"], "actor_type": "customer", "auth_identity_id": identity, "auth_provider": "emailpass",
+    "mfa_enabled": False, "mfa_challenge_completed_at": None, "app_metadata": {"customer_id": V["CUSTOMER"]},
+    "user_metadata": {}, "iat": 1796400000, "exp": 4102444800,
+}
+tags = "/admin/product-tags?fields=id,value"
+write_raw("zzzzzzzzz-auth.jsonl", [
+    # Admin: no credential, tokens jsonwebtoken refuses
+    ("admin list no token", "GET", "/admin/products", {}, None),
+    ("admin retrieve bad token", "GET", "/admin/products/prod_missing", bearer("nope"), None),
+    ("admin delete no token", "DELETE", "/admin/products/prod_missing", {}, None),
+    ("admin create no token", "POST", "/admin/product-tags", {}, {"value": "zzzzzzzzz-auth"}),
+    ("admin create no token array body", "POST", "/admin/product-tags", {}, [1]),
+    ("admin create no token text body", "POST", "/admin/product-tags", {}, ("text/plain", "hello")),
+    ("admin create no token json charset", "POST", "/admin/product-tags", {},
+     ("application/json; charset=utf-8", '{"value":"x"}')),
+    ("admin create no token bad json", "POST", "/admin/product-tags", {}, ("application/json", "{nope")),
+    ("admin create no token json number", "POST", "/admin/product-tags", {}, ("application/json", "1")),
+    ("admin expired token", "GET", tags, bearer(jwt({**admin_claims, "exp": 1796400001})), None),
+    ("admin other secret", "GET", tags, bearer(jwt(admin_claims, secret="other")), None),
+    ("admin alg none", "GET", tags, bearer(jwt_alg(admin_claims, "none")), None),
+    ("admin nbf future", "GET", tags, bearer(jwt({**admin_claims, "nbf": 4102444700})), None),
+    ("admin exp string", "GET", tags, bearer(jwt({**admin_claims, "exp": "4102444800"})), None),
+    ("admin payload string", "GET", tags, bearer(jwt_alg("hello", "HS256", header={"alg": "HS256"})), None),
+    ("admin customer token", "GET", "/admin/orders", bearer(V["TOKEN"]), None),
+    ("admin actorless token", "GET", tags, bearer(jwt({**admin_claims, "actor_id": ""})), None),
+    ("admin mfa pending", "GET", tags, bearer(jwt({**admin_claims, "mfa_enabled": True})), None),
+    ("admin bearer alone", "GET", tags, {"authorization": "Bearer"}, None),
+    ("admin cookie without session", "GET", tags, {"cookie": "theme=dark"}, None),
+    ("admin unknown route no token", "GET", "/admin/nope", {}, None),
+    ("admin trailing slash no token", "GET", "/admin/products/", {}, None),
+    ("rbac roles no token", "GET", "/rbac/roles", {}, None),
+    # Admin: tokens and keys Medusa accepts (the routes then forward)
+    ("admin hs384 token", "GET", tags, bearer(jwt_alg(admin_claims, "HS384")), None),
+    ("admin token without exp", "GET", tags, bearer(jwt(A_NO_EXP)), None),
+    ("admin mfa completed", "GET", tags,
+     bearer(jwt({**admin_claims, "mfa_enabled": True, "mfa_challenge_completed_at": "2026-12-01T00:00:00.000Z"})), None),
+    ("admin token extra word", "GET", tags, {"authorization": f"Bearer {jwt(admin_claims)} extra"}, None),
+    ("admin secret key basic raw", "GET", tags, {"authorization": f"Basic {SECRET}"}, None),
+    # Admin: secret keys refused
+    ("admin secret key other", "GET", tags,
+     {"authorization": "Basic " + base64.b64encode(f"{SECRET_OTHER}:".encode()).decode()}, None),
+    ("admin secret key unknown raw", "GET", tags, {"authorization": "Basic sk_nope"}, None),
+    ("admin basic user password", "GET", tags,
+     {"authorization": "Basic " + base64.b64encode(b"admin@example.com:admin password 1").decode()}, None),
+    ("admin secret key bearer lower case", "GET", tags, {"authorization": f"bearer {SECRET}"}, None),
+    ("admin secret key bearer two spaces", "GET", tags, {"authorization": f"Bearer  {SECRET}"}, None),
+    ("admin feature flags no token", "GET", "/admin/feature-flags", {}, None),
+    # Store routes that need a customer
+    ("store me no token", "GET", "/store/customers/me", KEY, None),
+    ("store me no key", "GET", "/store/customers/me", {}, None),
+    ("store me admin token", "GET", "/store/customers/me", {**KEY, **ADMIN}, None),
+    ("store me mfa pending", "GET", "/store/customers/me",
+     {**KEY, **bearer(jwt({**customer_claims, "mfa_enabled": True}))}, None),
+    ("store address bad token", "GET", "/store/customers/me/addresses/addr_missing", {**KEY, **bearer("nope")}, None),
+    ("store create customer no token", "POST", "/store/customers", KEY, {"email": "zzzzzzzzz-auth@example.com"}),
+    ("store orders expired token", "GET", "/store/orders",
+     {**KEY, **bearer(jwt({**customer_claims, "exp": 1796400001}))}, None),
+    ("store cart customer no token", "POST", "/store/carts/cart_missing/customer", KEY, {}),
+    ("store transfer request no token", "POST", "/store/orders/order_missing/transfer/request", KEY, {}),
+    # Auth routes that authenticate
+    ("session no token", "POST", "/auth/session", {}, None),
+    ("session bad token", "POST", "/auth/session", bearer("nope"), None),
+    ("refresh expired token", "POST", "/auth/token/refresh", bearer(jwt({**customer_claims, "exp": 1796400001})), None),
+    ("session delete no cookie", "DELETE", "/auth/session", {}, None),
+    ("session delete unsigned cookie", "DELETE", "/auth/session", {"cookie": "connect.sid=abc"}, None),
+    ("session delete bad signature", "DELETE", "/auth/session", {"cookie": "connect.sid=s:abc.def"}, None),
+    ("session delete unknown session", "DELETE", "/auth/session",
+     {"cookie": signed_cookie("zzzzzzzzzAuthUnknownSession0000")}, None),
+    ("mfa factors other secret", "GET", "/auth/mfa/factors", bearer(jwt(admin_claims, secret="other")), None),
+    ("create user mfa pending", "POST", "/auth/emailpass/user", bearer(jwt({**admin_claims, "mfa_enabled": True})), {}),
+    # Login and registration variants
+    ("login no body", "POST", "/auth/customer/emailpass", {}, None),
+    ("login email and extra key", "POST", "/auth/customer/emailpass", {}, {"email": "a@b.c", "remember": True}),
+    ("login no email", "POST", "/auth/customer/emailpass", {}, {"password": "x"}),
+    ("login other actor unknown email", "POST", "/auth/seller/emailpass", {},
+     {"email": "nobody@example.com", "password": "x"}),
+    ("login other actor wrong password", "POST", "/auth/seller/emailpass", {},
+     {"email": "ana@example.com", "password": "x"}),
+    ("login other actor", "POST", "/auth/seller/emailpass", {},
+     {"email": "ana@example.com", "password": "correct horse battery"}),
+    ("login other provider", "POST", "/auth/customer/github", {}, {"email": "a@b.c", "password": "x"}),
+    ("login start other provider query", "GET", "/auth/customer/github?state=x", {}, None),
+    ("login user other provider", "POST", "/auth/user/github", {}, {"email": "a@b.c", "password": "x"}),
+    ("register other provider", "POST", "/auth/customer/github/register", {}, {"email": "a@b.c", "password": "x"}),
+    ("register user other provider", "POST", "/auth/user/github/register", {}, {"email": "a@b.c", "password": "x"}),
+    ("register other actor no password", "POST", "/auth/seller/emailpass/register", {}, {"email": "a@b.c"}),
+    ("callback customer other provider", "POST", "/auth/customer/github/callback", {}, None),
+    ("callback emailpass query", "POST", "/auth/customer/emailpass/callback?code=x", {}, None),
+    # Password reset and update
+    ("reset user other provider", "POST", "/auth/user/github/reset-password", {}, {"identifier": "a@b.c"}),
+    ("reset other provider", "POST", "/auth/customer/github/reset-password", {}, {"identifier": "a@b.c"}),
+    ("reset identifier number", "POST", "/auth/customer/emailpass/reset-password", {}, {"identifier": 5}),
+    ("reset identifier null", "POST", "/auth/customer/emailpass/reset-password", {}, {"identifier": None}),
+    ("reset metadata string", "POST", "/auth/customer/emailpass/reset-password", {},
+     {"identifier": "a@b.c", "metadata": "x"}),
+    ("reset metadata array", "POST", "/auth/customer/emailpass/reset-password", {},
+     {"identifier": "a@b.c", "metadata": [1]}),
+    ("reset unknown keys", "POST", "/auth/customer/emailpass/reset-password", {},
+     {"identifier": "a@b.c", "x": 1, "y": 2}),
+    ("reset no body", "POST", "/auth/customer/emailpass/reset-password", {}, None),
+    ("reset other actor unknown email", "POST", "/auth/seller/emailpass/reset-password", {},
+     {"identifier": "zzzzzzzzz-auth-nobody@example.com"}),
+    ("update user other provider", "POST", "/auth/user/github/update", {}, {"password": "x"}),
+    ("update bad token", "POST", "/auth/customer/emailpass/update", bearer("nope"), {"password": "x"}),
+    ("update no token text body", "POST", "/auth/customer/emailpass/update", {}, ("text/plain", "x")),
+    ("update other secret", "POST", "/auth/customer/emailpass/update",
+     bearer(jwt({"entity_id": "ana@example.com", "provider": "emailpass", "actor_type": "customer",
+                 "purpose": "reset", "iat": 1796400000, "exp": 4102444800, "jti": "x"}, secret="other")),
+     {"password": "x"}),
+])

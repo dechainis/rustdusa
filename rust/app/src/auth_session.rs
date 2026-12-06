@@ -28,7 +28,9 @@
 //! `production` when unset. A Medusa run with `medusa develop` needs `NODE_ENV=development` here.
 //!
 //! What stays Medusa's: a request to create a session that already carries a cookie, a token this port does not verify, claims JavaScript would reorder, a cookie that is not
-//! a plain signed `connect.sid`, a session that is missing or not a JSON object, and the 401s.
+//! a plain signed `connect.sid`, a session that is not a JSON object or has no actor (Medusa
+//! refuses it and resaves it). The 401 for no session (no cookie, an unsigned one, one that names
+//! no stored session) is answered here; the other 401s are `auth_answers.rs`'s.
 //! Assumed: Medusa's default `sessionOptions` and `cookieOptions` (none set), `redisPrefix` unset,
 //! `COOKIE_SECRET` as Medusa's `http.cookieSecret`, and the Redis of `REDIS_URL` as its session
 //! store.
@@ -71,7 +73,7 @@ pub async fn session(State(state): State<Shared>, req: Request<Body>) -> Respons
                 state,
                 req,
                 "delete session",
-                |state, parts, _body| async move { delete_session(&state, &parts).await },
+                |state, parts, body| async move { delete_session(&state, &parts, &body).await },
             )
             .await
         }
@@ -219,15 +221,27 @@ fn session_json(expires: &str, secure: bool, auth_context: &Value) -> String {
     Value::Object(session).to_string()
 }
 
-async fn delete_session(state: &Shared, parts: &Parts) -> Result<Option<Response>, sqlx::Error> {
+async fn delete_session(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+) -> Result<Option<Response>, sqlx::Error> {
     if !servable_with_cookie(state, parts) {
         return Ok(None);
     }
     let (Some(events), Some(secret)) = (&state.events, cookie_secret()) else {
         return Ok(None);
     };
-    let Some(id) = session_cookie(&parts.headers, &secret) else {
-        return Ok(None);
+    // No session: express-session makes a fresh one it does not save (no cookie goes out), and
+    // `authenticate("*", ["session"])` refuses the request.
+    let refused = || {
+        crate::auth_answers::body_passes_parsers(&parts.headers, body)
+            .then(|| crate::auth_answers::denied(crate::auth_answers::UNAUTHORIZED))
+    };
+    let id = match session_cookie_state(&parts.headers, &secret) {
+        SessionCookie::Signed(id) => id,
+        SessionCookie::Absent | SessionCookie::Unsigned => return Ok(refused()),
+        SessionCookie::Unknown => return Ok(None),
     };
     let Ok(mut redis) = events.connection().await else {
         return Ok(None);
@@ -240,7 +254,11 @@ async fn delete_session(state: &Shared, parts: &Parts) -> Result<Option<Response
             return Ok(None);
         }
     };
-    let Some(session) = stored.and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
+    let Some(stored) = stored else {
+        // A signed cookie of a session that is not stored (expired, destroyed): the same.
+        return Ok(refused());
+    };
+    let Ok(session) = serde_json::from_str::<Value>(&stored) else {
         return Ok(None);
     };
     // `getAuthContextFromSession` for any actor type, then `allowUnregistered`.
@@ -263,25 +281,57 @@ async fn delete_session(state: &Shared, parts: &Parts) -> Result<Option<Response
     Ok(Some(res))
 }
 
-/// The session id of a request's `connect.sid` cookie, signed with `secret` (express-session's
-/// `getcookie` with `cookie.parse` 0.7). `None` for anything but one plain, signed cookie value.
-fn session_cookie(headers: &HeaderMap, secret: &str) -> Option<String> {
+/// What express-session's `getcookie` (with `cookie.parse` 0.7) finds in a request.
+enum SessionCookie {
+    /// No `connect.sid` (or no `Cookie` header).
+    Absent,
+    /// A `connect.sid` that is not `s:` and a value signed with the secret: no session id.
+    Unsigned,
+    /// The session id of a signed cookie.
+    Signed(String),
+    /// What this port does not read the same way (quotes, escapes JavaScript would keep, several
+    /// `Cookie` headers).
+    Unknown,
+}
+
+fn session_cookie_state(headers: &HeaderMap, secret: &str) -> SessionCookie {
     let mut all = headers.get_all(header::COOKIE).iter();
-    let header = all.next()?.to_str().ok()?;
-    if all.next().is_some() {
-        return None;
-    }
+    let Some(first) = all.next() else {
+        return SessionCookie::Absent;
+    };
+    let (Ok(header), None) = (first.to_str(), all.next()) else {
+        return SessionCookie::Unknown;
+    };
     // `cookie.parse`: the first pair of a name wins.
-    let raw = header.split(';').find_map(|pair| {
+    let Some(raw) = header.split(';').find_map(|pair| {
         let (name, value) = pair.split_once('=')?;
         (name.trim() == COOKIE).then(|| value.trim())
-    })?;
+    }) else {
+        return SessionCookie::Absent;
+    };
     if raw.contains('"') {
-        return None;
+        return SessionCookie::Unknown;
     }
-    let value = decode_uri_component(raw)?;
-    let signed = value.strip_prefix("s:")?;
-    unsign(signed, secret)
+    let Some(value) = decode_uri_component(raw) else {
+        return SessionCookie::Unknown;
+    };
+    match value
+        .strip_prefix("s:")
+        .and_then(|signed| unsign(signed, secret))
+    {
+        Some(id) => SessionCookie::Signed(id),
+        None => SessionCookie::Unsigned,
+    }
+}
+
+/// The session id of a request's `connect.sid` cookie, signed with `secret`. `None` for anything
+/// but one plain, signed cookie value.
+#[cfg(test)]
+fn session_cookie(headers: &HeaderMap, secret: &str) -> Option<String> {
+    match session_cookie_state(headers, secret) {
+        SessionCookie::Signed(id) => Some(id),
+        _ => None,
+    }
 }
 
 /// cookie-signature's `unsign`: the value before the last `.` when signing it gives the same.
