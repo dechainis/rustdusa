@@ -857,6 +857,13 @@ fn router(state: Shared) -> Router {
             "/admin/orders/{id}/transfer/cancel",
             write("POST", order_transfers::admin_cancel),
         )
+        // draft orders
+        .route("/admin/draft-orders", read(admin::draft_orders::list))
+        // ported: GET, DELETE
+        .route(
+            "/admin/draft-orders/{id}",
+            axum::routing::any(admin::draft_orders::draft_order),
+        )
         .fallback(forward)
         .with_state(state)
 }
