@@ -37,6 +37,7 @@ mod auth_routes;
 mod auth_session;
 mod auth_verification;
 mod config;
+mod background;
 mod decimal;
 mod events;
 mod fields;
@@ -1542,6 +1543,20 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/translations/statistics",
             read(admin::configuration::translation_statistics),
+        )
+        // files and background work
+        // ported: GET, DELETE
+        .route(
+            "/admin/uploads/{id}",
+            axum::routing::any(admin::files_exports::upload_file),
+        )
+        .route(
+            "/admin/products/imports/{transaction_id}/confirm",
+            write("POST", admin::files_exports::product_imports_confirm),
+        )
+        .route(
+            "/admin/products/import/{transaction_id}/confirm",
+            write("POST", admin::files_exports::product_import_confirm),
         )
         .fallback(forward)
         // auth answers: Medusa's `authenticate` refusals, before every route (and the fallback)

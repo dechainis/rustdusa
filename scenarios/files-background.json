@@ -1,0 +1,152 @@
+{
+  "headers": { "x-publishable-api-key": null },
+  "settle_seconds": 9,
+  "opaque_patterns": ["(?<![0-9A-Z])1[0-9]{12}(?![0-9A-Z])"],
+  "compare_files": { "dir": "reference/static", "pattern": ".*" },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "upload two files",
+      "method": "POST",
+      "path": "/admin/uploads",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "multipart": [
+        { "name": "files", "filename": "notes.txt", "content_type": "text/plain", "content": "hello world\n" },
+        { "name": "files", "filename": "price-list.csv", "content_type": "text/csv", "content": "sku,price\nA-1,10\n" }
+      ],
+      "capture": { "up1": "files.0.id", "up2": "files.1.id" }
+    },
+    {
+      "name": "upload a text field too (multer reads it; forwarded)",
+      "method": "POST",
+      "path": "/admin/uploads",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "multipart": [
+        { "name": "note", "content": "x" },
+        { "name": "files", "filename": "extra.txt", "content_type": "text/plain", "content": "extra" }
+      ]
+    },
+    { "name": "file", "method": "GET", "path": "/admin/uploads/${up1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "second file", "method": "GET", "path": "/admin/uploads/${up2}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete file", "method": "DELETE", "path": "/admin/uploads/${up1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "deleted file", "method": "GET", "path": "/admin/uploads/${up1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "delete it again", "method": "DELETE", "path": "/admin/uploads/${up1}", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "unknown file", "method": "GET", "path": "/admin/uploads/nothing-here.png", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "confirm unknown import",
+      "method": "POST",
+      "path": "/admin/products/imports/tx_nothing/confirm",
+      "headers": { "authorization": "Bearer ${admin}" }
+    },
+    {
+      "name": "confirm unknown import (deprecated route)",
+      "method": "POST",
+      "path": "/admin/products/import/tx_nothing/confirm",
+      "headers": { "authorization": "Bearer ${admin}" }
+    },
+    {
+      "name": "export one customer as json",
+      "method": "POST",
+      "path": "/admin/customers/export?email=ana@example.com",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {}
+    },
+    {
+      "name": "export one customer as csv",
+      "method": "POST",
+      "path": "/admin/customers/export?email=shopper@example.com",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "format": "csv" }
+    },
+    {
+      "name": "export nobody",
+      "method": "POST",
+      "path": "/admin/customers/export?email=nobody@example.com",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "format": "csv" }
+    },
+    {
+      "name": "create a customer with quotes, commas and metadata",
+      "method": "POST",
+      "path": "/admin/customers",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {
+        "email": "export@example.com",
+        "company_name": "Acme, \"Tools\" Inc.",
+        "first_name": "=cmd",
+        "last_name": "-12",
+        "phone": "@home",
+        "metadata": { "vip": true, "tier": 2, "notes": "line one\nline two" }
+      },
+      "capture": { "cus": "customer.id" }
+    },
+    {
+      "name": "create a group",
+      "method": "POST",
+      "path": "/admin/customer-groups",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Exported" },
+      "capture": { "group": "customer_group.id" }
+    },
+    {
+      "name": "add the customer to it",
+      "method": "POST",
+      "path": "/admin/customer-groups/${group}/customers",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "add": ["${cus}"] }
+    },
+    {
+      "name": "add an address",
+      "method": "POST",
+      "path": "/admin/customers/${cus}/addresses",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "address_1": "Street 9", "city": "Lima", "country_code": "pe", "phone": "+51 1 000" }
+    },
+    {
+      "name": "export the new customer as csv",
+      "method": "POST",
+      "path": "/admin/customers/export?email=export@example.com",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "format": "csv", "batch_size": "1" }
+    },
+    {
+      "name": "export the new customer as json",
+      "method": "POST",
+      "path": "/admin/customers/export?email=export@example.com",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "format": "json", "batch_size": 1 }
+    },
+    {
+      "name": "export every customer (one has an order: forwarded)",
+      "method": "POST",
+      "path": "/admin/customers/export",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "format": "csv" }
+    },
+    {
+      "name": "payment webhook with a body",
+      "method": "POST",
+      "path": "/hooks/payment/system_default",
+      "headers": { "host": "localhost:9000" },
+      "body": { "type": "payment_intent.succeeded", "id": 7, "data": { "object": { "amount": 1000, "ok": true } } }
+    },
+    {
+      "name": "payment webhook without a body",
+      "method": "POST",
+      "path": "/hooks/payment/pp_system_default",
+      "headers": { "host": "localhost:9000" }
+    },
+    {
+      "name": "payment webhook of a disabled provider",
+      "method": "POST",
+      "path": "/hooks/payment/stripe",
+      "headers": { "host": "localhost:9000" }
+    }
+  ]
+}

@@ -31,6 +31,12 @@ that are random on both sides (a salted hash): only their presence is compared.
 events (an API key's token, shown once): every match becomes `<opaque N>`, N the pattern's
 position, wherever it appears.
 
+A step's `"multipart": [{"name", "filename", "content_type", "content"}]` sends a
+`multipart/form-data` body instead of JSON (a file upload). `"compare_files": {"dir", "pattern"}`
+also compares the files each run wrote in that directory (names matching the regular expression),
+normalized like the answers; Medusa's local file provider names files with `Date.now()`, which an
+`opaque_patterns` entry blanks.
+
 A capture path `header:<name>` takes a response header up to its first `;` (a cookie to send
 back). `capture_event` waits for the last event of that name in the run's event log and takes a
 path into it (a password reset token travels only in its event). A `set-cookie` header named in
@@ -153,6 +159,44 @@ def wait_event(events_log, name, path, seen, timeout=15):
     raise RuntimeError(f"no event {name} in {events_log} after {timeout}s")
 
 
+MULTIPART_BOUNDARY = "rustdusa-scenario-boundary"
+
+
+def multipart_body(parts):
+    """A `multipart/form-data` body from `[{"name", "filename", "content_type", "content"}]`."""
+    out = b""
+    for p in parts:
+        disposition = f'form-data; name="{p["name"]}"'
+        if "filename" in p:
+            disposition += f'; filename="{p["filename"]}"'
+        out += f"--{MULTIPART_BOUNDARY}\r\nContent-Disposition: {disposition}\r\n".encode()
+        if "content_type" in p:
+            out += f"Content-Type: {p['content_type']}\r\n".encode()
+        out += b"\r\n" + p.get("content", "").encode() + b"\r\n"
+    out += f"--{MULTIPART_BOUNDARY}--\r\n".encode()
+    return out, f"multipart/form-data; boundary={MULTIPART_BOUNDARY}"
+
+
+def files_in(spec):
+    """The files of a scenario's `compare_files` directory whose names match its pattern."""
+    if not spec or not os.path.isdir(spec["dir"]):
+        return set()
+    return {f for f in os.listdir(spec["dir"]) if re.fullmatch(spec["pattern"], f)}
+
+
+def new_files(spec, before, norm):
+    """The files a run wrote (`compare_files`), as normalized `name: content` lines, removed
+    afterwards so the next run starts from the same directory."""
+    out = []
+    for f in sorted(files_in(spec) - before):
+        path = os.path.join(spec["dir"], f)
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            content = fh.read()
+        os.remove(path)
+        out.append(norm.text(f) + ": " + norm.text(content))
+    return sorted(out)
+
+
 def run_steps(base, direct_base, scenario, variables, events_log=None):
     env, answers = dict(variables), []
     for step in scenario["steps"]:
@@ -163,6 +207,8 @@ def run_steps(base, direct_base, scenario, variables, events_log=None):
         if body is not None:
             data = json.dumps(subst(body, env)).encode()
             headers.setdefault("content-type", "application/json")
+        if step.get("multipart") is not None:
+            data, headers["content-type"] = multipart_body(subst(step["multipart"], env))
         target = direct_base if step.get("direct") else base
         seen = {spec: len(logged_events(events_log, spec.split(":", 1)[0]))
                 for spec in step.get("capture_event", {}).values()}
@@ -475,10 +521,13 @@ def main():
             events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
             if os.path.exists(events):
                 os.remove(events)
-            # A scenario may start both Medusas (and rustdusa) with feature flags on:
-            # `"medusa_env": {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}` (only MEDUSA_FF_* variables).
+            # A scenario may start both Medusas with feature flags on: `"medusa_env":
+            # {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}` (only MEDUSA_FF_* variables, and
+            # AUTH_MFA_ENCRYPTION_KEY, which defineConfig reads for the auth module). rustdusa gets
+            # the same variables: it reads what Medusa reads.
             menv = "".join(f"{k}={shlex.quote(str(v))} " for k, v in scenario.get("medusa_env", {}).items()
-                           if re.fullmatch(r"MEDUSA_FF_[A-Z0-9_]+", k))
+                           if re.fullmatch(r"MEDUSA_FF_[A-Z0-9_]+|AUTH_MFA_ENCRYPTION_KEY", k))
+            files_before = files_in(scenario.get("compare_files"))
             if side == "reference":
                 procs.append(start(menv + a.medusa_cmd.format(port=p_ref, db_url=url, redis_url=redis,
                                                        event_log=shlex.quote(events)), log))
@@ -503,7 +552,7 @@ def main():
             created = new_ids(changes, template_holds(a.container, a.template))
             norm = Normalizer(since, created, scenario.get("opaque_patterns", []))
             results[side] = (norm.value(answers), db_changes(changes, norm, scenario.get("opaque_columns", [])),
-                             read_events(events, norm))
+                             read_events(events, norm), new_files(scenario.get("compare_files"), files_before, norm))
             for p in procs:
                 stop(p)
             procs = []
@@ -511,7 +560,7 @@ def main():
         for p in procs:
             stop(p)
 
-    (ans_r, db_r, ev_r), (ans_c, db_c, ev_c) = results["reference"], results["candidate"]
+    (ans_r, db_r, ev_r, fi_r), (ans_c, db_c, ev_c, fi_c) = results["reference"], results["candidate"]
     failures = served = 0
     for step, r, c in zip(scenario["steps"], ans_r, ans_c):
         # rustdusa marks the answers it built (RUSTDUSA_MARK=1); the rest came from Medusa.
@@ -528,6 +577,8 @@ def main():
             continue
         failures += not report_sets(f"table {t} (changed rows)", db_r.get(t, []), db_c.get(t, []))
     failures += not report_sets("events published", ev_r, ev_c)
+    if scenario.get("compare_files"):
+        failures += not report_sets("files written", fi_r, fi_c)
     print(f"\n{len(ans_r)} steps ({served} answered by rustdusa), {len(set(db_r) | set(db_c))} tables changed, "
           f"{len(ev_r)} events: " + ("same answers, same database, same events" if not failures
                                       else f"{failures} differences"))
