@@ -922,6 +922,131 @@ the layout writes, and the routes that depend on Medusa's configuration (feature
 search, audit logs, translations, property labels, views, uploads, workflow engine routes). Checked by 62
 recorded cases (`zzzzzzz-promo-misc`) and `scenarios/promo-misc.json`.
 
+## Admin claims: `GET /admin/claims` (and `/:id`), the guards of every claim write, `DELETE /admin/claims/:id/request`
+
+Code: [`admin/claims.rs`](../rust/app/src/admin/claims.rs), on the order change guard of
+[`order_changes.rs`](../rust/app/src/order_changes.rs) ([research](../rust/research/admin-claims.md)). The list and
+retrieve with the default fields (the retrieve with `*additional_items`/`*claim_items` and each item's `detail`, at most
+one item per list); the 404s every route makes (`OrderClaim id not found`, the retrieve's `Claim with id: <id> was not
+found`, the order's on `POST /admin/claims`, a 500 on `DELETE /:id/inbound/items/:action_id` for a missing claim); the
+workflows' validation before any write (order canceled, claim canceled, return canceled on inbound items of a claim with
+a return, no active or a closed change); the action lookups (400 on `outbound/items/:a` POST, 500 elsewhere); the 500 of
+a shipping method without an active change; a canceled claim's cancel; and `DELETE /:id/request` in full for a claim
+without return, items, shipping or transactions. **Quirk kept:** Medusa begins claims on canceled orders (its validation
+reads `canceled_at` from a query that does not select it). **Sent to Medusa:** every `order_preview` answer, beginning,
+confirming and canceling a claim. Checked by 43 recorded cases (`zzzzzzzz-claims`) and `scenarios/admin-claims.json`.
+
+## Admin exchanges: `GET /admin/exchanges` (and `/:id`), the guards of every exchange write, `DELETE /admin/exchanges/:id/request`
+
+Code: [`admin/exchanges.rs`](../rust/app/src/admin/exchanges.rs) ([research](../rust/research/admin-exchanges.md)). The
+list (`limit` 15, `offset`, `fields` among the default columns, `metadata`, `no_notification`, `allow_backorder` and
+`*additional_items`) and the retrieve (each additional item carrying the `detail` of the order item of the current
+version; `404 Exchange with id: <id> was not found`). Every write answers the `404 OrderExchange id not found` of its
+first read (`POST /admin/exchanges`: `404 Order id not found`, `400 Order with id <id> has been canceled.`), the order
+change guard where its workflow reads it before writing, and the `:action_id` lookups. `DELETE /:id/request` is ported in
+full for an exchange just begun. **Quirks kept:** `fields=*` answers the defaults; the inbound item removal of a missing
+exchange is a 500; a missing action is a 500 on three routes. **Sent to Medusa:** every `order_preview` answer,
+beginning, confirming, canceling, both shipping method creations, inbound items of an exchange with no return, filters,
+exchanges with several additional items (read with no ORDER BY), begin on an order with a change in progress. Checked by
+41 recorded cases (`zzzzzzzz-exchanges`) and `scenarios/admin-exchanges.json`.
+
+## Admin returns, the order change routes: request, receive and dismiss items, the return's update, the receive's cancel
+
+Code: [`admin/return_writes.rs`](../rust/app/src/admin/return_writes.rs) ([research](../rust/research/admin-return-writes.md)).
+`POST /admin/returns/:id/request-items`, `receive-items` and `dismiss-items` write their `RETURN_ITEM` /
+`RECEIVE_RETURN_ITEM` / `RECEIVE_DAMAGED_RETURN_ITEM` actions and answer `{ order_preview, return }`, the preview built
+here for a return change. `POST`/`DELETE` on their `:action_id` routes update an action's note and quantity or remove it.
+`POST /admin/returns/:id` updates `no_notification`, and `metadata` on a return without metadata. `DELETE
+/admin/returns/:id/receive` cancels a receive. Answered when the order's only active change is the return's, with no
+`SHIPPING_ADD`, on an order with no tax lines, adjustments, promotions, transactions or credit lines. **Sent to Medusa:**
+actions that would not validate (Medusa writes, then compensates), begin, begin receive, confirm request, confirm
+receive, cancel and the shipping method routes. Checked by `zzzzzzzz-returns-workflows` and
+`scenarios/admin-return-writes.json`.
+
+## Workflow executions: `steps/success`, `steps/failure`
+
+Code: [`admin/workflow_execution_writes.rs`](../rust/app/src/admin/workflow_execution_writes.rs). The validator's
+missing-field and bad-`action` 400s, and for a valid body Medusa 2.23.1's constant `500 unknown_error` (an unregistered
+workflow, or the request scope's missing `createScope`), written nowhere. `run` and `subscribe` go to Medusa.
+
+## Draft order writes: update, convert, and the edit routes
+
+Code: [`admin/draft_order_writes.rs`](../rust/app/src/admin/draft_order_writes.rs) ([research](../rust/research/draft-order-writes.md)).
+Every `/admin/draft-orders/:id` write answers its refusals once the body validates: `404 Order id not found`, `400 Order
+<id> is not a draft order` (begin, update, convert), `400 Order is not a draft` and `400 An active Order Change is
+required to proceed` (the other edit routes). Full answers: `POST /:id/edit` (a new `edit` change and the preview),
+`POST /:id/edit/items/item/:item_id` (an `ITEM_UPDATE` with a whole quantity and an optional note), `POST
+/:id/edit/request` (no payment collection, a pending difference not above zero), `DELETE /:id/edit` (a change with no
+action or promotion). **Sent to Medusa:** `POST /admin/draft-orders`, the success of update, convert, confirm, items,
+item actions, promotions and shipping methods. Checked by `zzzzzzzz-draft-orders` and `scenarios/draft-order-writes.json`.
+
+## Admin products: deletes, batches, variant inventory links and images
+
+Code: [`admin_catalog/product_batches.rs`](../rust/app/src/admin_catalog/product_batches.rs) ([research](../rust/research/admin-product-batches.md)).
+`DELETE /admin/products/:id` (a product with at most one live variant, one sales channel and one shipping profile);
+`POST /admin/products/batch` and `/:id/variants/batch` with nothing or one entry; `/:id/options/batch` (one global
+option added, new or by id, and one unused global option removed); a variant's inventory item link updated and
+dismissed, and their batch; the variant image batches. **Quirks kept:** a link update is an upsert with a new id; the link
+batch creates links for unknown variants; deleting an unknown product still publishes `product.deleted`. **Sent to
+Medusa:** batches with several entries, option `update`/`value_ids`, exclusive options, fractional quantities, import
+and export. Checked by `zzzzzzzz-admin-products` and `scenarios/admin-product-batches.json`.
+
+## Order rest: fulfillments, deliveries, guest transfer, transfer accept, and the refusals of cancel, credit lines, refunds
+
+Code: [`admin/order_rest.rs`](../rust/app/src/admin/order_rest.rs) ([research](../rust/research/order-rest.md)).
+`POST /admin/fulfillments`, `/admin/fulfillments/:id/shipment` and `/:id/cancel` with the manual provider; `POST
+/admin/orders/:id/fulfillments/:fulfillment_id/mark-as-delivered` (the order's and the fulfillment's locks, a
+`DELIVER_ITEM` version); `POST /admin/orders/:id/fulfillments/:fulfillment_id/cancel` (stock back, reservations raised or
+recreated, a `CANCEL_ITEM_FULFILLMENT` version; only with in-memory locking); `POST /admin/orders/:id/transfer/guest` and
+`POST /store/orders/:id/transfer/accept`. Orders with transactions, credit lines, adjustments, active changes, drafts or
+kit variants go to Medusa. Refusals only: `POST /admin/orders/:id/cancel`, `/credit-lines`,
+`/payment-sessions/authorize`, `GET /admin/orders/:id/shipping-options`, `POST /admin/payments/:id/refund`, `POST` and
+`DELETE /admin/order-edits/:id/shipping-method(/:action_id)`. **Quirks kept:** delivery does not check the order's status;
+a credit line on a canceled order is accepted. Checked by `zzzzzzzz-order-rest` and `scenarios/order-rest.json`.
+
+## Small catalog writes: category products, buy rules, price list price deletions, level batches
+
+Code: [`admin_catalog/catalog_small.rs`](../rust/app/src/admin_catalog/catalog_small.rs),
+[`admin_pricing/pricing_batches.rs`](../rust/app/src/admin_pricing/pricing_batches.rs),
+[`admin_inventory/level_batches.rs`](../rust/app/src/admin_inventory/level_batches.rs) ([research](../rust/research/catalog-small.md)).
+Products added to or removed from a live category; buy rules created on a buy-get promotion; price list prices deleted
+by `prices/batch` or by product, at most one live price of the list without rules; inventory level batches with at most
+one operation. The tag, type, collection and option value routes were answered already and are now counted. **Sent to
+Medusa:** creating and updating price list prices, several prices or levels in one request, every refusal. Checked by
+`zzzzzzzz-catalog-small` and `scenarios/catalog-small.json`.
+
+## RBAC routes (module not installed)
+
+Code: [`rbac.rs`](../rust/app/src/rbac.rs) ([research](../rust/research/rbac.md)). The 24 `/rbac/*` endpoints and
+`/admin/users/:id/roles(/:role_id)` are disabled while the RBAC module is not installed: an authenticated request gets
+Express's `404 Cannot <METHOD> <path>` HTML page, answered here for a plain admin bearer token (no `rbac_role` table).
+**Sent to Medusa:** its 401s, bodies its parsers refuse, and every request once the RBAC module is installed (a unit of
+its own, planned in the research note). Checked by `zzzzzzzz-rbac`.
+
+## Views, property labels, layout writes, index, audit logs, translation entities
+
+Code: [`admin/settings_reads.rs`](../rust/app/src/admin/settings_reads.rs) ([research](../rust/research/admin-settings-reads.md)).
+`/admin/views/*` and `/admin/property-labels/*`: with the `view_configurations` flag off every route answers `404 Route
+not found`; the flag is read today from Medusa's `GET /admin/feature-flags` (cached 30 s), to be replaced by reading the
+configuration itself. With the flag on, the label list and retrieve and the view configuration list, retrieve and active
+are answered. `POST`/`DELETE /admin/layouts/:zone/configuration` in full, with the settings module's events.
+`/admin/index/*`: `404` without the index module. `/admin/audit-logs` without the audit module: Express's HTML 404.
+`GET /admin/translations/entities` for a type with no active settings. **Sent to Medusa:** feature flags, modules,
+plugins, search and search indexes, translation settings, statistics and batches, view writes. Checked by
+`zzzzzzzz-admin-settings`, `scenarios/layouts.json` and `scenarios/view-configurations.json` (both Medusas started with
+`MEDUSA_FF_VIEW_CONFIGURATIONS=true` through the scenario's `medusa_env`).
+
+## MFA writes, cloud auth, uploads, imports, exports, payment webhook (refusals)
+
+Code: [`auth_mfa.rs`](../rust/app/src/auth_mfa.rs), [`admin/files_exports.rs`](../rust/app/src/admin/files_exports.rs)
+([research](../rust/research/mfa-uploads.md)). Assumes the default auth module options (no `mfa.encryption_key`); a store
+that changes them runs with `RUSTDUSA_AUTH=off`. The MFA routes answer `authenticate`'s 401s, the body's zod messages and
+the refusals of a store where no factor can exist. `GET /cloud/auth` answers `{ enabled: false }`; `POST
+/cloud/auth/users` its refusals. Uploads and imports without a multipart body, presigned URLs, chunked imports and the
+customer export answer their 400s. `POST /hooks/payment/:provider` answers `400 Webhook Error: Payment provider pp_<x> is
+not configured` for a provider that is not enabled. **Sent to Medusa:** multipart uploads, the file provider's reads and
+deletes, every export, import confirmations, webhooks of enabled providers. Checked by `zzzzzzzz-mfa-uploads`.
+
 ## `GET /store/customers/me`, `/store/customers/me/addresses`, `/store/customers/me/addresses/:id`
 
 Code: [`store/customers.rs`](../rust/app/src/store/customers.rs) and
