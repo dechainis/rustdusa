@@ -1,0 +1,1013 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "email and addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "email": "checkout@example.com",
+        "shipping_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de",
+          "phone": "+49 30 000000"
+        },
+        "billing_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "a shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "choose a method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart}"
+      },
+      "capture": {
+        "collection": "payment_collection.id"
+      }
+    },
+    {
+      "name": "create payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "complete",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete",
+      "capture": {
+        "order": "order.id",
+        "item_a": "order.items.0.id",
+        "item_b": "order.items.1.id"
+      }
+    },
+    {
+      "name": "no claims yet",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "no claims, fields and a page",
+      "path": "/admin/claims?fields=id,type,display_id&limit=5&offset=0",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a missing claim",
+      "path": "/admin/claims/claim_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a claim of a missing order",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "order_missing"
+      }
+    },
+    {
+      "name": "begin with an unknown key: left to Medusa",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}",
+        "refund_amount": 1
+      }
+    },
+    {
+      "name": "begin with an unknown type: left to Medusa",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "swap",
+        "order_id": "${order}"
+      }
+    },
+    {
+      "name": "fulfill the order",
+      "method": "POST",
+      "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          },
+          {
+            "id": "${item_b}",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "begin a claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}",
+        "description": "d",
+        "internal_note": "n",
+        "metadata": {
+          "a": 1
+        }
+      },
+      "capture": {
+        "claim": "claim.id"
+      }
+    },
+    {
+      "name": "the claims",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claim",
+      "path": "/admin/claims/${claim}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claim, some fields",
+      "path": "/admin/claims/${claim}?fields=id,type,display_id,order_version,created_by",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claim, every field: left to Medusa",
+      "path": "/admin/claims/${claim}?fields=*",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claim with its order: left to Medusa",
+      "path": "/admin/claims/${claim}?fields=id,order.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "claim items of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "claim an item",
+      "method": "POST",
+      "path": "/admin/claims/${claim}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1,
+            "reason": "production_failure"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the claim with a claimed item",
+      "path": "/admin/claims/${claim}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "cancel the request",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claims after the cancel",
+      "path": "/admin/claims?fields=id,display_id,type",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the canceled request's claim",
+      "path": "/admin/claims/${claim}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "cancel it again",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a second claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "replace",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claim2": "claim.id"
+      }
+    },
+    {
+      "name": "cancel a request with no items",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim2}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a third claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "replace",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claim3": "claim.id"
+      }
+    },
+    {
+      "name": "claim an item of the third",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1,
+            "reason": "wrong_item"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an inbound item",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/inbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "an outbound item",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/outbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "${variant_a}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "an outbound shipping method",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/outbound/shipping-method",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_option_id": "${option}"
+      }
+    },
+    {
+      "name": "the third claim before confirming",
+      "path": "/admin/claims/${claim3}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "confirm the third claim",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "the confirmed claim",
+      "path": "/admin/claims/${claim3}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the confirmed claim, own fields",
+      "path": "/admin/claims/${claim3}?fields=id,type,return_id,display_id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claims with fields",
+      "path": "/admin/claims?fields=id,type,return_id,order_version",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the confirmed claim, items first",
+      "path": "/admin/claims/${claim3}?fields=id,*claim_items,*additional_items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the confirmed claim, claimed items",
+      "path": "/admin/claims/${claim3}?fields=id,display_id,*claim_items,*claim_items.reason",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claims with their items: left to Medusa",
+      "path": "/admin/claims?fields=id,*claim_items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "claim items without an active change",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "inbound items without an active change",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/inbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "outbound items without an active change",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/outbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "${variant_a}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "outbound shipping without an active change",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/outbound/shipping-method",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_option_id": "${option}"
+      }
+    },
+    {
+      "name": "inbound shipping without an active change",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/inbound/shipping-method",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_option_id": "${option}"
+      }
+    },
+    {
+      "name": "cancel the confirmed request",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim3}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "cancel the claim",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "cancel it again",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "claim items of a canceled claim",
+      "method": "POST",
+      "path": "/admin/claims/${claim3}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "the canceled claim",
+      "path": "/admin/claims/${claim3}?fields=id,canceled_at,display_id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a fourth claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claim4": "claim.id"
+      }
+    },
+    {
+      "name": "an action of the fourth that does not exist",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/claim-items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "remove an action that does not exist",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim4}/claim-items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update an added item that does not exist",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/outbound/items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "remove an added item that does not exist",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim4}/outbound/items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update a shipping method that does not exist",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/outbound/shipping-method/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "custom_amount": 5
+      }
+    },
+    {
+      "name": "update a shipping method that does not exist, no amount",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/outbound/shipping-method/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "internal_note": null
+      }
+    },
+    {
+      "name": "update a shipping method that does not exist, null amount: left to Medusa",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/outbound/shipping-method/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "custom_amount": null
+      }
+    },
+    {
+      "name": "remove a shipping method that does not exist",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim4}/outbound/shipping-method/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "remove an inbound shipping method that does not exist",
+      "method": "DELETE",
+      "path": "/admin/claims/${claim4}/inbound/shipping-method/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the fourth claim, its items",
+      "path": "/admin/claims/${claim4}?fields=id,*claim_items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "claim an item of the fourth",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1,
+            "reason": "missing_item",
+            "description": "x",
+            "internal_note": "i",
+            "metadata": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "update an added item that is a claimed item",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/outbound/items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "confirm a missing claim with a body",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "foo": 1
+      }
+    },
+    {
+      "name": "begin a claim with a change in progress",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}"
+      }
+    },
+    {
+      "name": "the fixture's order",
+      "path": "/admin/orders?fields=id&order=created_at&limit=1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "fixture_order": "orders.0.id"
+      }
+    },
+    {
+      "name": "cancel the fixture's order",
+      "method": "POST",
+      "path": "/admin/orders/${fixture_order}/cancel?fields=id,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "begin a claim of a canceled order",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${fixture_order}"
+      }
+    },
+    {
+      "name": "cancel a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "confirm a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "cancel a missing request",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update a claimed item of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/claim-items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "remove a claimed item of a missing claim",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/claim-items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "inbound items of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/inbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "x",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "an inbound item of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/inbound/items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "remove an inbound item of a missing claim",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/inbound/items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "inbound shipping of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/inbound/shipping-method",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_option_id": "so_1"
+      }
+    },
+    {
+      "name": "an inbound shipping of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/inbound/shipping-method/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "remove an inbound shipping of a missing claim",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/inbound/shipping-method/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "outbound items of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/outbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "v",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "an outbound item of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/outbound/items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "remove an outbound item of a missing claim",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/outbound/items/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "outbound shipping of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/outbound/shipping-method",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_option_id": "so_1"
+      }
+    },
+    {
+      "name": "an outbound shipping of a missing claim",
+      "method": "POST",
+      "path": "/admin/claims/claim_missing/outbound/shipping-method/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "remove an outbound shipping of a missing claim",
+      "method": "DELETE",
+      "path": "/admin/claims/claim_missing/outbound/shipping-method/act_1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "cancel the fourth claim, which has no return",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "no_notification": true
+      }
+    },
+    {
+      "name": "cancel the fourth claim again",
+      "method": "POST",
+      "path": "/admin/claims/${claim4}/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "the claims at the end",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claims at the end, a page",
+      "path": "/admin/claims?fields=id,display_id,type,canceled_at&limit=2&offset=1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
