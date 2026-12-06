@@ -2223,6 +2223,15 @@
     "zzzzzzzz-returns-workflows-016-step-failure-compensate",
     "zzzzzzzz-returns-workflows-017-step-failure-no-transaction",
     "zzzzzzzz-returns-workflows-018-step-failure-query",
-    "zzzzzzzz-returns-workflows-019-workflow-run-unknown"
+    "zzzzzzzz-returns-workflows-019-workflow-run-unknown",
+    "zzzzzzzzz-files-001-upload-missing-file",
+    "zzzzzzzzz-files-002-upload-delete-missing-file",
+    "zzzzzzzzz-files-003-upload-missing-private-file",
+    "zzzzzzzzz-files-004-upload-fields-query",
+    "zzzzzzzzz-files-005-upload-unknown-query",
+    "zzzzzzzzz-files-006-product-imports-confirm-empty-body",
+    "zzzzzzzzz-files-007-product-import-confirm-empty-body",
+    "zzzzzzzzz-files-008-customer-export-bad-format-with-filter",
+    "zzzzzzzzz-files-009-customer-export-bad-batch-size"
   ]
 }
