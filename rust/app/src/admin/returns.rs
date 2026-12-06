@@ -201,6 +201,18 @@ pub(super) async fn fetch_return(
     {
         return Ok(None);
     }
+    fetch_checked_return(db, id, order_id, node).await
+}
+
+/// [`fetch_return`] past its check, for a return of a claim or an exchange just requested with no
+/// refund amount (its key written at its place among the defaults, the other left out: seen on
+/// Medusa 2.23.1, `scenarios/order-changes-core.json`).
+async fn fetch_checked_return(
+    db: &sqlx::PgPool,
+    id: &str,
+    order_id: &str,
+    node: &Node,
+) -> Result<Option<Value>, sqlx::Error> {
     let Some(mut rows) = Graph::new(db, "order")
         .fetch("Return", &[id.to_owned()], node)
         .await?
@@ -218,6 +230,35 @@ pub(super) async fn fetch_return(
         return Ok(None);
     }
     Ok(Some(row))
+}
+
+/// The answer of a claim's or an exchange's inbound items: `{ order_preview, return }`, read after
+/// the write; Medusa's 500 should a reader decline now.
+pub(super) async fn inbound_answer(
+    db: &sqlx::PgPool,
+    return_id: &str,
+    order_id: &str,
+) -> Result<Response, sqlx::Error> {
+    let preview = order_changes::preview(db, order_id).await?;
+    let fresh: bool = sqlx::query_scalar(
+        "select refund_amount is null from \"return\" where id = $1 and deleted_at is null",
+    )
+    .bind(return_id)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(false);
+    let ret = if fresh {
+        fetch_checked_return(db, return_id, order_id, &orders::defaults(RETRIEVE_CONFIG)).await?
+    } else {
+        None
+    };
+    Ok(preview
+        .zip(ret)
+        .and_then(|(p, r)| reply(StatusCode::OK, json!({ "order_preview": p, "return": r })))
+        .unwrap_or_else(|| {
+            eprintln!("rustdusa: return {return_id} requested, but its answer was declined");
+            error(500, "unknown_error", "An unknown error occurred.".into())
+        }))
 }
 
 /// Where Medusa writes a return item's to-one references (`*items`): `reason`, then `item`, right

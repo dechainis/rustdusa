@@ -812,7 +812,20 @@ pub async fn claim_items(
     })
     .await
 }
-post_route!(inbound_items, Schema::ReturnItems, Route::InboundItems);
+/// `POST /admin/claims/:id/inbound/items`: [`claim_inbound`], else the refusals.
+pub async fn inbound_items(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    crate::auth_routes::with_body(state, req, "admin claim inbound items", move |s, p, b| async move {
+        match claim_inbound(&s, &p, &b, &id).await? {
+            Some(res) => Ok(Some(res)),
+            None => refuse(&s, &p, &b, &id, None, Schema::ReturnItems, Route::InboundItems).await,
+        }
+    })
+    .await
+}
 post_route!(outbound_items, Schema::AddItems, Route::Guarded);
 post_route!(inbound_shipping, Schema::Shipping, Route::Shipping);
 post_route!(outbound_shipping, Schema::Shipping, Route::Shipping);
@@ -1315,6 +1328,36 @@ async fn change_claim_item(
         .publish(events, &format!("claim {id} action {action_id} changed"))
         .await;
     Ok(Some(preview_answer(db, id, &claim.order_id).await?))
+}
+
+/// `POST /admin/claims/:id/inbound/items` (`orderClaimRequestItemReturnWorkflow`) for a claim with
+/// no return yet: [`order_changes::request_inbound`], then `{ order_preview, return }` (the return
+/// with the retrieve defaults, `defaultAdminDetailsReturnFields`).
+async fn claim_inbound(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    let Some(items) = Schema::ReturnItems
+        .body(parts, body)
+        .and_then(|b| order_changes::inbound_items_of(&b))
+    else {
+        return Ok(None);
+    };
+    if items.iter().any(|i| !is_id(&i.id)) {
+        return Ok(None);
+    }
+    let Some(Ready { claim, change }) = ready(state, parts, id).await? else {
+        return Ok(None);
+    };
+    if claim.return_id.is_some() {
+        return Ok(None);
+    }
+    let db = &state.db;
+    let Some(return_id) =
+        order_changes::request_inbound(state, (Owner::Claim, id), &change, &items).await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        super::returns::inbound_answer(db, &return_id, &claim.order_id).await?,
+    ))
 }
 
 #[cfg(test)]

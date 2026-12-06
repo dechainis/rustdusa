@@ -1142,6 +1142,219 @@ pub async fn order_state(db: &PgPool, order_id: &str) -> Result<Option<OrderStat
 }
 
 // ---------------------------------------------------------------------------------------------
+// Inbound items of a claim or an exchange without a return
+
+/// One inbound item this port writes: a whole quantity and an optional note (no reason, no
+/// description, no metadata).
+pub struct InboundItem {
+    pub id: String,
+    pub quantity: i64,
+    pub internal_note: Option<String>,
+}
+
+/// The items of an inbound items body (`{ items }` only, no `location_id`) this port writes.
+pub fn inbound_items_of(body: &Obj) -> Option<Vec<InboundItem>> {
+    if body.len() != 1 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for item in body.get("items")?.as_array()? {
+        let item = item.as_object()?;
+        if item
+            .keys()
+            .any(|k| !matches!(k.as_str(), "id" | "quantity" | "internal_note"))
+        {
+            return None;
+        }
+        let id = item.get("id")?.as_str()?;
+        let internal_note = match item.get("internal_note") {
+            None => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => return None,
+        };
+        out.push(InboundItem {
+            id: id.to_owned(),
+            quantity: whole(item.get("quantity")?)?,
+            internal_note,
+        });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `orderClaimRequestItemReturnWorkflow` / `orderExchangeRequestItemReturnWorkflow` for an owner
+/// with no return yet, past the guard (the caller found the owner, checked the order, the owner
+/// and its active change `change`, the order's only one): the return created
+/// (`createReturnsStep`: the owner's key, `location_id` the first location level of the first
+/// item's variant's inventory, `order_version` the order's, no `created_by`), the change's and
+/// the owner's `return_id` set, one `RETURN_ITEM` per item (`reference` `return`, details
+/// `reference_id`, `quantity`), and the events `order.return.created`,
+/// `order.order-change.updated`, the owner's `updated`, `order.order-change-action.created` each.
+/// With no shipping method on the change the refresh of the shipping changes nothing.
+///
+/// Returns the return's id once written; `None` (nothing written) when Medusa would refuse after
+/// writing (items not in the order, an item not stocked at the location, actions that would not
+/// validate), when the location is not certain (several location levels, read with no
+/// `ORDER BY`), when the change holds a shipping method, or when the preview would decline.
+pub async fn request_inbound(
+    state: &Shared,
+    owner: (Owner, &str),
+    change: &Change,
+    items: &[InboundItem],
+) -> Result<Option<String>, sqlx::Error> {
+    let Some(events) = state.events.as_ref() else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let order_id = change.order_id.as_str();
+    let mut actions = live_actions(db, &change.id).await?;
+    if actions
+        .iter()
+        .any(|a| a.get("action").and_then(Value::as_str) == Some("SHIPPING_ADD"))
+    {
+        return Ok(None);
+    }
+    // `throwIfItemsDoesNotExistsInOrder`: every item a line item of the order's version.
+    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let known: i64 = sqlx::query_scalar(
+        "select count(distinct i.item_id) from order_item i join \"order\" o on o.id = i.order_id \
+           and o.version = i.version \
+         where i.order_id = $1 and i.item_id = any($2) and i.deleted_at is null",
+    )
+    .bind(order_id)
+    .bind(&ids)
+    .fetch_one(db)
+    .await?;
+    let mut distinct = ids.clone();
+    distinct.sort();
+    distinct.dedup();
+    if usize::try_from(known).ok() != Some(distinct.len()) {
+        return Ok(None);
+    }
+    // The location: the first item's variant's inventory levels (one, or none at all).
+    let levels: Vec<String> = sqlx::query_scalar(
+        "select l.location_id from order_line_item li \
+         join product_variant_inventory_item vi on vi.variant_id = li.variant_id \
+           and vi.deleted_at is null \
+         join inventory_level l on l.inventory_item_id = vi.inventory_item_id \
+           and l.deleted_at is null \
+         where li.id = $1",
+    )
+    .bind(&items[0].id)
+    .fetch_all(db)
+    .await?;
+    let location = match levels.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        _ => return Ok(None),
+    };
+    // `throwIfManagedItemsNotStockedAtReturnLocation`.
+    if let Some(location) = &location {
+        let unstocked: i64 = sqlx::query_scalar(
+            "select count(*) from order_line_item li \
+             join product_variant v on v.id = li.variant_id and v.manage_inventory \
+             where li.id = any($1) and not exists ( \
+               select 1 from product_variant_inventory_item vi \
+               join inventory_level l on l.inventory_item_id = vi.inventory_item_id \
+                 and l.deleted_at is null and l.location_id = $2 \
+               where vi.variant_id = v.id and vi.deleted_at is null)",
+        )
+        .bind(&ids)
+        .bind(location)
+        .fetch_one(db)
+        .await?;
+        if unstocked > 0 {
+            return Ok(None);
+        }
+    }
+    let return_id = new_id("return");
+    let details = |item: &InboundItem| json!({ "reference_id": item.id, "quantity": item.quantity });
+    let new: Vec<OwnedAction> = items
+        .iter()
+        .map(|item| OwnedAction {
+            change,
+            owner,
+            return_id: Some(&return_id),
+            reference: ("return", &return_id),
+            action: "RETURN_ITEM",
+            details: details(item),
+            internal_note: item.internal_note.as_deref(),
+        })
+        .collect();
+    actions.extend(new.iter().map(OwnedAction::pending));
+    let mut with_return = change.clone();
+    if let Some(row) = with_return.row.as_object_mut() {
+        row.insert("return_id".into(), json!(return_id));
+    }
+    if preview_with(db, order_id, &with_return, &actions)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let (owner_kind, owner_id) = owner;
+    let (owner_table, owner_event, owner_model) = match owner_kind {
+        Owner::Claim => ("order_claim", "order.order-claim.updated", "order_claim"),
+        Owner::Exchange => ("order_exchange", "order.order-exchange.updated", "order_exchange"),
+        Owner::Return => return Ok(None),
+    };
+    let at = crate::admin::writes::now();
+    let mut tx = db.begin().await?;
+    let created = sqlx::query(&format!(
+        "insert into \"return\" (id, order_id, {}, order_version, location_id, created_at, \
+           updated_at) \
+         select $1, o.id, $3, o.version, $4, $5, $5 from \"order\" o \
+         where o.id = $2 and o.deleted_at is null",
+        owner_kind.column()
+    ))
+    .bind(&return_id)
+    .bind(order_id)
+    .bind(owner_id)
+    .bind(&location)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    let change_set = sqlx::query(
+        "update order_change set return_id = $2, updated_at = $3 \
+         where id = $1 and return_id is null and deleted_at is null",
+    )
+    .bind(&change.id)
+    .bind(&return_id)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    let owner_set = sqlx::query(&format!(
+        "update {owner_table} set return_id = $2, updated_at = $3 \
+         where id = $1 and return_id is null and deleted_at is null"
+    ))
+    .bind(owner_id)
+    .bind(&return_id)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    if created.rows_affected() != 1 || change_set.rows_affected() != 1 || owner_set.rows_affected() != 1
+    {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+    let mut action_ids = Vec::new();
+    for action in &new {
+        action_ids.push(add_owned_action(&mut tx, action, at).await?);
+    }
+    tx.commit().await?;
+    let mut group = Group::default();
+    group.module("order.return.created", ("order", "return"), "created", &return_id);
+    group.module("order.order-change.updated", CHANGE_EVENT, "updated", &change.id);
+    group.module(owner_event, ("order", owner_model), "updated", owner_id);
+    for id in &action_ids {
+        group.module("order.order-change-action.created", ACTION_EVENT, "created", id);
+    }
+    if let Err(e) = events.emit(group.events).await {
+        eprintln!("rustdusa: return {return_id} requested, but its events were not published: {e}");
+    }
+    Ok(Some(return_id))
+}
+
+// ---------------------------------------------------------------------------------------------
 // New order versions
 
 // `createOrderChange_` + `confirmOrderChange_` → `applyChangesToOrder` for actions that change no

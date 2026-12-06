@@ -324,8 +324,32 @@
    }
   },
   {
+   "name": "an inbound item",
+   "method": "POST",
+   "path": "/admin/claims/${claim}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "back"
+     }
+    ]
+   }
+  },
+  {
    "name": "the claim",
    "path": "/admin/claims/${claim}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the claim's return",
+   "path": "/admin/claims/${claim}?fields=id,return_id",
    "headers": {
     "authorization": "Bearer ${admin}"
    }
@@ -401,6 +425,29 @@
   },
   {
    "name": "the preview with the exchange begun",
+   "path": "/admin/orders/${order}/preview",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "an exchange inbound item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exch}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "the preview with the exchange's return",
    "path": "/admin/orders/${order}/preview",
    "headers": {
     "authorization": "Bearer ${admin}"

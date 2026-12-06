@@ -785,7 +785,75 @@ macro_rules! post_route {
 }
 
 post_route!(cancel, Schema::Cancel, Guard::ExchangeCanceled);
-post_route!(inbound_items, Schema::InboundItems, Guard::Inbound);
+/// `POST /admin/exchanges/:id/inbound/items`: [`exchange_inbound`], else the refusals.
+pub async fn inbound_items(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    crate::auth_routes::with_body(state, req, "admin exchange inbound items", move |s, p, b| async move {
+        if let Some(res) = exchange_inbound(&s, &p, &b, &id).await? {
+            return Ok(Some(res));
+        }
+        let write = Write {
+            schema: Schema::InboundItems,
+            guard: Guard::Inbound,
+            action: ActionCheck::None,
+        };
+        refuse(&s, &p, &b, &id, None, write).await
+    })
+    .await
+}
+
+/// `POST /admin/exchanges/:id/inbound/items` (`orderExchangeRequestItemReturnWorkflow`) for an
+/// exchange with no return yet, past the guard (the order and the exchange not canceled, one
+/// active change of the exchange, the order's only one): [`order_changes::request_inbound`], then
+/// `{ order_preview, return }`.
+async fn exchange_inbound(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    let Some(items) = Schema::InboundItems
+        .body(parts, body)
+        .and_then(|b| order_changes::inbound_items_of(&b))
+    else {
+        return Ok(None);
+    };
+    if state.events.is_none()
+        || !is_id(id)
+        || items.iter().any(|i| !is_id(&i.id))
+        || !servable(state, parts).await
+    {
+        return Ok(None);
+    }
+    let db = &state.db;
+    let Some(found) = exchange(db, id).await? else {
+        return Ok(None);
+    };
+    if found.return_id.is_some() {
+        return Ok(None);
+    }
+    let checks = order_changes::Checks {
+        order: true,
+        change: true,
+    };
+    let owner = (Owner::Exchange, id, found.canceled);
+    let owned = match order_changes::guard(db, &found.order_id, owner, checks).await? {
+        order_changes::Guard::Passed(Some(change)) if !change.closed => change,
+        _ => return Ok(None),
+    };
+    let Some(change) = order_changes::active(db, &found.order_id).await? else {
+        return Ok(None);
+    };
+    if change.id != owned.id {
+        return Ok(None);
+    }
+    let Some(return_id) =
+        order_changes::request_inbound(state, (Owner::Exchange, id), &change, &items).await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        super::returns::inbound_answer(db, &return_id, &found.order_id).await?,
+    ))
+}
 post_route!(inbound_shipping, Schema::Shipping, Guard::None);
 post_route!(outbound_items, Schema::OutboundItems, Guard::Change);
 post_route!(outbound_shipping, Schema::Shipping, Guard::None);
