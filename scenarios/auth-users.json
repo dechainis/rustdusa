@@ -1,0 +1,119 @@
+{
+  "headers": {},
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password",
+    "provider_identity.provider_metadata.password_updated_at",
+    "auth_password_reset_token.token_hash",
+    "auth_verification.provider_metadata.token_hash"
+  ],
+  "opaque_patterns": [
+    "^[0-9a-f]{64}$",
+    "^[A-Za-z0-9_-]{43}$"
+  ],
+  "steps": [
+    {
+      "name": "the admin logs in",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "the admin updates itself",
+      "method": "POST",
+      "path": "/admin/users/me",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "first_name": "Sam", "avatar_url": "https://example.com/a.png", "metadata": { "lang": "es" } },
+      "capture": { "user": "user.id" }
+    },
+    {
+      "name": "the admin updates itself with fields",
+      "method": "POST",
+      "path": "/admin/users/me?fields=id,first_name,metadata",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "metadata": { "lang": "", "tz": "America/Lima" } }
+    },
+    {
+      "name": "its auth providers",
+      "method": "GET",
+      "path": "/admin/users/${user}/auth-providers",
+      "headers": { "authorization": "Bearer ${admin}" }
+    },
+    {
+      "name": "a verification for the admin's phone",
+      "method": "POST",
+      "path": "/auth/verification/request",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "entity_id": "+51 900 000 001", "entity_type": "phone", "metadata": { "channel": "sms" } },
+      "capture_event": { "code": "auth.verification_requested:data.code" }
+    },
+    {
+      "name": "the code confirms it",
+      "method": "POST",
+      "path": "/auth/verification/confirm",
+      "body": { "code": "${code}" }
+    },
+    {
+      "name": "the code again",
+      "method": "POST",
+      "path": "/auth/verification/confirm",
+      "body": { "code": "${code}", "code_provider": "token" }
+    },
+    {
+      "name": "a verification of a registration",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": { "email": "luz@example.com", "password": "seven green hills" },
+      "capture": { "registration": "token" }
+    },
+    {
+      "name": "the registration asks for a code",
+      "method": "POST",
+      "path": "/auth/verification/request",
+      "headers": { "authorization": "Bearer ${registration}" },
+      "body": { "entity_id": "luz@example.com", "entity_type": "email" },
+      "capture_event": { "code2": "auth.verification_requested:data.code" }
+    },
+    {
+      "name": "the registration's code, with its token",
+      "method": "POST",
+      "path": "/auth/verification/confirm",
+      "headers": { "authorization": "Bearer ${registration}" },
+      "body": { "code": "${code2}" }
+    },
+    {
+      "name": "the registration's MFA factors",
+      "method": "GET",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${registration}" }
+    },
+    {
+      "name": "the admin resets its own password",
+      "method": "POST",
+      "path": "/admin/users/${user}/reset-password",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "reset": "token" }
+    },
+    {
+      "name": "the reset token sets a new password",
+      "method": "POST",
+      "path": "/auth/user/emailpass/update",
+      "headers": { "authorization": "Bearer ${reset}" },
+      "body": { "password": "admin password 2" }
+    },
+    {
+      "name": "Medusa logs the admin in with it",
+      "direct": true,
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 2" }
+    },
+    {
+      "name": "the admin's names back",
+      "method": "POST",
+      "path": "/admin/users/me?fields=id,first_name,avatar_url",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "first_name": null, "avatar_url": null }
+    }
+  ]
+}

@@ -34,6 +34,7 @@ pub mod tax_regions;
 pub mod tax_writes;
 pub mod taxes;
 pub mod translations;
+pub mod user_writes;
 pub mod users;
 pub mod users_writes;
 pub mod workflow_executions;
