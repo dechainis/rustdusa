@@ -22,6 +22,7 @@ pub mod campaign_promotions;
 pub mod claims;
 pub mod currencies;
 pub mod draft_orders;
+pub mod exchanges;
 pub mod fulfillment_set_writes;
 pub mod fulfillments;
 pub mod layouts;

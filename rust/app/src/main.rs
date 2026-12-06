@@ -1141,6 +1141,57 @@ fn router(state: Shared) -> Router {
             "/admin/workflows-executions/{workflow_id}/steps/failure",
             write("POST", admin::workflow_execution_writes::step),
         )
+        // admin exchanges
+        .route(
+            "/admin/exchanges",
+            read_write(admin::exchanges::list, "POST", admin::exchanges::begin),
+        )
+        .route("/admin/exchanges/{id}", read(admin::exchanges::one))
+        .route(
+            "/admin/exchanges/{id}/cancel",
+            write("POST", admin::exchanges::cancel),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/exchanges/{id}/request",
+            axum::routing::any(admin::exchanges::request),
+        )
+        .route(
+            "/admin/exchanges/{id}/inbound/items",
+            write("POST", admin::exchanges::inbound_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/exchanges/{id}/inbound/items/{action_id}",
+            axum::routing::any(admin::exchanges::inbound_item_action),
+        )
+        .route(
+            "/admin/exchanges/{id}/inbound/shipping-method",
+            write("POST", admin::exchanges::inbound_shipping),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/exchanges/{id}/inbound/shipping-method/{action_id}",
+            axum::routing::any(admin::exchanges::inbound_shipping_action),
+        )
+        .route(
+            "/admin/exchanges/{id}/outbound/items",
+            write("POST", admin::exchanges::outbound_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/exchanges/{id}/outbound/items/{action_id}",
+            axum::routing::any(admin::exchanges::outbound_item_action),
+        )
+        .route(
+            "/admin/exchanges/{id}/outbound/shipping-method",
+            write("POST", admin::exchanges::outbound_shipping),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/exchanges/{id}/outbound/shipping-method/{action_id}",
+            axum::routing::any(admin::exchanges::outbound_shipping_action),
+        )
         .fallback(forward)
         .with_state(state)
 }

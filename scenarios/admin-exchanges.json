@@ -1,0 +1,642 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 4,
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "create cart",
+   "method": "POST",
+   "path": "/store/carts",
+   "body": {
+    "region_id": "${region}"
+   },
+   "capture": {
+    "cart": "cart.id"
+   }
+  },
+  {
+   "name": "add item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "add second item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_b}",
+    "quantity": 2
+   }
+  },
+  {
+   "name": "email and addresses",
+   "method": "POST",
+   "path": "/store/carts/${cart}",
+   "body": {
+    "email": "checkout@example.com",
+    "shipping_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de",
+     "phone": "+49 30 000000"
+    },
+    "billing_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de"
+    }
+   }
+  },
+  {
+   "name": "admin login",
+   "method": "POST",
+   "path": "/auth/user/emailpass",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   }
+  },
+  {
+   "name": "a shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "option": "shipping_options.0.id"
+   }
+  },
+  {
+   "name": "choose a method",
+   "method": "POST",
+   "path": "/store/carts/${cart}/shipping-methods",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "create payment collection",
+   "method": "POST",
+   "path": "/store/payment-collections",
+   "body": {
+    "cart_id": "${cart}"
+   },
+   "capture": {
+    "collection": "payment_collection.id"
+   }
+  },
+  {
+   "name": "create payment session",
+   "method": "POST",
+   "path": "/store/payment-collections/${collection}/payment-sessions",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "complete",
+   "method": "POST",
+   "path": "/store/carts/${cart}/complete",
+   "capture": {
+    "order": "order.id",
+    "item_a": "order.items.0.id",
+    "item_b": "order.items.1.id"
+   }
+  },
+  {
+   "name": "no exchanges yet",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "no exchanges, fields and a page",
+   "path": "/admin/exchanges?fields=id,display_id,return_id&limit=5&offset=0",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "a missing exchange",
+   "path": "/admin/exchanges/oexc_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin an exchange of a missing order",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "order_missing"
+   }
+  },
+  {
+   "name": "begin with an unknown key: left to Medusa",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "items": []
+   }
+  },
+  {
+   "name": "fulfill the order",
+   "method": "POST",
+   "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     },
+     {
+      "id": "${item_b}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "begin an exchange",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "description": "d",
+    "internal_note": "n",
+    "metadata": {
+     "a": 1
+    }
+   },
+   "capture": {
+    "exc": "exchange.id"
+   }
+  },
+  {
+   "name": "the exchanges",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchange",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchange, some fields",
+   "path": "/admin/exchanges/${exc}?fields=id,display_id,order_version,return_id,created_by",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchange, every field: left to Medusa",
+   "path": "/admin/exchanges/${exc}?fields=*",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "outbound items of a missing exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/oexc_missing/outbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "variant_id": "${variant_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "update a missing outbound action",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 2
+   }
+  },
+  {
+   "name": "remove a missing outbound shipping action",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "remove a missing outbound item",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/items/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "update a missing outbound shipping action",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "custom_amount": 5
+   }
+  },
+  {
+   "name": "update a missing outbound shipping action to its option's price: left to Medusa",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "custom_amount": null
+   }
+  },
+  {
+   "name": "add an outbound item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "variant_id": "${variant_a}",
+      "quantity": 1
+     }
+    ]
+   },
+   "capture": {
+    "add_action": "order_preview.items.2.actions.0.id"
+   }
+  },
+  {
+   "name": "return an item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   },
+   "capture": {
+    "ret": "return.id",
+    "ret_action": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "update the return action as an outbound item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items/${ret_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 2,
+    "internal_note": null
+   }
+  },
+  {
+   "name": "remove the return action as an outbound item",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/items/${ret_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "remove the outbound item as a shipping method",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/${add_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "update the outbound item as a shipping method",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/${add_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "n"
+   }
+  },
+  {
+   "name": "the exchange with its return",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges with a return",
+   "path": "/admin/exchanges?fields=id,return_id,display_id",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "confirm the exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the confirmed exchange",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges after confirming",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges with their items",
+   "path": "/admin/exchanges?fields=id,*additional_items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges, plain columns",
+   "path": "/admin/exchanges?fields=id,metadata,no_notification,allow_backorder",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "outbound items with no active change",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "variant_id": "${variant_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "return items with no active change",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_b}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "remove an outbound shipping method with no active change",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/${add_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "confirm again",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "confirm again with a body",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "no_notification": true
+   }
+  },
+  {
+   "name": "cancel the request with no active change",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/cancel",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "cancel it again",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/cancel",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "no_notification": true
+   }
+  },
+  {
+   "name": "outbound items of a canceled exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "variant_id": "${variant_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "return items of a canceled exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_b}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "update an outbound item of a canceled exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items/${add_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "remove an outbound shipping method of a canceled exchange",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc}/outbound/shipping-method/${add_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "confirm a canceled exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the canceled exchange",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a second exchange",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}"
+   },
+   "capture": {
+    "exc2": "exchange.id"
+   }
+  },
+  {
+   "name": "the second exchange, begun",
+   "path": "/admin/exchanges/${exc2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the second exchange's request",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc2}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the second exchange is gone",
+   "path": "/admin/exchanges/${exc2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "remove an inbound item of the deleted exchange",
+   "method": "DELETE",
+   "path": "/admin/exchanges/${exc2}/inbound/items/${ret_action}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges at the end",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}
