@@ -57,7 +57,11 @@ rows, no event is published, but the `ordering` sequence value is spent (lab: th
 - `RECEIVE_RETURN_ITEM`: `return_received_quantity += q`, `return_requested_quantity -= q`;
 - `RECEIVE_DAMAGED_RETURN_ITEM`: `return_dismissed_quantity += q`, `return_requested_quantity -= q`,
   `written_off_quantity += q`.
-Each returns `unit_price × q` as the action's `amount`. `decorateCartTotals` then reads the
+Each returns `unit_price × q` as the action's `amount`. The embedded `order_change.order.summary[0]
+.totals.pending_difference` is not the stored value: `formatOrder` makes the order's `summary` the
+very `totals` object of that row and `decorateCartTotals` rewrites its `pending_difference` (total
+− requested returns − transactions), so once a return is requested the embedded entity shows the
+recomputed value (lab: 20, stored 40). `decorateCartTotals` then reads the
 detail's quantities (`return_requested_total`, `return_received_total`, ...): requesting leaves the
 order's total as it is, receiving and dismissing lower it (lab: 40 → 30 → 20).
 `getSummaryFromOrder`: `original_order_total` the total before, `current_order_total`,
@@ -93,6 +97,12 @@ true }`. Events: `order.order-change.deleted`, one `order.order-change-action.de
 action. An action removed before is soft-deleted **again** (its `deleted_at` and `updated_at`
 move) and published as `order.order-change-action.updated` (lab).
 
+`return_id` on soft-deleted actions (lab runs, cause not found in the source): a removed action
+(`softDeleteOrderChangeActions`) always ends with `return_id` null; an action deleted by the
+change's cascade keeps it, unless it had been updated before (then null too). An update alone
+leaves it (a later preview still shows it). rustdusa nulls it on a removal and sends a receive's
+cancel with an updated action to Medusa.
+
 ## What rustdusa ports
 
 For a return whose order has exactly one active change, the return's own (not confirmed,
@@ -126,7 +136,7 @@ Left to Medusa, and why:
 Body schema `AdminCreateWorkflowsAsyncResponse` (`transaction_id`, `step_id` required strings,
 `response`, `compensate_input`, `action` lower-cased then `invoke` | `compensate`), strict. Lab
 messages: `Invalid request: Field 'transaction_id' is required; Field 'step_id' is required`,
-`Invalid request: Expected: 'invoke, compensate' for field 'action', but got: 'bogus'`,
+`Invalid request: Expected: 'invoke, compensate' for field 'action', but got: 'bogus'` (the value as sent, not lower-cased: `'Retry'`),
 `Invalid request: Unrecognized fields: 'x'`, `Invalid request: Expected type: 'string' for field
 'transaction_id', got: '5'`.
 

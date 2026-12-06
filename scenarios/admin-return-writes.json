@@ -36,16 +36,7 @@
    "path": "/store/carts/${cart}/line-items",
    "body": {
     "variant_id": "${variant_a}",
-    "quantity": 1
-   }
-  },
-  {
-   "name": "add second item",
-   "method": "POST",
-   "path": "/store/carts/${cart}/line-items",
-   "body": {
-    "variant_id": "${variant_b}",
-    "quantity": 2
+    "quantity": 3
    }
   },
   {
@@ -128,8 +119,7 @@
    "path": "/store/carts/${cart}/complete",
    "capture": {
     "order": "order.id",
-    "item_a": "order.items.0.id",
-    "item_b": "order.items.1.id"
+    "item_a": "order.items.0.id"
    }
   },
   {
@@ -143,11 +133,7 @@
     "items": [
      {
       "id": "${item_a}",
-      "quantity": 1
-     },
-     {
-      "id": "${item_b}",
-      "quantity": 2
+      "quantity": 3
      }
     ]
    }
@@ -199,6 +185,23 @@
    }
   },
   {
+   "name": "request with an unknown reason",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "reason_id": "rr_missing"
+     }
+    ]
+   }
+  },
+  {
    "name": "request more than fulfilled",
    "method": "POST",
    "path": "/admin/returns/${ret}/request-items",
@@ -229,10 +232,13 @@
       "internal_note": "scratched"
      }
     ]
+   },
+   "capture": {
+    "act_a": "order_preview.items.0.actions.0.id"
    }
   },
   {
-   "name": "request a second item with a reason",
+   "name": "request more with a reason",
    "method": "POST",
    "path": "/admin/returns/${ret}/request-items",
    "headers": {
@@ -241,10 +247,13 @@
    "body": {
     "items": [
      {
-      "id": "${item_b}",
+      "id": "${item_a}",
       "quantity": 1,
       "reason_id": "${reason}",
-      "description": "big"
+      "description": "big",
+      "metadata": {
+       "m": 1
+      }
      }
     ]
    }
@@ -264,14 +273,16 @@
    }
   },
   {
-   "name": "the change",
-   "method": "GET",
-   "path": "/admin/orders/${order}/changes?fields=id,actions.id,actions.action,actions.details",
+   "name": "update the return's metadata again: left to Medusa",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
    "headers": {
     "authorization": "Bearer ${admin}"
    },
-   "capture": {
-    "act_a": "order_changes.1.actions.0.id"
+   "body": {
+    "metadata": {
+     "k2": "v2"
+    }
    }
   },
   {
@@ -282,8 +293,31 @@
     "authorization": "Bearer ${admin}"
    },
    "body": {
-    "quantity": 1,
+    "quantity": 2,
     "internal_note": "dented"
+   }
+  },
+  {
+   "name": "the preview after the update",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "no_notification": false
+   }
+  },
+  {
+   "name": "update past what was fulfilled",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 3,
+    "internal_note": "x"
    }
   },
   {
@@ -294,7 +328,7 @@
     "authorization": "Bearer ${admin}"
    },
    "body": {
-    "quantity": 1
+    "internal_note": "x"
    }
   },
   {
@@ -419,6 +453,9 @@
       "quantity": 1
      }
     ]
+   },
+   "capture": {
+    "recv": "order_preview.items.0.actions.0.id"
    }
   },
   {
@@ -431,22 +468,11 @@
    "body": {
     "items": [
      {
-      "id": "${item_b}",
+      "id": "${item_a}",
       "quantity": 1,
       "internal_note": "broken"
      }
     ]
-   }
-  },
-  {
-   "name": "the receive change",
-   "method": "GET",
-   "path": "/admin/orders/${order}/changes?fields=id,status,actions.id,actions.action",
-   "headers": {
-    "authorization": "Bearer ${admin}"
-   },
-   "capture": {
-    "recv": "order_changes.2.actions.0.id"
    }
   },
   {
@@ -461,7 +487,7 @@
    }
   },
   {
-   "name": "update the received quantity only",
+   "name": "update the received quantity only: left to Medusa",
    "method": "POST",
    "path": "/admin/returns/${ret}/receive-items/${recv}",
    "headers": {
@@ -469,17 +495,6 @@
    },
    "body": {
     "quantity": 1
-   }
-  },
-  {
-   "name": "update a received item as a request",
-   "method": "POST",
-   "path": "/admin/returns/${ret}/request-items/${recv}",
-   "headers": {
-    "authorization": "Bearer ${admin}"
-   },
-   "body": {
-    "internal_note": "x"
    }
   },
   {
@@ -508,7 +523,7 @@
    "body": {}
   },
   {
-   "name": "receive both items",
+   "name": "receive two units",
    "method": "POST",
    "path": "/admin/returns/${ret}/receive-items",
    "headers": {
@@ -518,11 +533,7 @@
     "items": [
      {
       "id": "${item_a}",
-      "quantity": 1
-     },
-     {
-      "id": "${item_b}",
-      "quantity": 1
+      "quantity": 2
      }
     ]
    },
@@ -531,7 +542,30 @@
    }
   },
   {
-   "name": "remove a received item",
+   "name": "update the received units",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "ok",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "update the first receive's request item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "x"
+   }
+  },
+  {
+   "name": "remove the received units",
    "method": "DELETE",
    "path": "/admin/returns/${ret}/receive-items/${recv2}",
    "headers": {
@@ -539,7 +573,23 @@
    }
   },
   {
-   "name": "cancel the receive with a removed item",
+   "name": "dismiss a unit",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/dismiss-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "cancel the receive with a removed item: left to Medusa",
    "method": "DELETE",
    "path": "/admin/returns/${ret}/receive",
    "headers": {

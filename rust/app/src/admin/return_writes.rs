@@ -196,9 +196,7 @@ async fn preview(
     let Some(raw_order) = orders::raw_order(db, &row).await? else {
         return Ok(None);
     };
-    let Some(mut actions) = order_changes::actions(db, &change.id).await? else {
-        return Ok(None);
-    };
+    let mut actions = live_actions(db, &change.id).await?;
     actions.extend(extra.iter().cloned());
     Ok(build(change, raw_order, &actions, digits))
 }
@@ -223,6 +221,19 @@ async fn preview_with(
         return Ok(None);
     };
     Ok(build(change, raw_order, actions, digits))
+}
+
+/// The change's live actions in `ordering`: `previewOrderChange` sorts what
+/// `retrieveOrderChange` loads (in no order) by `ordering`, and the workflows look an action up
+/// by id, so the physical order does not matter here.
+async fn live_actions(db: &PgPool, change_id: &str) -> Result<Vec<Value>, sqlx::Error> {
+    sqlx::query_scalar(
+        "select to_jsonb(a) from order_change_action a where order_change_id = $1 \
+         and deleted_at is null order by ordering",
+    )
+    .bind(change_id)
+    .fetch_all(db)
+    .await
 }
 
 /// The quantity fields of an order item a return action moves.
@@ -315,11 +326,28 @@ fn build(change: &Change, raw_order: Obj, actions: &[Value], digits: Option<u32>
             }
         }
     }
-    let mut order_change = pick(&change.row, &ACTIVE_KEYS, &["requested_at"])?;
-    order_change.insert("order".into(), Value::Object(embedded));
-
     let original = format_order(raw_order.clone(), true, digits)?;
     let original_total = raw_value(original.get("raw_total")?)?;
+    // `formatOrder` sets the order's `summary` to the summary row's `totals` object itself, and
+    // `decorateCartTotals` then rewrites its `pending_difference` (total minus the requested
+    // returns minus the transactions): the embedded entity shares that object, so it shows the
+    // value worked out again, not the stored one (seen on Medusa 2.23.1 once a return was
+    // requested).
+    let summary = original.get("summary")?;
+    let pending = summary.get("pending_difference")?.clone();
+    let raw_pending = summary.get("raw_pending_difference")?.clone();
+    let totals = embedded
+        .get_mut("summary")?
+        .as_array_mut()?
+        .first_mut()?
+        .get_mut("totals")?
+        .as_object_mut()?;
+    totals.insert("pending_difference".into(), pending);
+    if totals.contains_key("raw_pending_difference") {
+        totals.insert("raw_pending_difference".into(), raw_pending);
+    }
+    let mut order_change = pick(&change.row, &ACTIVE_KEYS, &["requested_at"])?;
+    order_change.insert("order".into(), Value::Object(embedded));
 
     let mut calc = raw_order;
     let items = calc.get_mut("items")?.as_array_mut()?;
@@ -384,8 +412,14 @@ enum Ready {
 /// The return's 404 and the order change guard (`throwIfIsCancelled` on the order and the
 /// return, `throwIfOrderChangeIsNotActive`), then the change this port works on: the return's
 /// one active change, not confirmed, declined or canceled, which is also the order's only active
-/// change (the preview reads the order's), holding no `SHIPPING_ADD` and no soft-deleted action.
-async fn ready(db: &PgPool, return_id: &str, guard: Guard) -> Result<Ready, sqlx::Error> {
+/// change (the preview reads the order's), holding no `SHIPPING_ADD` action (and, when `strict`, no
+/// soft-deleted one).
+async fn ready(
+    db: &PgPool,
+    return_id: &str,
+    guard: Guard,
+    strict: bool,
+) -> Result<Ready, sqlx::Error> {
     let order_id = match returns::checked(db, return_id, guard).await? {
         Checked::Refused(res) => return Ok(Ready::Refused(res)),
         Checked::Active(order_id) if !order_id.is_empty() => order_id,
@@ -400,9 +434,10 @@ async fn ready(db: &PgPool, return_id: &str, guard: Guard) -> Result<Ready, sqlx
     };
     let plain: bool = sqlx::query_scalar(
         "select not exists (select 1 from order_change_action where order_change_id = $1 \
-           and (action = 'SHIPPING_ADD' or deleted_at is not null))",
+           and (action = 'SHIPPING_ADD' or ($2 and deleted_at is not null)))",
     )
     .bind(id)
+    .bind(strict)
     .fetch_one(db)
     .await?;
     Ok(if change.id == *id && plain {
@@ -643,7 +678,7 @@ async fn add(state: &Shared, parts: &Parts, body: &Bytes, id: &str, kind: Kind) 
         return Ok(None);
     }
     let db = &state.db;
-    let (order_id, change) = match ready(db, id, Guard::Change).await? {
+    let (order_id, change) = match ready(db, id, Guard::Change, false).await? {
         Ready::Refused(res) => return Ok(Some(res)),
         Ready::Decline => return Ok(None),
         Ready::Go(order_id, change) => (order_id, change),
@@ -792,14 +827,12 @@ async fn one_action(
         return Ok(None);
     }
     let db = &state.db;
-    let (order_id, change) = match ready(db, id, Guard::Change).await? {
+    let (order_id, change) = match ready(db, id, Guard::Change, false).await? {
         Ready::Refused(res) => return Ok(Some(res)),
         Ready::Decline => return Ok(None),
         Ready::Go(order_id, change) => (order_id, change),
     };
-    let Some(mut actions) = order_changes::actions(db, &change.id).await? else {
-        return Ok(None);
-    };
+    let mut actions = live_actions(db, &change.id).await?;
     let Some(index) = actions
         .iter()
         .position(|a| a.get("id").and_then(Value::as_str) == Some(action_id))
@@ -954,7 +987,7 @@ async fn update_return(state: &Shared, parts: &Parts, body: &Bytes, id: &str) ->
     let db = &state.db;
     // The workflow checks only the return (canceled) and its change; a canceled order is left
     // to Medusa.
-    let (order_id, change) = match ready(db, id, Guard::Change).await? {
+    let (order_id, change) = match ready(db, id, Guard::Change, false).await? {
         Ready::Refused(res) => {
             let order_refusal: bool = sqlx::query_scalar(
                 "select exists (select 1 from \"return\" r join \"order\" o on o.id = r.order_id \
@@ -1031,12 +1064,24 @@ async fn cancel(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer
         return Ok(None);
     }
     let db = &state.db;
-    let change = match ready(db, id, Guard::Change).await? {
+    let change = match ready(db, id, Guard::Change, true).await? {
         Ready::Refused(res) => return Ok(Some(res)),
         Ready::Decline => return Ok(None),
         Ready::Go(_, change) => change,
     };
     if change.change_type.as_deref() != Some("return_receive") {
+        return Ok(None);
+    }
+    // An action updated before loses its `return_id` in Medusa's cascade (seen on 2.23.1, cause
+    // not understood): Medusa's.
+    let updated: bool = sqlx::query_scalar(
+        "select exists (select 1 from order_change_action where order_change_id = $1 \
+           and updated_at <> created_at)",
+    )
+    .bind(&change.id)
+    .fetch_one(db)
+    .await?;
+    if updated {
         return Ok(None);
     }
     let at = now();

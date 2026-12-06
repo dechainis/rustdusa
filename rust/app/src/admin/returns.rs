@@ -745,7 +745,8 @@ pub async fn request(
 ///
 /// Ported for a change with no shipping method and a return with no items, shipping methods or
 /// transactions (the return's own cascade), none of them soft-deleted before; anything else goes
-/// to Medusa.
+/// to Medusa, and so does a change with an action updated before (Medusa's cascade then clears its
+/// `return_id`, see `rust/research/admin-return-writes.md`).
 async fn cancel_request(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
     let Some(events) = state.events.as_ref() else {
         return Ok(None);
@@ -767,7 +768,7 @@ async fn cancel_request(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -
     };
     let plain: bool = sqlx::query_scalar(
         "select not exists (select 1 from order_change_action where order_change_id = $1 \
-           and (action = 'SHIPPING_ADD' or deleted_at is not null)) \
+           and (action = 'SHIPPING_ADD' or deleted_at is not null or updated_at <> created_at)) \
          and not exists (select 1 from return_item where return_id = $2) \
          and not exists (select 1 from order_shipping where return_id = $2) \
          and not exists (select 1 from order_transaction where return_id = $2)",

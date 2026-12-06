@@ -10,7 +10,7 @@
 //! - missing ids: `400 invalid_data Invalid request: Field 'transaction_id' is required; Field
 //!   'step_id' is required` (each one present is left out);
 //! - an `action` (a string) that is neither: `400 invalid_data Invalid request: Expected:
-//!   'invoke, compensate' for field 'action', but got: '<lower-cased>'`.
+//!   'invoke, compensate' for field 'action', but got: '<the value sent>'`.
 //!
 //! A valid body always fails in Medusa 2.23.1 with the generic
 //! `500 unknown_error An unknown error occurred.`, writing nothing: an unregistered workflow
@@ -66,7 +66,7 @@ fn judge(body: &Map<String, Value>) -> Option<Outcome> {
         None => None,
         Some(Value::String(s)) => {
             let lower = s.to_lowercase();
-            (lower != "invoke" && lower != "compensate").then_some(lower)
+            (lower != "invoke" && lower != "compensate").then(|| s.clone())
         }
         Some(_) => return None,
     };
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(
             of(json!({"transaction_id": "t", "step_id": "s", "action": "Bogus"})),
             Some(Outcome::Invalid(
-                "Invalid request: Expected: 'invoke, compensate' for field 'action', but got: 'bogus'"
+                "Invalid request: Expected: 'invoke, compensate' for field 'action', but got: 'Bogus'"
                     .into()
             ))
         );
