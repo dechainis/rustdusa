@@ -1,0 +1,1 @@
+{"rules":[{"label":"Minimum quantity of items","field_type":"number","required":true,"disguised":true,"operators":[{"id":"eq","value":"eq","label":"Equals"}],"attribute":"buy_rules_min_quantity","attribute_label":"Minimum quantity of items","operator":"eq","operator_label":"Equals"}]}

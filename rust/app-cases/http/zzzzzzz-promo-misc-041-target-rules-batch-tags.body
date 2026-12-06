@@ -1,0 +1,1 @@
+{"created":[{"id":"prorul_[..]","description":null,"attribute":"items.product.tags.id","operator":"in","values":[{"value":"ptag_01M91CWE708F7EQVMXEMY9R8V1"},{"value":"ptag_01M91CWE70X0BMS99SG5VY0AEA"},{"value":"ptag_gone"}]}],"updated":[],"deleted":{"ids":[],"object":"promotion-rule","deleted":true}}

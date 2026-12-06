@@ -1,0 +1,1 @@
+{"created":[{"id":"prorul_[..]","description":null,"attribute":"region.id","operator":"in","values":[{"value":"reg_01M91AJXKQWFGN88T26093YWRB"},{"value":"reg_gone"}]}],"updated":[],"deleted":{"ids":[],"object":"promotion-rule","deleted":true}}

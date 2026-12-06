@@ -1,0 +1,1 @@
+{"rules":[{"label":"Currency Code","field_type":"select","required":true,"disguised":true,"hydrate":true,"operators":[{"id":"eq","value":"eq","label":"Equals"}],"attribute":"currency_code","attribute_label":"Currency Code","operator":"eq","operator_label":"Equals","values":[{"value":"eur","label":"Euro"}]}]}
