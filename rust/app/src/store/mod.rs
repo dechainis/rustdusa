@@ -2,6 +2,7 @@
 
 pub mod cart_actor;
 pub mod cart_complete;
+pub mod cart_depth;
 pub mod cart_items;
 pub mod cart_promotions;
 pub mod cart_shipping;

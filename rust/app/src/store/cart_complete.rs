@@ -10,8 +10,9 @@
 //! session `authorized`, a `payment` row, the collection `authorized`). The answer is
 //! `{ type: "order", order }`, read with the request's `fields`.
 //!
-//! Answered here, all in one transaction, for an anonymous request with no body and only
-//! `fields` on an open cart that:
+//! Answered here, all in one transaction, for a request with no credentials or a customer's token
+//! (the route does not read the actor), no body or a JSON one (the route does not read it), and
+//! only `fields`, on an open cart that:
 //! - has items, every one with a live variant and product, no tax line, adjustment, custom or
 //!   compare-at price, tax-exclusive, with a plain unit price and a whole quantity;
 //! - has shipping methods without tax lines or adjustments, of live options whose shipping
@@ -63,7 +64,7 @@ pub async fn complete(
             &json!({ "type": "invalid_data", "message": "request body could not be read" }),
         );
     };
-    let answer = if bytes.is_empty() {
+    let answer = if ignored_body(&parts.headers, &bytes) {
         let work = complete_cart(&state, &cart_id, &parts.headers, parts.uri.query());
         crate::locking::hold(
             &state.locking,
@@ -77,12 +78,33 @@ pub async fn complete(
     };
     let answer = match answer {
         Ok(Some(Outcome::Answer(res))) => return res,
-        Ok(Some(Outcome::Written)) => Ok(None),
+        Ok(Some(Outcome::Written)) => {
+            // The order is written: Medusa's route reads it, nothing to refuse.
+            let req = Request::from_parts(parts, Body::from(bytes));
+            return super::or_forward(&state, req, "complete cart", Ok(None)).await;
+        }
         Ok(None) => Ok(None),
         Err(e) => Err(e),
     };
     let req = Request::from_parts(parts, Body::from(bytes));
-    super::or_forward(&state, req, "complete cart", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::Complete,
+        req,
+        "complete cart",
+        answer,
+    )
+    .await
+}
+
+/// The route has no body validator and never reads the body: no body, or a JSON object the body
+/// parser takes, changes nothing.
+fn ignored_body(headers: &HeaderMap, body: &[u8]) -> bool {
+    let json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    body.is_empty() || json && serde_json::from_slice::<Value>(body).is_ok_and(|v| v.is_object())
 }
 
 enum Outcome {
@@ -111,8 +133,7 @@ async fn complete_cart(
     headers: &HeaderMap,
     query: Option<&str>,
 ) -> Result<Option<Outcome>, sqlx::Error> {
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    let anonymous = super::cart_actor::anonymous_or_customer(headers);
     let node = plain_query(query).and_then(|mut q| {
         let node = super::take_fields(&mut q, orders::RETRIEVE_CONFIG);
         q.is_empty().then_some(node)

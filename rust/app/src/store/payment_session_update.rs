@@ -18,15 +18,16 @@
 //!
 //! Answered here: both refusals, and the update of a system provider session whose `metadata`
 //! is `{}` or `NULL`, whose currency is lower case and whose amount a JavaScript number holds
-//! (so the amount and currency the update writes back are the same), for an anonymous request
-//! (no `Authorization`, no cookie) with a body of exactly `{ client_data: <object> }` and no query
-//! string (see [`fields_allowed`]). Other providers (their sessions live outside Postgres), other metadata,
-//! every body error and the rest go to Medusa.
+//! (so the amount and currency the update writes back are the same), for a request with no
+//! credentials or a customer's token (the route does not read the actor) with a body of exactly
+//! `{ client_data: <object> }` and no query string (see [`fields_allowed`]). Other providers (their
+//! sessions live outside Postgres), other metadata, and the rest go to Medusa; the body's 400s are
+//! [`super::cart_depth`]'s.
 
 use super::payment_collections::{
     SYSTEM_PROVIDER, collection, module_event, now, plain_request, prints_as, publish,
 };
-use super::{answerable, is_id, or_forward};
+use super::{answerable, is_id};
 use crate::{Shared, medusa_http};
 use axum::{
     body::Body,
@@ -62,7 +63,14 @@ pub async fn update(
     )
     .await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "update payment session", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::UpdateSession,
+        req,
+        "update payment session",
+        answer,
+    )
+    .await
 }
 
 /// Only the route's default fields are answered here. With `fields=id,payment_sessions.data`
@@ -93,7 +101,7 @@ async fn update_session(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let Some(node) = plain_request(state, headers, query) else {
+    let Some(node) = plain_request(state, headers, query, true) else {
         return Ok(None);
     };
     if !fields_allowed(query) {

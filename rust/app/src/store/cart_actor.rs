@@ -11,9 +11,7 @@
 //!
 //! `POST /store/carts/:id/customer` is `transferCartCustomerWorkflow`: [`transfer`].
 
-use super::{
-    answerable, cart_taxes, cart_update, carts, is_id, or_forward, plain_query, take_fields,
-};
+use super::{answerable, cart_taxes, cart_update, carts, is_id, plain_query, take_fields};
 use crate::{Shared, auth, events::Event, medusa_http};
 use axum::{
     body::Body,
@@ -41,10 +39,28 @@ pub fn actor(headers: &HeaderMap, secret: Option<&str>) -> Option<Actor> {
     if headers.contains_key(header::COOKIE) {
         return None;
     }
-    if !headers.contains_key(header::AUTHORIZATION) {
+    if !headers.contains_key(header::AUTHORIZATION) || not_a_token(headers) {
         return Some(Actor::Anonymous);
     }
     auth::bearer(headers, secret, "customer").map(|c| Actor::Customer(c.actor_id))
+}
+
+/// Whether the `Authorization` header can never give an auth context to
+/// `getAuthContextFromJwtToken`: no `<scheme> <token>` pair (`/(\S+)\s+(\S+)/`), a scheme other
+/// than `bearer`, or a token `jsonwebtoken` refuses as malformed before any key is tried (not
+/// three dot-separated parts). With `allowUnauthenticated`, the `/store` routes then go on as
+/// for no header at all.
+fn not_a_token(headers: &HeaderMap) -> bool {
+    let Some(Ok(value)) = headers.get(header::AUTHORIZATION).map(|v| v.to_str()) else {
+        return false;
+    };
+    let mut words = value.split_whitespace();
+    match (words.next(), words.next()) {
+        (Some(scheme), Some(token)) => {
+            !scheme.eq_ignore_ascii_case("bearer") || token.matches('.').count() != 2
+        }
+        _ => true,
+    }
 }
 
 /// For the cart routes that never read the actor: true for an anonymous request or one with a
@@ -83,7 +99,14 @@ pub async fn transfer(
     let work = transfer_cart(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
     let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "transfer cart", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::Customer,
+        req,
+        "transfer cart",
+        answer,
+    )
+    .await
 }
 
 /// `POST /store/carts/:id/customer`: `authenticate("customer", ["session", "bearer"])` (no
@@ -262,6 +285,11 @@ mod tests {
         let mut h = HeaderMap::new();
         assert!(matches!(actor(&h, Some("s")), Some(Actor::Anonymous)));
         h.insert(header::AUTHORIZATION, "Bearer nope".parse().unwrap());
+        assert!(
+            matches!(actor(&h, Some("s")), Some(Actor::Anonymous)),
+            "a malformed token is no token"
+        );
+        h.insert(header::AUTHORIZATION, "Bearer a.b.c".parse().unwrap());
         assert!(actor(&h, Some("s")).is_none(), "a bad token goes to Medusa");
         let mut c = HeaderMap::new();
         c.insert(header::COOKIE, "connect.sid=x".parse().unwrap());
