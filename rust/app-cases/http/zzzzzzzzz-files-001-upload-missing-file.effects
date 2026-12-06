@@ -33,6 +33,7 @@ db
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
++ cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,cus_01M91E1KFA7PM9ZC9KEV86NZNA,sc_01M91AJXH3YB8SKXKYH28J7ZC4,ana@example.com,eur,,,,"[..]+00","[..]+00",,,)
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,cus_01M91E1KFA7PM9ZC9KEV86NZNA,sc_01M91AJXH3YB8SKXKYH28J7ZC4,ana@example.com,eur,,,,"[..]+00","[..]+00",,,)
 + cart	(cart_[..],reg_01M91AJXKQWFGN88T26093YWRB,cus_01M91E1KFA7PM9ZC9KEV86NZNA,sc_01M91AJXH3YB8SKXKYH28J7ZC4,ana@example.com,eur,,,,"[..]+00","[..]+00",,,)
@@ -327,7 +328,7 @@ db
 + promotion_rule_value	(prorulval_[..],prorul_[..],reg_gone,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],sc_01M91AJXH3YB8SKXKYH28J7ZC4,"[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + refund	(ref_[..],5,"{""value"": ""5"", ""precision"": 20}",pay_01M91E1PDBV3GQCGMRQ3W35JVY,"[..]+00","[..]+00",,user_01M91E8Z20GNMDARKSGSYNG40N,,,scratched,succeeded,)
 + refund_reason	(refr_01M91AJQ2D0QMHQDCY5XNK2Q23,"Shipping problem","Refund due to lost, delayed, or misdelivered shipment",,"[..]+00","[..]+00",,shipping_issue)
@@ -483,6 +484,7 @@ event {"name":"cart.cart.created","data":{"id":"cart_[..]"},"metadata":{"source"
 event {"name":"cart.cart.created","data":{"id":"cart_[..]"},"metadata":{"source":"cart","object":"cart","action":"created","grouped":true}}
 event {"name":"cart.cart.created","data":{"id":"cart_[..]"},"metadata":{"source":"cart","object":"cart","action":"created","grouped":true}}
 event {"name":"cart.cart.created","data":{"id":"cart_[..]"},"metadata":{"source":"cart","object":"cart","action":"created","grouped":true}}
+event {"name":"cart.cart.created","data":{"id":"cart_[..]"},"metadata":{"source":"cart","object":"cart","action":"created","grouped":true}}
 event {"name":"cart.cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
 event {"name":"cart.cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
 event {"name":"cart.cart.updated","data":{"id":"cart_01M91E1KN9NF7RH9B1PHC4VJXA"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
@@ -504,6 +506,7 @@ event {"name":"cart.cart.updated","data":{"id":"cart_01M9288E77MDW18DWQ8K5ME63J"
 event {"name":"cart.cart.updated","data":{"id":"cart_01M9288E77MDW18DWQ8K5ME63J"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
 event {"name":"cart.cart.updated","data":{"id":"cart_01M9288E77MDW18DWQ8K5ME63J"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
 event {"name":"cart.cart.updated","data":{"id":"cart_01M9288E77MDW18DWQ8K5ME63J"},"metadata":{"source":"cart","object":"cart","action":"updated","grouped":true}}
+event {"name":"cart.created","data":{"id":"cart_[..]"},"metadata":{"grouped":true}}
 event {"name":"cart.created","data":{"id":"cart_[..]"},"metadata":{"grouped":true}}
 event {"name":"cart.created","data":{"id":"cart_[..]"},"metadata":{"grouped":true}}
 event {"name":"cart.created","data":{"id":"cart_[..]"},"metadata":{"grouped":true}}

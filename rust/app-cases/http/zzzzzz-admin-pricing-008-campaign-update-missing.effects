@@ -147,7 +147,7 @@ db
 + promotion_campaign_budget	(probudg_[..],spend,procamp_[..],500,"{""value"": ""500"", ""precision"": 20}",0,"{""value"": ""0"", ""precision"": 20}","[..]+00","[..]+00",,eur,)
 + promotion_campaign_budget	(probudg_[..],usage,procamp_[..],100,"{""value"": ""100"", ""precision"": 20}",0,"{""value"": ""0"", ""precision"": 20}","[..]+00","[..]+00",,,)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + stock_location	(sloc_[..],"[..]+00","[..]+00",,"Lima Warehouse",laddr_[..],"{""dock"": 2, ""zone"": ""east""}")
 + stock_location	(sloc_[..],"[..]+00","[..]+00",,Overflow,,)

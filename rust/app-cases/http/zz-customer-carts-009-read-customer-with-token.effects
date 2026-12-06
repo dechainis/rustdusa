@@ -62,7 +62,7 @@ db
 + product_category	(pcat_01M91CWE83TBYM0GV2J1HC0F8H,Bottoms,"",bottoms,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE83TBYM0GV2J1HC0F8H,t,f,1,pcat_01M91CWE7WPV45C3WCW600M6NH,"[..]+00","[..]+00",,,)
 + product_category	(pcat_01M91CWE8A274C465H2KH7AP35,"Long sleeves","",long-sleeves,pcat_01M91CWE7WPV45C3WCW600M6NH.pcat_01M91CWE839028JHZHB2SMF4TX.pcat_01M91CWE8A274C465H2KH7AP35,t,f,0,pcat_01M91CWE839028JHZHB2SMF4TX,"[..]+00","[..]+00",,,)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 - Second line with ""quotes"" and ünïcödé.",,Accessory,,gift-wrap,WRAP-WHITE,,White,,t,t,f,,,2.75,"{""value"": ""2.75"", ""precision"": 20}",{},"[..]+00","[..]+00",,ptyp_01M91CWE7DD0BGHWFMZWBQD6JN,f,f)
 - cart	(cart_01M91E1KN9NF7RH9B1PHC4VJXA,reg_01M91AJXKQWFGN88T26093YWRB,,sc_01M91AJXH3YB8SKXKYH28J7ZC4,,eur,,,,"[..]+00","[..]+00",,,)

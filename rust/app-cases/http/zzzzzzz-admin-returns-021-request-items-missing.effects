@@ -250,7 +250,7 @@ db
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + region	(reg_[..],Andes,pen,"{""a"": 1}","[..]+00","[..]+00",,f)
 + region	(reg_[..],Island,usd,,"[..]+00","[..]+00",,t)

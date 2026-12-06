@@ -238,7 +238,7 @@ db
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + promotion_rule_value	(prorulval_[..],prorul_[..],eur,"[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + sales_channel	(sc_[..],Andes,Highlands,t,"{""tier"": 1}","[..]+00","[..]+00",)
 + sales_channel	(sc_[..],Costa,,f,,"[..]+00","[..]+00",)
