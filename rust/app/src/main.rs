@@ -1132,6 +1132,15 @@ fn router(state: Shared) -> Router {
             "/admin/claims/{id}/outbound/shipping-method/{action_id}",
             axum::routing::any(admin::claims::outbound_shipping_action),
         )
+        // admin workflow executions: async step results (batch 6)
+        .route(
+            "/admin/workflows-executions/{workflow_id}/steps/success",
+            write("POST", admin::workflow_execution_writes::step),
+        )
+        .route(
+            "/admin/workflows-executions/{workflow_id}/steps/failure",
+            write("POST", admin::workflow_execution_writes::step),
+        )
         .fallback(forward)
         .with_state(state)
 }

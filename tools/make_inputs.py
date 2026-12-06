@@ -2508,3 +2508,45 @@ write("zzzzzzzz-claims.jsonl", [
     ("claim items missing query", "POST", cm + "/claim-items?fields=id", ORDERS_ADMIN, {"items": []}),
     ("claim items missing no token", "POST", cm + "/claim-items", {}, {"items": []}),
 ])
+
+# --- Batch 6: returns past their refusals, workflow execution step results ---------------------
+# The happy paths of the return order change routes (request, receive and dismiss items, their
+# action updates and removals, the return's update, the receive's cancel) need a fulfilled order
+# with a return made in the same run: scenarios/admin-return-writes.json. Here: the refusals the
+# new handlers keep, and the workflow engine's step routes.
+rm = "/admin/returns/return_missing"
+wf = "/admin/workflows-executions"
+write("zzzzzzzz-returns-workflows.jsonl", [
+    ("return update missing", "POST", rm, ORDERS_ADMIN, {"no_notification": True}),
+    ("return update metadata missing", "POST", rm, ORDERS_ADMIN, {"metadata": {"a": 1}}),
+    ("return request items missing", "POST", rm + "/request-items", ORDERS_ADMIN,
+     {"items": [{"id": "ordli_1", "quantity": 1}]}),
+    ("return receive items missing", "POST", rm + "/receive-items", ORDERS_ADMIN,
+     {"items": [{"id": "ordli_1", "quantity": 1, "internal_note": "n"}]}),
+    ("return dismiss items missing", "POST", rm + "/dismiss-items", ORDERS_ADMIN,
+     {"items": [{"id": "ordli_1", "quantity": 1}]}),
+    ("return update request item missing", "POST", rm + "/request-items/ordchact_1", ORDERS_ADMIN,
+     {"internal_note": "n"}),
+    ("return remove dismiss item missing", "DELETE", rm + "/dismiss-items/ordchact_1", ORDERS_ADMIN, None),
+    ("return cancel receive missing", "DELETE", rm + "/receive", ORDERS_ADMIN, None),
+    ("step success empty", "POST", wf + "/delete-products/steps/success", ORDERS_ADMIN, {}),
+    ("step success no step", "POST", wf + "/delete-products/steps/success", ORDERS_ADMIN,
+     {"transaction_id": "t1"}),
+    ("step success bad action", "POST", wf + "/delete-products/steps/success", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1", "action": "Retry"}),
+    ("step success unknown transaction", "POST", wf + "/delete-products/steps/success", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1", "response": {"ok": True}}),
+    ("step success unknown workflow", "POST", wf + "/no-such-workflow/steps/success", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1"}),
+    ("step success unknown key", "POST", wf + "/delete-products/steps/success", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1", "x": 1}),
+    ("step success no token", "POST", wf + "/delete-products/steps/success", {},
+     {"transaction_id": "t1", "step_id": "s1"}),
+    ("step failure compensate", "POST", wf + "/delete-products/steps/failure", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1", "action": "COMPENSATE", "compensate_input": [1]}),
+    ("step failure no transaction", "POST", wf + "/delete-products/steps/failure", ORDERS_ADMIN,
+     {"step_id": "s1"}),
+    ("step failure query", "POST", wf + "/delete-products/steps/failure?fields=id", ORDERS_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1"}),
+    ("workflow run unknown", "POST", wf + "/no-such-workflow/run", ORDERS_ADMIN, {}),
+])

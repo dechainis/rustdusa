@@ -1,0 +1,608 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 4,
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "create cart",
+   "method": "POST",
+   "path": "/store/carts",
+   "body": {
+    "region_id": "${region}"
+   },
+   "capture": {
+    "cart": "cart.id"
+   }
+  },
+  {
+   "name": "add item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 3
+   }
+  },
+  {
+   "name": "email and addresses",
+   "method": "POST",
+   "path": "/store/carts/${cart}",
+   "body": {
+    "email": "checkout@example.com",
+    "shipping_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de",
+     "phone": "+49 30 000000"
+    },
+    "billing_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de"
+    }
+   }
+  },
+  {
+   "name": "admin login",
+   "method": "POST",
+   "path": "/auth/user/emailpass",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   }
+  },
+  {
+   "name": "a shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "option": "shipping_options.0.id"
+   }
+  },
+  {
+   "name": "choose a method",
+   "method": "POST",
+   "path": "/store/carts/${cart}/shipping-methods",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "create payment collection",
+   "method": "POST",
+   "path": "/store/payment-collections",
+   "body": {
+    "cart_id": "${cart}"
+   },
+   "capture": {
+    "collection": "payment_collection.id"
+   }
+  },
+  {
+   "name": "create payment session",
+   "method": "POST",
+   "path": "/store/payment-collections/${collection}/payment-sessions",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "complete",
+   "method": "POST",
+   "path": "/store/carts/${cart}/complete",
+   "capture": {
+    "order": "order.id",
+    "item_a": "order.items.0.id"
+   }
+  },
+  {
+   "name": "fulfill the order",
+   "method": "POST",
+   "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "a return reason",
+   "method": "POST",
+   "path": "/admin/return-reasons",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "value": "too-big",
+    "label": "Too big"
+   },
+   "capture": {
+    "reason": "return_reason.id"
+   }
+  },
+  {
+   "name": "begin a return",
+   "method": "POST",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "description": "by phone"
+   },
+   "capture": {
+    "ret": "return.id"
+   }
+  },
+  {
+   "name": "request an item not in the order",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "ordli_missing",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "request with an unknown reason",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "reason_id": "rr_missing"
+     }
+    ]
+   }
+  },
+  {
+   "name": "request more than fulfilled",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 5
+     }
+    ]
+   }
+  },
+  {
+   "name": "request an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "scratched"
+     }
+    ]
+   },
+   "capture": {
+    "act_a": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "request more with a reason",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "reason_id": "${reason}",
+      "description": "big",
+      "metadata": {
+       "m": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "update the return",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "metadata": {
+     "k": "v"
+    },
+    "no_notification": true
+   }
+  },
+  {
+   "name": "update the return's metadata again: left to Medusa",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "metadata": {
+     "k2": "v2"
+    }
+   }
+  },
+  {
+   "name": "update an item request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 2,
+    "internal_note": "dented"
+   }
+  },
+  {
+   "name": "the preview after the update",
+   "method": "POST",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "no_notification": false
+   }
+  },
+  {
+   "name": "update past what was fulfilled",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 3,
+    "internal_note": "x"
+   }
+  },
+  {
+   "name": "update a missing action",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/ordchact_missing",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "x"
+   }
+  },
+  {
+   "name": "remove an item request",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/request-items/${act_a}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "request it again",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm the request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "request items once confirmed",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "begin receiving",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "description": "at the desk"
+   }
+  },
+  {
+   "name": "receive an item not in the return",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "ordli_missing",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "receive more than requested",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "request items on a receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "receive an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   },
+   "capture": {
+    "recv": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "dismiss an item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/dismiss-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1,
+      "internal_note": "broken"
+     }
+    ]
+   }
+  },
+  {
+   "name": "update the received item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "ok"
+   }
+  },
+  {
+   "name": "update the received quantity only: left to Medusa",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "quantity": 1
+   }
+  },
+  {
+   "name": "cancel the receive",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the receive again",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin receiving again",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "receive two units",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2
+     }
+    ]
+   },
+   "capture": {
+    "recv2": "order_preview.items.0.actions.0.id"
+   }
+  },
+  {
+   "name": "update the received units",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items/${recv2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "ok",
+    "quantity": 1
+   }
+  },
+  {
+   "name": "update the first receive's request item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items/${recv}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "internal_note": "x"
+   }
+  },
+  {
+   "name": "remove the received units",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive-items/${recv2}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "dismiss a unit",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/dismiss-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "cancel the receive with a removed item: left to Medusa",
+   "method": "DELETE",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the return",
+   "method": "GET",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}

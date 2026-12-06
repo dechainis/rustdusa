@@ -35,6 +35,7 @@ pub mod payments;
 pub mod reason_writes;
 pub mod region_writes;
 pub mod regions;
+pub mod return_writes;
 pub mod returns;
 pub mod sales_channels;
 pub mod settings_writes;
@@ -49,6 +50,7 @@ pub mod translations;
 pub mod user_writes;
 pub mod users;
 pub mod users_writes;
+pub mod workflow_execution_writes;
 pub mod workflow_executions;
 pub mod writes;
 

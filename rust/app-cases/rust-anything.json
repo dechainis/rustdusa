@@ -1817,6 +1817,25 @@
     "zzzzzzzz-claims-040-update-outbound-shipping-missing",
     "zzzzzzzz-claims-041-remove-outbound-shipping-missing",
     "zzzzzzzz-claims-042-claim-items-missing-query",
-    "zzzzzzzz-claims-043-claim-items-missing-no-token"
+    "zzzzzzzz-claims-043-claim-items-missing-no-token",
+    "zzzzzzzz-returns-workflows-001-return-update-missing",
+    "zzzzzzzz-returns-workflows-002-return-update-metadata-missing",
+    "zzzzzzzz-returns-workflows-003-return-request-items-missing",
+    "zzzzzzzz-returns-workflows-004-return-receive-items-missing",
+    "zzzzzzzz-returns-workflows-005-return-dismiss-items-missing",
+    "zzzzzzzz-returns-workflows-006-return-update-request-item-missing",
+    "zzzzzzzz-returns-workflows-007-return-remove-dismiss-item-missing",
+    "zzzzzzzz-returns-workflows-008-return-cancel-receive-missing",
+    "zzzzzzzz-returns-workflows-009-step-success-empty",
+    "zzzzzzzz-returns-workflows-010-step-success-no-step",
+    "zzzzzzzz-returns-workflows-011-step-success-bad-action",
+    "zzzzzzzz-returns-workflows-012-step-success-unknown-transaction",
+    "zzzzzzzz-returns-workflows-013-step-success-unknown-workflow",
+    "zzzzzzzz-returns-workflows-014-step-success-unknown-key",
+    "zzzzzzzz-returns-workflows-015-step-success-no-token",
+    "zzzzzzzz-returns-workflows-016-step-failure-compensate",
+    "zzzzzzzz-returns-workflows-017-step-failure-no-transaction",
+    "zzzzzzzz-returns-workflows-018-step-failure-query",
+    "zzzzzzzz-returns-workflows-019-workflow-run-unknown"
   ]
 }
