@@ -5,7 +5,7 @@
 //! - [`zod`]: the body validation of `validateAndTransformBody` for the nested schemas these
 //!   routes use (addresses, item lists with a refinement), so that their 400s are answered here.
 //! - [`update_draft`]: the success of `POST /admin/draft-orders/:id` (`updateDraftOrderWorkflow`)
-//!   for `email`, `metadata`, `customer_id` and `sales_channel_id`.
+//!   for one of `email`, `metadata`, `customer_id` or `sales_channel_id`.
 //! - [`convert_draft`]: the success of `POST /admin/draft-orders/:id/convert-to-order`
 //!   (`convertDraftOrderWorkflow`) for a draft with no item and no shipping method.
 //!
@@ -574,7 +574,7 @@ fn plain_string(v: &Value) -> Option<String> {
 }
 
 /// `updateDraftOrderWorkflow` for a body of `email`, `metadata` (a non-empty object),
-/// `customer_id` and `sales_channel_id`, each different from the stored value, on a `draft`
+/// `customer_id` or `sales_channel_id` (one property: several changes get unstable orderings), different from the stored value, on a `draft`
 /// with no active change: `updateOrders` (the metadata merged), one confirmed `update_order`
 /// change per property in the workflow's order (customer, email, sales channel, metadata; `new`
 /// the updated order's value), `order.updated`, then the preview (read and dropped: the route
@@ -688,6 +688,12 @@ pub(crate) async fn update_draft(
                 new: written.clone(),
             });
             new_metadata = Some(written);
+        }
+        // `registerOrderChange_` creates several changes (and their actions) in one call: which
+        // action gets which `ordering` against which id is not stable between runs (seen on the
+        // scenario). One property per request only.
+        if changes.len() != 1 {
+            return Ok(None);
         }
         let at = now();
         let mut tx = state.db.begin().await?;

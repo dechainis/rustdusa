@@ -140,7 +140,7 @@
       }
     },
     {
-      "name": "update a: metadata and customer",
+      "name": "update a: metadata",
       "method": "POST",
       "path": "/admin/draft-orders/${da}",
       "headers": {
@@ -150,7 +150,17 @@
         "metadata": {
           "n": 2,
           "tag": "x"
-        },
+        }
+      }
+    },
+    {
+      "name": "update a: customer",
+      "method": "POST",
+      "path": "/admin/draft-orders/${da}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
         "customer_id": "${customer}"
       }
     },

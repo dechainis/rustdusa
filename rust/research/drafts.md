@@ -91,11 +91,16 @@ found or created. With an address the calculated shipping prices and the tax lin
 with a new locale the translations. `order.updated`, then `previewOrderChangeStep` (read, its
 result dropped: the route answers `query.graph` of the order with the request's fields).
 
-Answered: `email`, `customer_id`, `sales_channel_id` (non-empty strings) and `metadata` (a
-non-empty object), each different from the stored value, on a `draft` with no active change (the
+Answered: one of `email`, `customer_id`, `sales_channel_id` (non-empty strings) or `metadata` (a
+non-empty object), different from the stored value, on a `draft` with no active change (the
 preview is then the order itself: nothing that can throw), whose answer the order reader reads
 (checked before writing). Left to Medusa: addresses, `locale`, `metadata: null` or `{}`, a value
-equal to the stored one (Medusa still records a change), an active change.
+equal to the stored one (Medusa still records a change), an active change, and several changed
+properties at once: `registerOrderChange_` creates the changes and their actions in one call, and
+which action gets which `ordering` against which id differs between runs (seen on the scenario:
+customer and metadata swapped their orderings on one run of two). The same applies to the order
+update's email-plus-metadata body in `order_lifecycle.rs` (answered there since batch 4, not
+changed here: to look at).
 
 ## `POST /admin/draft-orders/:id/convert-to-order` (`convertDraftOrderWorkflow`)
 
