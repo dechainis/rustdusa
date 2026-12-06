@@ -1070,9 +1070,53 @@ fn router(state: Shared) -> Router {
             "/admin/price-lists/{id}/prices",
             read(admin_pricing::price_list_prices::list),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/layouts/{zone}/configuration",
-            read(admin::misc_reads::layout_configuration),
+            axum::routing::any(admin::settings_reads::layout),
+        )
+        // admin settings reads: views, property labels, index, translation entities
+        .route(
+            "/admin/views/entities",
+            read(admin::settings_reads::view_configurations),
+        )
+        .route(
+            "/admin/views/{entity}/columns",
+            read(admin::settings_reads::view_configurations),
+        )
+        // ported: GET, POST
+        .route(
+            "/admin/views/{entity}/configurations",
+            axum::routing::any(admin::settings_reads::view_configurations_list),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/views/{entity}/configurations/{id}",
+            axum::routing::any(admin::settings_reads::view_configurations),
+        )
+        // ported: GET, POST
+        .route(
+            "/admin/property-labels",
+            axum::routing::any(admin::settings_reads::view_configurations_list),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/property-labels/{id}",
+            axum::routing::any(admin::settings_reads::view_configurations),
+        )
+        .route("/admin/index/details", read(admin::settings_reads::index))
+        .route(
+            "/admin/index/sync",
+            write("POST", admin::settings_reads::index),
+        )
+        .route(
+            "/admin/translations/entities",
+            read(admin::settings_reads::translation_entities),
+        )
+        .route("/admin/audit-logs", read(admin::settings_reads::audit_logs))
+        .route(
+            "/admin/audit-logs/{id}",
+            read(admin::settings_reads::audit_logs),
         )
         // admin claims
         .route(

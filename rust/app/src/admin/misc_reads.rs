@@ -49,7 +49,7 @@ const LAYOUT_FIELDS: [&str; 8] = [
 
 /// The zone of `/admin/layouts/<zone>/configuration`, read from the raw path: plain characters
 /// only, so no two decoders have to agree.
-fn zone_of(path: &str) -> Option<&str> {
+pub(crate) fn zone_of(path: &str) -> Option<&str> {
     let zone = path
         .strip_prefix("/admin/layouts/")?
         .strip_suffix("/configuration")?;
@@ -75,7 +75,7 @@ pub async fn layout_configuration(State(state): State<Shared>, req: Request<Body
     or_forward(&state, req, "layout configuration", answer).await
 }
 
-async fn configurations(
+pub(crate) async fn configurations(
     state: &Shared,
     zone: &str,
     user_id: &str,

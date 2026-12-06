@@ -2981,3 +2981,95 @@ write("zzzzzzzz-rbac.jsonl", [
     ("user role other method", "POST", "/admin/users/${USER}/roles/role_missing", ADMIN, {}),
     ("me permissions post", "POST", "/rbac/me/permissions", ADMIN, {}),
 ])
+
+# Settings-like admin routes behind feature flags or optional modules, and the layout writes
+# (rust/app/src/admin/settings_reads.rs). Named zzzzzzzz- to record after every other file. The
+# reference Medusa runs with its default configuration: the `view_configurations` flag is off
+# (views and property labels answer 404), the index and audit modules are not installed. The
+# layout writes use zones of their own (`s8.*`), so no other file's layouts matter.
+SR_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+vw = "/admin/views/orders"
+pl = "/admin/property-labels"
+ly = "/admin/layouts"
+write("zzzzzzzz-admin-settings.jsonl", [
+    # Views: the view_configurations flag is off
+    ("views entities", "GET", "/admin/views/entities", SR_ADMIN, None),
+    ("views columns", "GET", f"{vw}/columns", SR_ADMIN, None),
+    ("views columns query", "GET", f"{vw}/columns?fields=id", SR_ADMIN, None),
+    ("views configurations", "GET", f"{vw}/configurations", SR_ADMIN, None),
+    ("views configuration one", "GET", f"{vw}/configurations/vconf_missing", SR_ADMIN, None),
+    ("views configuration active", "GET", f"{vw}/configurations/active", SR_ADMIN, None),
+    ("views create", "POST", f"{vw}/configurations", SR_ADMIN,
+     {"name": "Mine", "configuration": {"visible_columns": ["id"], "column_order": ["id"]}}),
+    ("views update", "POST", f"{vw}/configurations/vconf_missing", SR_ADMIN, {"name": "Other"}),
+    ("views set active", "POST", f"{vw}/configurations/active", SR_ADMIN, {"view_configuration_id": None}),
+    ("views delete", "DELETE", f"{vw}/configurations/vconf_missing", SR_ADMIN, None),
+    ("views create empty body", "POST", f"{vw}/configurations", SR_ADMIN, {}),
+    ("views no token", "GET", f"{vw}/configurations", {}, None),
+    ("views create no token", "POST", f"{vw}/configurations", {}, {"name": "x"}),
+    # Property labels: the same flag
+    ("property labels", "GET", pl, SR_ADMIN, None),
+    ("property labels query", "GET", f"{pl}?limit=5&entity=product", SR_ADMIN, None),
+    ("property label one", "GET", f"{pl}/plabel_missing", SR_ADMIN, None),
+    ("property label create", "POST", pl, SR_ADMIN, {"entity": "product", "property": "title", "label": "Name"}),
+    ("property label update", "POST", f"{pl}/plabel_missing", SR_ADMIN, {"label": "Other"}),
+    ("property label delete", "DELETE", f"{pl}/plabel_missing", SR_ADMIN, None),
+    ("property labels batch", "POST", f"{pl}/batch", SR_ADMIN, {"create": [], "update": [], "delete": []}),
+    ("property labels no token", "GET", pl, {}, None),
+    # The index module is not installed
+    ("index details", "GET", "/admin/index/details", SR_ADMIN, None),
+    ("index details query", "GET", "/admin/index/details?x=1", SR_ADMIN, None),
+    ("index sync", "POST", "/admin/index/sync", SR_ADMIN, {"strategy": "full"}),
+    ("index sync empty body", "POST", "/admin/index/sync", SR_ADMIN, {}),
+    ("index details no token", "GET", "/admin/index/details", {}, None),
+    # The audit module is not installed
+    ("audit logs", "GET", "/admin/audit-logs", SR_ADMIN, None),
+    ("audit log one", "GET", "/admin/audit-logs/alog_missing", SR_ADMIN, None),
+    ("audit logs no token", "GET", "/admin/audit-logs", {}, None),
+    # Layout writes
+    ("layout personal set", "POST", f"{ly}/s8.orders/configuration", SR_ADMIN,
+     {"configuration": {"widgets": {"summary": {"hidden": True, "order": 2}, "notes": {"section": "side"}}}}),
+    ("layout personal replace", "POST", f"{ly}/s8.orders/configuration", SR_ADMIN,
+     {"is_default": False, "configuration": {"widgets": {"notes": {"order": -1, "hidden": False}}}}),
+    ("layout default set", "POST", f"{ly}/s8.orders/configuration", SR_ADMIN,
+     {"is_default": True, "configuration": {"widgets": {}}}),
+    ("layout after default", "GET", f"{ly}/s8.orders/configuration", SR_ADMIN, None),
+    ("layout default replace", "POST", f"{ly}/s8.orders/configuration", SR_ADMIN,
+     {"is_default": True, "configuration": {"widgets": {"activity": {"section": "main", "order": 10}}}}),
+    ("layout default other zone", "POST", f"{ly}/s8.details/configuration", SR_ADMIN,
+     {"is_default": True, "configuration": {"widgets": {"x": {}}}}),
+    ("layout clear", "DELETE", f"{ly}/s8.orders/configuration", SR_ADMIN, None),
+    ("layout after clear", "GET", f"{ly}/s8.orders/configuration", SR_ADMIN, None),
+    ("layout clear again", "DELETE", f"{ly}/s8.orders/configuration", SR_ADMIN, None),
+    ("layout clear never set", "DELETE", f"{ly}/s8.none/configuration", SR_ADMIN, None),
+    ("layout personal after clear", "POST", f"{ly}/s8.orders/configuration", SR_ADMIN,
+     {"configuration": {"widgets": {"summary": {"hidden": False}}}}),
+    ("layout after personal", "GET", f"{ly}/s8.orders/configuration", SR_ADMIN, None),
+    ("layout unknown key ignored", "POST", f"{ly}/s8.keys/configuration", SR_ADMIN,
+     {"configuration": {"widgets": {"a": {"hidden": True, "color": "red"}}, "extra": 1}, "other": True}),
+    ("layout fraction order", "POST", f"{ly}/s8.frac/configuration", SR_ADMIN,
+     {"configuration": {"widgets": {"a": {"order": 1.5}}}}),
+    ("layout no configuration", "POST", f"{ly}/s8.bad/configuration", SR_ADMIN, {"is_default": True}),
+    ("layout bad widget", "POST", f"{ly}/s8.bad/configuration", SR_ADMIN,
+     {"configuration": {"widgets": {"a": {"hidden": "yes"}}}}),
+    ("layout query", "POST", f"{ly}/s8.bad/configuration?fields=id", SR_ADMIN, {"configuration": {"widgets": {}}}),
+    ("layout set no token", "POST", f"{ly}/s8.bad/configuration", {}, {"configuration": {"widgets": {}}}),
+    ("layout clear no token", "DELETE", f"{ly}/s8.bad/configuration", {}, None),
+    # Translations
+    ("translation entities unknown type", "GET", "/admin/translations/entities?type=nope", SR_ADMIN, None),
+    ("translation entities unknown type page", "GET", "/admin/translations/entities?type=nope&limit=5",
+     SR_ADMIN, None),
+    ("translation entities tags", "GET", "/admin/translations/entities?type=product_tag", SR_ADMIN, None),
+    ("translation entities no type", "GET", "/admin/translations/entities", SR_ADMIN, None),
+    ("translation settings", "GET", "/admin/translations/settings", SR_ADMIN, None),
+    ("translation statistics", "GET", "/admin/translations/statistics?locales=fr-FR&entity_types=product_tag",
+     SR_ADMIN, None),
+    # Left to Medusa: what depends on Medusa's configuration or the search module's code-defined
+    # indexes. `GET /admin/modules` lists the module keys in an order that changes between runs:
+    # left out.
+    ("feature flags", "GET", "/admin/feature-flags", SR_ADMIN, None),
+    ("plugins", "GET", "/admin/plugins", SR_ADMIN, None),
+    ("search", "GET", "/admin/search?q=shorts&entity=product", SR_ADMIN, None),
+    ("search indexes", "GET", "/admin/search-indexes", SR_ADMIN, None),
+    ("search index delete", "DELETE", "/admin/search-indexes/product", SR_ADMIN, None),
+])

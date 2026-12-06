@@ -44,6 +44,21 @@ impl Upstream {
         }
     }
 
+    /// A GET rustdusa makes to Medusa itself (not a forwarded request, so not logged as a
+    /// fallback): its JSON answer, or `None` on any error or a status other than 200.
+    pub async fn get_json(&self, path: &str) -> Option<serde_json::Value> {
+        let res = self
+            .client
+            .get(format!("{}{}", self.base, path))
+            .send()
+            .await
+            .ok()?;
+        if res.status() != StatusCode::OK {
+            return None;
+        }
+        serde_json::from_slice(&res.bytes().await.ok()?).ok()
+    }
+
     async fn try_forward(
         &self,
         req: Request<Body>,
