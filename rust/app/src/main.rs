@@ -249,11 +249,10 @@ fn router(state: Shared) -> Router {
                 admin_inventory::locations::create,
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/stock-locations/{id}",
-            read(admin::retrieve_route(
-                &admin::stock_locations::STOCK_LOCATIONS,
-            )),
+            axum::routing::any(admin_inventory::location_writes::location),
         )
         .route(
             "/admin/api-keys",
@@ -284,7 +283,7 @@ fn router(state: Shared) -> Router {
                 admin::tax_writes::create_region,
             ),
         )
-        // ported: GET, DELETE
+        // ported: GET, POST, DELETE
         .route(
             "/admin/tax-regions/{id}",
             axum::routing::any(admin::tax_writes::region),
@@ -610,7 +609,11 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/inventory-items/{id}/location-levels",
-            write("POST", admin_inventory::levels::create),
+            read_write(
+                admin_inventory::location_writes::levels,
+                "POST",
+                admin_inventory::levels::create,
+            ),
         )
         // ported: POST, DELETE
         .route(
@@ -619,15 +622,21 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/reservations",
-            read(admin_inventory::reservations::list),
+            read_write(
+                admin_inventory::reservations::list,
+                "POST",
+                admin_inventory::reservation_writes::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/reservations/{id}",
-            read(admin_inventory::reservations::retrieve),
+            axum::routing::any(admin_inventory::reservation_writes::reservation),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/fulfillment-sets/{id}/service-zones/{zone_id}",
-            read(admin_inventory::service_zones::retrieve),
+            axum::routing::any(admin::fulfillment_set_writes::zone),
         )
         .route(
             "/admin/products",
@@ -780,13 +789,45 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/shipping-options",
-            read(admin_customers::list(&admin_customers::SHIPPING_OPTIONS)),
+            read_write(
+                admin_customers::list(&admin_customers::SHIPPING_OPTIONS),
+                "POST",
+                admin::shipping_option_writes::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/shipping-options/{id}",
-            read(admin_customers::retrieve(
-                &admin_customers::SHIPPING_OPTIONS,
-            )),
+            axum::routing::any(admin::shipping_option_writes::option),
+        )
+        // stock locations, fulfillment sets, shipping options, reservations (batch 5)
+        .route(
+            "/admin/stock-locations/{id}/sales-channels",
+            write("POST", admin_inventory::location_writes::sales_channels),
+        )
+        .route(
+            "/admin/stock-locations/{id}/fulfillment-providers",
+            write("POST", admin_inventory::location_writes::fulfillment_providers),
+        )
+        .route(
+            "/admin/stock-locations/{id}/fulfillment-sets",
+            write("POST", admin_inventory::location_writes::fulfillment_sets),
+        )
+        .route(
+            "/admin/fulfillment-sets/{id}",
+            write("DELETE", admin::fulfillment_set_writes::delete_set),
+        )
+        .route(
+            "/admin/fulfillment-sets/{id}/service-zones",
+            write("POST", admin::fulfillment_set_writes::create_zone),
+        )
+        .route(
+            "/admin/shipping-options/{id}/rules/batch",
+            write("POST", admin::shipping_option_writes::rules_batch),
+        )
+        .route(
+            "/admin/fulfillment-providers/{id}/options",
+            read(admin::fulfillment_set_writes::provider_options),
         )
         // order edits
         .route(

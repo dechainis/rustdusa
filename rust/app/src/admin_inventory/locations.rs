@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 /// The nullable text columns of an address, in table order (`address_1` and `country_code` are
 /// required).
-const ADDRESS_TEXT: [&str; 6] = [
+pub(super) const ADDRESS_TEXT: [&str; 6] = [
     "address_2",
     "company",
     "city",
@@ -39,16 +39,16 @@ const ADDRESS_TEXT: [&str; 6] = [
 
 /// JavaScript's `String.prototype.trim`: its white space and line terminators, which are
 /// Unicode's `White_Space` without U+0085 and with U+FEFF.
-fn js_trim(s: &str) -> &str {
+pub(super) fn js_trim(s: &str) -> &str {
     s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 #[derive(Debug, PartialEq)]
-struct Address {
-    address_1: String,
-    country_code: String,
-    text: Vec<(&'static str, Option<String>)>,
-    metadata: Option<Map<String, Value>>,
+pub(super) struct Address {
+    pub(super) address_1: String,
+    pub(super) country_code: String,
+    pub(super) text: Vec<(&'static str, Option<String>)>,
+    pub(super) metadata: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -81,7 +81,7 @@ fn location_body(body: &Map<String, Value>) -> Option<NewLocation> {
     })
 }
 
-fn address_body(body: &Map<String, Value>) -> Option<Address> {
+pub(super) fn address_body(body: &Map<String, Value>) -> Option<Address> {
     let mut keys = vec!["address_1", "country_code", "metadata"];
     keys.extend(ADDRESS_TEXT);
     if !only_keys(body, &keys) {
@@ -105,7 +105,7 @@ fn address_body(body: &Map<String, Value>) -> Option<Address> {
 }
 
 /// The trees answered: the location's own columns and its address field by field.
-fn checked(node: &Node) -> bool {
+pub(super) fn checked(node: &Node) -> bool {
     let location = model::entity("stock_location", "StockLocation");
     let address = model::entity("stock_location", "StockLocationAddress");
     let own = |entity: &model::Entity, fields: &[String]| {

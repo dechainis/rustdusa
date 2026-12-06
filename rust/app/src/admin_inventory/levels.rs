@@ -229,7 +229,7 @@ async fn create_level(
 /// The item's live level at the location, locked, with its quantities when each column and its
 /// raw value are the same plain whole number; `Ok(None)` when there is none, `Some(None)` for a
 /// level this port does not write.
-async fn stored_level(
+pub(super) async fn stored_level(
     tx: &mut Transaction<'_, Postgres>,
     item: &str,
     location: &str,
