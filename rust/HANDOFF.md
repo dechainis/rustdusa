@@ -5,11 +5,11 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
 
 ## Where it stands
 
-- Endpoints with a route in rustdusa: 472 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
+- Endpoints with a route in rustdusa: 482 of 497 (`tools/map.py`; table in [MAP.md](MAP.md)).
   Each answers the cases it fully understands and forwards the rest. `any(...)` routes declare
   their methods with a `// ported:` comment for `map.py`. A route counts with any answer: many
   answer only their refusals (see `docs/routes.md`), so depth is measured by the fallback rate.
-- Recorded cases: 2204, replay 2204/2204 against the front door, fallback rate 40.6% (894/2204).
+- Recorded cases: 2634, replay 2634/2634 against the front door, fallback rate 21.0% (554/2634).
   `tools/db.py` lists a case's rows by content, new ids masked and the baseline's ids kept in the
   sort key (rows made in one millisecond keep one order between runs), and writes JWTs in events by
   their claims.
@@ -22,8 +22,12 @@ For a fresh session. Read [MAP.md](MAP.md) first; this says where the port stand
   ([ADR-020](DECISIONS.md)); without it, concurrent writes on one cart, one served by each, lose
   updates. No deployment switches before the whole port is validated without Node
   ([ADR-014](DECISIONS.md)); Rust does all of it ([ADR-023](DECISIONS.md)).
-- Six batches on 2026-12-04/06 (5, 5, 10, 10, 10 and 10 units), in worktrees with `RUSTDUSA_SLOT`
-  and a shared limit on heavy steps, merged and re-recorded together.
+- Seven batches on 2026-12-04/06 (5, 5, 10, 10, 10, 10 and 10 units), in worktrees with
+  `RUSTDUSA_SLOT` and a shared limit on heavy steps, merged and re-recorded together.
+- Before every route: `auth_answers::gate` answers Medusa's `authenticate` 401s, and
+  `validation::layer` the zod 400s of 58 admin writes (schemas generated from Medusa's validators
+  by `tools/zod_schemas.js`). Medusa's configuration is read from `rust/app/medusa-config.json`
+  (`reference/src/scripts/dump-config.ts`); feature flags are resolved in Rust.
 
 ## Recording order (read before adding inputs)
 
@@ -38,28 +42,20 @@ is not stable between runs, so cases on those carts leave the item list out.
 
 ## Next unit
 
-Depth now: what each route still forwards (40.6% of the cases; by endpoint with the replay's
+Depth now: what each route still forwards (21.0% of the cases; by endpoint with the replay's
 fallback names).
 
-1. Authentication answered in Rust: Medusa's 401s (admin, authenticated store routes, `/auth`)
-   and the auth provider routes' variants (register, login, reset).
-2. A shared validator for the zod 400s of every write (one exists in `auth_mfa.rs`).
-3. The store cart writes still forwarded (update, items, promotions, taxes, shipping methods,
-   complete, payment collections and sessions).
-4. The order change core: a general `order_preview` for every action, beginning claims and
-   exchanges, their items; confirming returns, claims, exchanges and edits (new order versions,
-   payment collections); fold `apply_new_version` (`admin/fulfillments.rs`) and the return guards
-   into `order_changes.rs`.
-5. Money on orders: cancel, credit lines, refunds, capture, authorize.
-6. Draft orders: create, update, convert, items, promotions and shipping methods of their edits.
-7. List filters, `q`, `order` and expanded `fields` on the admin and store lists.
-8. The RBAC module installed (plan in [research/rbac.md](research/rbac.md)).
-9. Configuration read by Rust itself (feature flags, modules, plugins): views and property labels
-   ask Medusa's `GET /admin/feature-flags` today, which has to go before Node can be switched off.
-   Views writes, translations, search indexes, index.
-10. Files and background work: the local file provider, exports and imports, MFA with an
-    encryption key, delayed webhook events; then the workflow engine (`run`, `subscribe`),
-    `locking-postgres`, tax line and adjustment rows, the remaining subscribers.
+1. Confirming order changes: returns, claims, exchanges and edits (new order versions, payment
+   collections), and claim and exchange outbound items.
+2. The workflow engine routes (`run`, `subscribe`) and the remaining subscribers.
+3. Exports and imports of products, orders and inventory; customer exports with orders.
+4. MFA with an encryption key (AES-GCM TOTP secrets, recovery codes).
+5. `locking-postgres`; tax line and adjustment rows on orders.
+6. Views (entities, columns, `active`), translations in batch, `/admin/search`, `GET /admin/modules`.
+7. The validators still duplicated in route modules folded into `validation.rs`.
+8. The category read that writes (below), reproduced in Rust.
+9. The duplicate events seen under load in a scenario's Medusa (a BullMQ job processed twice?).
+10. The final check without Node: every case and scenario answered with Medusa stopped.
 
 ## In progress or broken
 
@@ -74,8 +70,6 @@ Nothing is half done. Known and decided for now:
   edits past their simple cases, order cancel, credit lines, refunds, MFA, uploads, exports; see
   `docs/routes.md`): `map.py` counts a route with any answer, so its numbers say where Rust has a
   route, not how much of it.
-- Views and property labels read the `view_configurations` flag from Medusa (cached 30 s): a
-  dependency on Node to remove (Next unit 9).
 - The auth routes assume Medusa's default auth module (emailpass alone): a store with other
   providers runs with `RUSTDUSA_AUTH=off`.
 - `tools/make_inputs.py`: the admin token of a later section names an auth identity that does
