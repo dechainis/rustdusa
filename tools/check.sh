@@ -44,6 +44,7 @@ for scenario in "$@"; do
     --db-url "$PG_URL" --redis-url "$REDIS_URL" --logs "$LOGS" \
     --medusa-cmd "'$PWD/tools/ref-medusa.sh' {port} {db_url} {redis_url} {event_log}" \
     --rust-cmd "'$PWD/tools/rust-server.sh' {port} {db_url} {medusa_url} {redis_url} {fallback_log}" \
+    --migrate-cmd "'$PWD/tools/ref-migrate.sh' {db_url}" \
     --var-sql "PK=select token from api_key where type = 'publishable' and deleted_at is null order by id limit 1" \
     ${SLOT_ARGS[@]+"${SLOT_ARGS[@]}"} ${CHECK_ARGS:-} || failed=1
 done

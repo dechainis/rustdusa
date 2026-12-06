@@ -47,6 +47,7 @@ a JWT's `jti` is random on both sides and compared only as present.
 import argparse
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -79,6 +80,42 @@ def psql(container, db, sql):
 def clone(container, template, db):
     psql(container, "postgres", f'drop database if exists "{db}" with (force)')
     psql(container, "postgres", f'create database "{db}" template "{template}"')
+
+
+# Variables a scenario may set on both Medusas (`"medusa_env"`): feature flags, and modules the
+# reference's medusa-config.ts installs on request. A module needs its tables: a scenario naming
+# one of MIGRATED runs on a copy of the template migrated with it (see derived_template).
+MEDUSA_ENV = re.compile(r"MEDUSA_FF_[A-Z0-9_]+|MEDUSA_RBAC|AUTH_MFA_ENCRYPTION_KEY")
+MIGRATED = ("MEDUSA_RBAC",)
+
+
+def derived_template(a, menv_vars):
+    """The template a scenario runs on: --template itself, or, when the scenario installs a module
+    (MIGRATED), `<template>_<module>_<prefix>`: a copy of --template on which `--migrate-cmd` ran
+    `medusa db:migrate` with the module on (its tables, and its migration scripts: the RBAC one
+    gives every existing user the Super Admin role). Rebuilt when --template changed since."""
+    wanted = [k for k in MIGRATED if k in menv_vars]
+    if not wanted:
+        return a.template
+    if not a.migrate_cmd:
+        raise RuntimeError(f"{', '.join(wanted)} needs --migrate-cmd")
+    # One per --prefix (per slot): two checkouts never rebuild the same database at once.
+    name = "_".join([a.template] + [k.split("_", 1)[1].lower() for k in wanted] + [a.prefix])
+    source = json.dumps(sorted(table_hashes(a.container, a.template).items()))
+    stamp = hashlib.md5(source.encode()).hexdigest()
+    current = psql(a.container, "postgres",
+                   f"select shobj_description(oid, 'pg_database') from pg_database where datname = '{name}'").strip()
+    if current == stamp:
+        return name
+    clone(a.container, a.template, name)
+    env = "".join(f"{k}={shlex.quote(str(menv_vars[k]))} " for k in wanted)
+    url = shlex.quote(a.db_url.format(db=name))
+    with open(os.path.join(a.logs, f"{name}-migrate.log"), "w") as log:
+        if subprocess.run(env + a.migrate_cmd.format(db_url=url), shell=True, stdout=log,
+                          stderr=subprocess.STDOUT).returncode != 0:
+            raise RuntimeError(f"migrating {name} failed: see {log.name}")
+    psql(a.container, "postgres", f"comment on database \"{name}\" is '{stamp}'")
+    return name
 
 
 def wait_ready(base, timeout=90):
@@ -485,6 +522,8 @@ def main():
                     help="starts rustdusa: {port} {db_url} {medusa_url} {redis_url} {fallback_log}")
     ap.add_argument("--var", action="append", default=[], help="name=value for ${name}")
     ap.add_argument("--var-sql", action="append", default=[], help="name=SQL run on the template")
+    ap.add_argument("--migrate-cmd",
+                    help="runs Medusa's migrations: {db_url} (for a scenario that installs a module)")
     ap.add_argument("--prefix", default="sdiff")
     ap.add_argument("--ports", default="9301,9302,9303")
     ap.add_argument("--logs", default=".")
@@ -495,6 +534,17 @@ def main():
     a.logs = os.path.abspath(a.logs)
 
     scenario = json.load(open(a.scenario))
+    # A scenario may start both Medusas with feature flags on, or with the RBAC module installed:
+    # `"medusa_env": {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}`, `{"MEDUSA_RBAC": "true"}`.
+    menv_vars = {k: v for k, v in scenario.get("medusa_env", {}).items() if MEDUSA_ENV.fullmatch(k)}
+    menv = "".join(f"{k}={shlex.quote(str(v))} " for k, v in menv_vars.items())
+    # The RBAC module is Medusa Enterprise Edition: it loads only with a license key of Medusa's
+    # that covers `rbac` (MEDUSA_LICENSE_KEY, passed through to both Medusas). Without one the
+    # scenario cannot run, and is skipped.
+    if "MEDUSA_RBAC" in menv_vars and not os.environ.get("MEDUSA_LICENSE_KEY"):
+        print("skipped: MEDUSA_RBAC needs MEDUSA_LICENSE_KEY (a Medusa license covering rbac)")
+        sys.exit(0)
+    a.template = derived_template(a, menv_vars)
     variables = dict(v.split("=", 1) for v in a.var)
     for v in a.var_sql:
         name, sql = v.split("=", 1)
@@ -521,12 +571,6 @@ def main():
             events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
             if os.path.exists(events):
                 os.remove(events)
-            # A scenario may start both Medusas with feature flags on: `"medusa_env":
-            # {"MEDUSA_FF_VIEW_CONFIGURATIONS": "true"}` (only MEDUSA_FF_* variables, and
-            # AUTH_MFA_ENCRYPTION_KEY, which defineConfig reads for the auth module). rustdusa gets
-            # the same variables: it reads what Medusa reads.
-            menv = "".join(f"{k}={shlex.quote(str(v))} " for k, v in scenario.get("medusa_env", {}).items()
-                           if re.fullmatch(r"MEDUSA_FF_[A-Z0-9_]+|AUTH_MFA_ENCRYPTION_KEY", k))
             files_before = files_in(scenario.get("compare_files"))
             if side == "reference":
                 procs.append(start(menv + a.medusa_cmd.format(port=p_ref, db_url=url, redis_url=redis,

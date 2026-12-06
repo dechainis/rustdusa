@@ -9,6 +9,12 @@ const LOCKING_REDIS_URL = process.env.LOCKING_REDIS_URL
 // MFA: with AUTH_MFA_ENCRYPTION_KEY set, defineConfig gives the default auth module that key
 // (`mfa.encryption_key`) and TOTP factors can be enrolled; unset, every MFA route refuses
 // (scenarios/auth-mfa-key.json sets it through "medusa_env"). Nothing to declare here.
+// Optional, for the RBAC scenarios: with MEDUSA_RBAC=true the RBAC module (`@medusajs/medusa/rbac`)
+// is installed, which turns on the `/rbac` routes and every route's `authorize(...)` check. Its
+// tables come from `medusa db:migrate` run with the same variable (tools/scenario_diff.py does it).
+// The module is Medusa Enterprise Edition (`@medusajs/rbac`, not MIT): it loads only when
+// MEDUSA_LICENSE_KEY holds a Medusa license covering `rbac`; without one Medusa refuses to start.
+const RBAC = process.env.MEDUSA_RBAC === "true"
 
 module.exports = defineConfig({
   projectConfig: {
@@ -47,5 +53,6 @@ module.exports = defineConfig({
           },
         ]
       : []),
+    ...(RBAC ? [{ resolve: "@medusajs/medusa/rbac" }] : []),
   ],
 })
