@@ -49,8 +49,7 @@ returns in progress through the same preview.
 ## `retrieveOrder` with no config
 
 `POST /admin/claims`, `/admin/exchanges` and `/admin/returns` answer `{ order, <owner> }` with
-`orderModuleService.retrieveOrder(order_id)`. With no `select`, `shouldIncludeTotals` sees `["*"]`
-… and the lab answer carries the totals all the same (the relations for the totals are loaded):
+`orderModuleService.retrieveOrder(order_id)`. The lab answer carries the totals (the relations they need are loaded):
 every order column in definition order (`id`, `display_id`, `custom_display_id`, `region_id`,
 `customer_id`, `version`, `sales_channel_id`, `status`, `is_draft_order`, `email`,
 `currency_code`, `locale`, `no_notification`, `metadata`, `canceled_at`, `shipping_address: {id}`,
@@ -84,6 +83,26 @@ the details and sets `internal_note` (`order.order-change-action.updated`); `DEL
 the action (`order.order-change-action.deleted`). Answered when the claim's change is the order's
 only active change, not closed, without shipping methods, on an order the preview builds.
 
+## Inbound items of a claim or an exchange without a return
+
+`orderClaimRequestItemReturnWorkflow` / `orderExchangeRequestItemReturnWorkflow` create the return
+**before** they validate: `createReturnsStep` (the owner's key, `location_id` the first location
+level found under `items.variant.inventory_items.inventory.location_levels` of the first item,
+`order_version` the order's, no `created_by`), `updateOrderChangesStep` (the change's `return_id`),
+the validation (order, owner, return canceled, active change, items in the order,
+`throwIfManagedItemsNotStockedAtReturnLocation`), `updateOrderClaimsStep` /
+`updateOrderExchangesStep` (the owner's `return_id`), one `RETURN_ITEM` per item (`claim_id` or
+`exchange_id`, `return_id`, `reference` `return`, details `reference_id`, `quantity`), then the
+preview. Events (lab): `order.return.created`, `order.order-change.updated`,
+`order.order-claim.updated` (or `-exchange-`), `order.order-change-action.created`. The route
+answers `{ order_preview, return }`, the return with `defaultAdminDetailsReturnFields` (its
+`claim_id` or `exchange_id` at its place, the other left out). `request_inbound` writes all of it
+when nothing would fail after writing: items `{ id, quantity, internal_note }` only, every item in
+the order, one location level or none for the first item's variant (several are read with no
+`ORDER BY`: forwarded), the managed items stocked there, the actions valid, no shipping method on
+the change. A body with `metadata`, `reason_id` or `location_id` goes to Medusa (which writes the
+return even then).
+
 ## The rest of the core
 
 - `apply_new_version`, `versioned`, `versioned_with`, `Counter`, `change_events` (from
@@ -94,9 +113,8 @@ only active change, not closed, without shipping methods, on an order the previe
 
 ## Left to Medusa
 
-- Inbound items of a claim or exchange without a return: the workflow creates the return with the
-  location of the item's first inventory level (`deepFlatMap` over a query with no `ORDER BY`),
-  checks `throwIfManagedItemsNotStockedAtReturnLocation`, updates the change and the owner.
+- Inbound items with a reason, metadata or a location, on an owner that already has its return,
+  their updates and removals.
 - Outbound items (`ITEM_ADD` with new line items priced in the order's context, tax lines) and the
   shipping methods (`SHIPPING_ADD` priced from the option).
 - Confirming a claim, an exchange, a return request or receive, an order edit: the new order

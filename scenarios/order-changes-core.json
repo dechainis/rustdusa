@@ -236,7 +236,7 @@
    }
   },
   {
-   "name": "claim an item with metadata: left to Medusa",
+   "name": "claim an item with metadata, past the order: left to Medusa",
    "method": "POST",
    "path": "/admin/claims/${claim}/claim-items",
    "headers": {
@@ -246,7 +246,7 @@
     "items": [
      {
       "id": "${item_a}",
-      "quantity": 1,
+      "quantity": 2,
       "metadata": {
        "x": 1
       }
