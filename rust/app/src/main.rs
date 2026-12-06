@@ -43,6 +43,7 @@ mod order_changes;
 mod order_totals;
 mod order_transfers;
 mod proxy;
+mod query_filters;
 mod rbac;
 mod store;
 mod taxes;

@@ -1,8 +1,10 @@
 //! `GET /store/product-variants` and `GET /store/product-variants/:id`, as Medusa 2.23 answers
 //! them (`@medusajs/medusa/dist/api/store/product-variants`), for fields that leave out `images`.
 //!
-//! Answered here: `fields` and `region_id`, and on the list `limit` (default 20) and `offset`.
-//! Filters (`id`, `sku`, `product_id`, `q`, `options`...), `order`, `country_code` (tax lines),
+//! Answered here: `fields` and `region_id`, and on the list `limit` (default 20), `offset`,
+//! `order` on one plain column, and the filters of [`crate::query_filters`] (`id`, `sku`,
+//! `product_id`...).
+//! `q`, `options`, `country_code` (tax lines),
 //! `cart_id`, `sales_channel_id` and customer sessions go to Medusa.
 //!
 //! What the route does, read from its source and middlewares, and kept:
@@ -19,12 +21,12 @@
 //! `*images` alone each image carries the whole product. That was not ported.
 
 use super::products::{inventory, key_channels, prices};
-use super::{MAX_LIMIT, Page, answerable, digits, is_id, or_forward, plain_query, reply};
+use super::{Page, answerable, is_id, or_forward, plain_query, reply};
 use crate::{
     Shared,
     fields::{self, Node},
     graph::Graph,
-    medusa_http, model,
+    medusa_http, model, query_filters,
 };
 use axum::{
     body::Body,
@@ -48,22 +50,28 @@ struct Query {
 }
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let limit = match q.remove("limit") {
-            Some(v) => digits(&v).filter(|n| (1..=MAX_LIMIT).contains(n))?,
-            None => DEFAULT_LIMIT,
+    // Page (a `0` limit included), `order` and the filters of `crate::query_filters`, after `$1`
+    // (the key's sales channels); the rest is this route's own.
+    const CONFIG: &str = "store/product-variants#listProductVariantConfig";
+    let parsed = query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let spec = query_filters::spec(CONFIG)?;
+        let page = query_filters::take_page(&mut q, DEFAULT_LIMIT)?;
+        let entity = model::entity("product", "ProductVariant");
+        let order = match query_filters::take_text(&mut q, "order").ok()? {
+            Some(o) => Some(query_filters::order_by(entity, &o, Some("v"))?),
+            None => None,
         };
-        let offset = match q.remove("offset") {
-            Some(v) => digits(&v)?,
-            None => 0,
-        };
-        let query = parse(q, "store/product-variants#listProductVariantConfig")?;
-        Some((Page { limit, offset }, query))
+        let filters =
+            query_filters::filters(&mut q, spec, "product", "ProductVariant", Some("v"), 2)?;
+        let query = parse(query_filters::into_plain(q)?, CONFIG)?;
+        Some((page, order, filters, query))
     });
     let answer = match parsed {
-        Some((page, q)) if anonymous(&req) && answerable(&state, req.headers()).await => {
+        Some((page, order, filters, q))
+            if anonymous(&req) && answerable(&state, req.headers()).await =>
+        {
             let token = key(&req);
-            page_of(&state.db, &token, &page, &q).await
+            page_of(&state.db, &token, &page, (order, filters), &q).await
         }
         _ => Ok(None),
     };
@@ -183,25 +191,40 @@ async fn page_of(
     db: &PgPool,
     token: &str,
     page: &Page,
+    (order, filters): (Option<(String, String)>, query_filters::Where),
     q: &Query,
 ) -> Result<Option<Response>, sqlx::Error> {
     let (channels, currency) = context(db, token, q).await?;
     if channels.is_empty() || (q.with_price && currency.is_none()) {
         return Ok(None);
     }
+    let from = match filters.joined() {
+        Some(sql) => format!("from product_variant v where {VISIBLE} and {sql}"),
+        None => format!("from product_variant v where {VISIBLE}"),
+    };
+    if let Some((_, column)) = &order {
+        let sql = format!("select exists (select 1 {from} group by {column} having count(*) > 1)");
+        let mut ties = sqlx::query_scalar::<_, bool>(&sql).bind(&channels);
+        for v in &filters.values {
+            ties = ties.bind(v);
+        }
+        if ties.fetch_one(db).await? {
+            return Ok(None);
+        }
+    }
+    let order_sql = order.as_ref().map_or("v.id asc", |(sql, _)| sql.as_str());
     let ids_sql = format!(
-        "select v.id from product_variant v where {VISIBLE} order by v.id asc limit {} offset {}",
+        "select v.id {from} order by {order_sql} limit {} offset {}",
         page.limit, page.offset
     );
-    let count_sql = format!("select count(*) from product_variant v where {VISIBLE}");
-    let (ids, count) = tokio::try_join!(
-        sqlx::query_scalar::<_, String>(&ids_sql)
-            .bind(&channels)
-            .fetch_all(db),
-        sqlx::query_scalar::<_, i64>(&count_sql)
-            .bind(&channels)
-            .fetch_one(db)
-    )?;
+    let count_sql = format!("select count(*) {from}");
+    let mut ids = sqlx::query_scalar::<_, String>(&ids_sql).bind(&channels);
+    let mut count = sqlx::query_scalar::<_, i64>(&count_sql).bind(&channels);
+    for v in &filters.values {
+        ids = ids.bind(v);
+        count = count.bind(v);
+    }
+    let (ids, count) = tokio::try_join!(ids.fetch_all(db), count.fetch_one(db))?;
     let Some(variants) = variants(db, &ids, q, currency.as_deref(), &channels).await? else {
         return Ok(None);
     };

@@ -44,7 +44,7 @@
 use super::catalog_writes::{Published, now, object_body, prelude, string};
 use super::{answerable, page_reply};
 use crate::store::{is_id, new_id, or_forward, plain_query, reply, take_fields, take_page};
-use crate::{Shared, auth_routes, fields::Node, graph::Graph, medusa_http, model};
+use crate::{Shared, auth_routes, fields::Node, graph::Graph, medusa_http, model, query_filters};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -97,16 +97,75 @@ fn parse(
         }
         None => (0, 0),
     };
-    let mut node = take_fields(&mut q, config);
-    // Products picked field by field under an option still carry their id, after the fields
-    // asked for (a many-to-many relation: the ORM joins its rows by their key).
+    let node = with_product_ids(take_fields(&mut q, config));
+    (q.is_empty() && tree_ok(entity, &node)).then_some((limit, offset, node))
+}
+
+/// Products picked field by field under an option still carry their id, after the fields
+/// asked for (a many-to-many relation: the ORM joins its rows by their key).
+fn with_product_ids(mut node: Node) -> Node {
     if node.child("products").is_some_and(|p| !p.star()) {
         let products = node.child_mut("products");
         if !products.fields.iter().any(|f| f == "id") {
             products.fields.push("id".to_owned());
         }
     }
-    (q.is_empty() && tree_ok(entity, &node)).then_some((limit, offset, node))
+    node
+}
+
+/// The query of `GET /admin/product-options`: page, fields, the validator's filters and `q`
+/// ([`crate::query_filters`]), and `order` on one plain column (its ORDER BY and column).
+type OptionsQuery = (
+    crate::store::Page,
+    Node,
+    query_filters::Where,
+    Option<(String, String)>,
+);
+
+fn options_query(raw: Option<&str>) -> Option<OptionsQuery> {
+    let spec = query_filters::spec(OPTIONS)?;
+    let mut q = query_filters::parse(raw)?;
+    let page = query_filters::take_page(&mut q, 20)?;
+    let entity = model::entity("product", "ProductOption");
+    let order = match query_filters::take_text(&mut q, "order").ok()? {
+        Some(o) => Some(query_filters::order_by(entity, &o, Some("o"))?),
+        None => None,
+    };
+    let node = with_product_ids(query_filters::take_fields(&mut q, OPTIONS)?);
+    let filters = query_filters::filters(&mut q, spec, "product", "ProductOption", Some("o"), 1)?;
+    (q.is_empty() && tree_ok("ProductOption", &node)).then_some((page, node, filters, order))
+}
+
+/// A page of product options for [`options_query`].
+async fn options_page(
+    state: &Shared,
+    (page, node, filters, order): OptionsQuery,
+) -> Result<Option<Response>, sqlx::Error> {
+    let from = match filters.joined() {
+        Some(sql) => format!("from product_option o where o.deleted_at is null and {sql}"),
+        None => "from product_option o where o.deleted_at is null".to_owned(),
+    };
+    if let Some((_, column)) = &order
+        && query_filters::has_ties(&state.db, &from, column, &filters.values).await?
+    {
+        return Ok(None);
+    }
+    let order_sql = order.as_ref().map_or("o.id asc", |(sql, _)| sql.as_str());
+    let ids_sql = format!(
+        "select o.id {from} order by {order_sql} limit {} offset {}",
+        page.limit, page.offset
+    );
+    let count_sql = format!("select count(*) {from}");
+    let mut ids = sqlx::query_scalar::<_, String>(&ids_sql);
+    let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
+    for v in &filters.values {
+        ids = ids.bind(v);
+        count = count.bind(v);
+    }
+    let (ids, count) = tokio::try_join!(ids.fetch_all(&state.db), count.fetch_one(&state.db))?;
+    Ok(fetch(state, "ProductOption", &ids, &node)
+        .await?
+        .and_then(|items| page_reply("product_options", items, count, page.offset, page.limit)))
 }
 
 async fn fetch(
@@ -179,24 +238,14 @@ pub async fn options(State(state): State<Shared>, req: Request<Body>) -> Respons
     if req.method() != Method::GET {
         return state.upstream.forward(req).await;
     }
-    let parsed = parse(req.uri().query(), OPTIONS, "ProductOption", Some(20));
+    let parsed = options_query(req.uri().query());
     let answer = match parsed {
-        Some((limit, offset, node)) if answerable(&state, req.headers()) => {
+        Some(query) if answerable(&state, req.headers()) => {
             async {
                 if !plain_pivots(&state).await? {
                     return Ok(None);
                 }
-                page(
-                    &state,
-                    "ProductOption",
-                    "product_options",
-                    "$1 = ''",
-                    "",
-                    limit,
-                    offset,
-                    &node,
-                )
-                .await
+                options_page(&state, query).await
             }
             .await
         }

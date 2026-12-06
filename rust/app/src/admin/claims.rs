@@ -29,7 +29,7 @@ use crate::{
     graph::Graph,
     medusa_http,
     order_changes::{self, Checks, Guard, Owner},
-    store::{is_id, or_forward, orders, plain_query, reply, take_fields, take_page},
+    store::{is_id, or_forward, orders, plain_query, reply, take_fields},
 };
 use axum::{
     body::{Body, Bytes},
@@ -95,25 +95,36 @@ const UNCHECKED: &str = "select exists (select 1 from order_claim c \
      where c.id = any($1) and (c.refund_amount is not null or o.id is null))";
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let page = take_page(&mut q, 15)?;
-        let node = take_fields(&mut q, LIST_CONFIG);
-        (q.is_empty() && own_columns(&node) && node.children.is_empty()).then_some((page, node))
+    // Filters and `order` as `crate::query_filters` takes them for this route.
+    let parsed = crate::query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let spec = crate::query_filters::spec(LIST_CONFIG)?;
+        let list = crate::query_filters::list_query(
+            &mut q,
+            spec,
+            LIST_CONFIG,
+            ("order", "OrderClaim"),
+            15,
+            1,
+        )?;
+        let node = &list.2;
+        (q.is_empty() && own_columns(node) && node.children.is_empty()).then_some(list)
     });
     let answer = match parsed {
-        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
+        Some((page, order, node, filters)) if admin_user(&state, req.headers()).await.is_some() => async {
             let db = &state.db;
-            let count: i64 =
-                sqlx::query_scalar("select count(*) from order_claim where deleted_at is null")
-                    .fetch_one(db)
-                    .await?;
-            let ids: Vec<String> = sqlx::query_scalar(
-                "select id from order_claim where deleted_at is null order by id limit $1 offset $2",
+            let Some((ids, count)) = crate::query_filters::page_ids(
+                db,
+                "order_claim",
+                "t.deleted_at is null",
+                &[],
+                &filters,
+                order.as_ref(),
+                &page,
             )
-            .bind(page.limit)
-            .bind(page.offset)
-            .fetch_all(db)
-            .await?;
+            .await?
+            else {
+                return Ok(None);
+            };
             if sqlx::query_scalar::<_, bool>(UNCHECKED)
                 .bind(&ids)
                 .fetch_one(db)

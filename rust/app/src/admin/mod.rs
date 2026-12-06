@@ -63,7 +63,7 @@ use crate::{
     Shared, auth,
     fields::Node,
     graph::Graph,
-    medusa_http, model,
+    medusa_http, model, query_filters,
     store::{or_forward, plain_query, reply, take_fields, take_page},
 };
 use axum::{
@@ -149,33 +149,61 @@ pub struct Resource {
     pub declines_when: Option<&'static str>,
 }
 
-/// A list route on `resource`: `GET /admin/<resource>`.
-pub async fn list(state: Shared, req: Request<Body>, resource: &'static Resource) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
+/// The query of a list on `resource`: page, `order`, fields, and the filters of
+/// [`crate::query_filters`] when the route's are ported (none otherwise).
+fn list_query(
+    raw: Option<&str>,
+    resource: &Resource,
+) -> Option<(crate::store::Page, Option<String>, Node, query_filters::Where)> {
+    let Some(spec) = query_filters::spec(resource.list_config) else {
+        let mut q = plain_query(raw)?;
         let page = take_page(&mut q, resource.default_limit)?;
         let order = match q.remove("order") {
             Some(order) => Some(order_by(resource, &order)?),
             None => None,
         };
         let node = take_fields(&mut q, resource.list_config);
-        q.is_empty().then_some((page, order, node))
-    });
+        return q
+            .is_empty()
+            .then_some((page, order, node, query_filters::Where::default()));
+    };
+    let mut q = query_filters::parse(raw)?;
+    let page = query_filters::take_page(&mut q, resource.default_limit)?;
+    let order = match query_filters::take_text(&mut q, "order").ok()? {
+        Some(order) => Some(order_by(resource, &order)?),
+        None => None,
+    };
+    let node = query_filters::take_fields(&mut q, resource.list_config)?;
+    let filters = query_filters::filters(&mut q, spec, resource.module, resource.entity, None, 1)?;
+    q.is_empty().then_some((page, order, node, filters))
+}
+
+/// A list route on `resource`: `GET /admin/<resource>`.
+pub async fn list(state: Shared, req: Request<Body>, resource: &'static Resource) -> Response {
+    let parsed = list_query(req.uri().query(), resource);
     let answer = match parsed {
-        Some((page, order, node)) if admin_user(&state, req.headers()).await.is_some() => {
+        Some((page, order, node, filters)) if admin_user(&state, req.headers()).await.is_some() => {
             let entity = model::entity(resource.module, resource.entity);
             let pk = entity.pk();
             let order = order.unwrap_or_else(|| format!("\"{pk}\" asc"));
-            let live = "where deleted_at is null";
+            let live = match filters.joined() {
+                Some(sql) => format!("where deleted_at is null and {sql}"),
+                None => "where deleted_at is null".to_owned(),
+            };
             let ids_sql = format!(
                 "select \"{pk}\" from \"{}\" {live} order by {order} limit {} offset {}",
                 entity.table, page.limit, page.offset
             );
             let count_sql = format!("select count(*) from \"{}\" {live}", entity.table);
             async {
-                let (ids, count) = tokio::try_join!(
-                    sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(&state.db),
-                    sqlx::query_scalar::<_, i64>(&count_sql).fetch_one(&state.db)
-                )?;
+                let mut ids = sqlx::query_scalar::<_, String>(&ids_sql);
+                let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
+                for v in &filters.values {
+                    ids = ids.bind(v);
+                    count = count.bind(v);
+                }
+                let (ids, count) =
+                    tokio::try_join!(ids.fetch_all(&state.db), count.fetch_one(&state.db))?;
                 let Some(rows) = read_rows(&state.db, resource, &ids, &node).await? else {
                     return Ok(None);
                 };
