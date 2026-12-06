@@ -124,15 +124,32 @@ quantities and plain prices. The body: `items` (distinct ids, whole quantities) 
 `delivery_address`, `metadata`, `additional_data`, unmanaged variants, kits, other providers,
 refusals.
 
+## Shipping a fulfillment: `POST /admin/orders/:id/fulfillments/:fulfillment_id/shipments`
+
+`createOrderShipmentWorkflow`: the order read with its fulfillments, refused when canceled, when a
+body item is not in the order or the fulfillment is not the order's. The body's item quantities
+are not used: `registerShipment` ships each line item of the fulfillment with its fulfillment
+item's quantity divided by the inventory item's required quantity (`MathBN.div`: a big number,
+written as a string in the action's details, `"1"`; a number when the variant has no inventory
+item). The fulfillment module's `createShipment` refuses a shipped, canceled or option-less
+fulfillment, then sets `shipped_at` and `marked_shipped_by` and creates the labels. A `SHIP_ITEM`
+version as for fulfillments (shipped quantities added). Events: `shipment.created` (`{ id,
+no_notification }`), the order change's three, `fulfillment.fulfillment-label.created` per label
+and `fulfillment.fulfillment.updated`. No lock (the delivery takes one).
+
+Answered for a body of `items` in the order, at least one label (`safeHttpUrl` URLs of the plain
+`http(s)://host/path` kind) and `no_notification`, on an open fulfillment of the order with one
+item per line item, each of a live variant with one inventory item of required quantity 1, and an
+order the fulfillment port takes for a new version. No labels, `metadata`, `additional_data` and
+the rest go to Medusa.
+
 ## Left to Medusa
 
 - `POST /admin/orders/:id/cancel`: `cancelOrderWorkflow` cancels the payments (the system
   provider's `cancelPayment`), deletes the reservations, sets the payment collections `canceled`,
   and `createOrderRefundCreditLinesWorkflow` makes an order change with a credit line even for a
   zero amount: a new version with `order_credit_line` rows. Not ported.
-- Shipments (`.../shipments`, `/admin/fulfillments/:id/shipment`): the fulfillment module's
-  `createShipment` (labels, `shipped_at`, `marked_shipped_by`) and a `SHIP_ITEM` version whose
-  action quantity is a string (`"1"`, a `MathBN.div` result). A standalone fulfillment without a
+- `/admin/fulfillments/:id/shipment` (the standalone route). A standalone fulfillment without a
   shipping option is refused ("Cannot create shipment without a Shipping Option").
 - Deliveries (`.../mark-as-delivered`): takes the order lock (`acquireLockStep`), which rustdusa
   would have to share with Medusa (ADR-020); a `DELIVER_ITEM` version with a string quantity and a
