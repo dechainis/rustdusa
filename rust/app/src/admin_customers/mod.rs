@@ -140,7 +140,7 @@ fn live(entity: &model::Entity) -> &'static str {
 
 /// The pricing module's joiner aliases (`joiner-config.js`: price sets, price lists, prices,
 /// price preferences).
-const PRICING_ALIASES: &[(&str, &str)] = &[
+pub(crate) const PRICING_ALIASES: &[(&str, &str)] = &[
     ("pricing", "price_set"),
     ("pricing", "price_sets"),
     ("pricing", "price_list"),

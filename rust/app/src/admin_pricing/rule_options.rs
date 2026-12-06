@@ -88,7 +88,7 @@ fn multiselect(id: &str, value: &str, label: &str) -> Value {
 }
 
 /// `getRuleAttributesMap(...)[rule_type] || []`.
-fn rule_attributes(
+pub(crate) fn rule_attributes(
     rule_type: &str,
     promotion_type: Option<&str>,
     method_type: Option<&str>,

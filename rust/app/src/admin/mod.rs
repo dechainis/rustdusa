@@ -21,6 +21,7 @@ pub mod api_keys;
 pub mod currencies;
 pub mod layouts;
 pub mod locales;
+pub mod misc_reads;
 pub mod orders;
 pub mod payments;
 pub mod region_writes;

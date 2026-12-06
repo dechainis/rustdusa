@@ -1709,3 +1709,109 @@ write("a-orders.jsonl", [
     ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
     ("admin changes no token", "GET", ao + "/changes", {}, None),
 ])
+
+# Promotion rules, price list prices and the layout configuration read
+# (rust/app/src/admin_pricing/{promotion_rules,price_list_prices}.rs, admin/misc_reads.rs). Named
+# zzzzzzz- to record after zzzzzz-admin-pricing, whose state it reads: PCT10 with one `rules`
+# rule (currency code), FIX5EACH renamed FIVE-EACH (a fixed amount in eur: the disguised currency
+# rule), SHIPFREE deleted. The rule batches add rules to PCT10 only, one rule per request (rules
+# made in one millisecond get ULIDs in no stable order, and the answer lists them by id). Price
+# lists created by earlier files have ids no input can name: their prices, a promotion created and
+# given rules, and layouts written by Medusa are read in scenarios/promo-misc.json.
+PROMO_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+V.update({
+    "SALES_CHANNEL": first("sales_channel"),
+    "TAG_SUMMER": first("product_tag", "value = 'summer'"),
+    "TAG_COTTON": first("product_tag", "value = 'cotton'"),
+})
+rv = "/admin/promotions/rule-value-options"
+pr = "/admin/promotions/${PROMO_PCT10}"
+write("zzzzzzz-promo-misc.jsonl", [
+    # Rule value options
+    ("values region", "GET", f"{rv}/rules/region", PROMO_ADMIN, None),
+    ("values currency page", "GET", f"{rv}/rules/currency_code?limit=3&offset=40", PROMO_ADMIN, None),
+    ("values currency filter", "GET", f"{rv}/rules/currency_code?value=eur", PROMO_ADMIN, None),
+    ("values country page", "GET", f"{rv}/rules/country?limit=5", PROMO_ADMIN, None),
+    ("values country unknown value", "GET", f"{rv}/rules/country?value=zz", PROMO_ADMIN, None),
+    ("values customer group", "GET", f"{rv}/rules/customer_group", PROMO_ADMIN, None),
+    ("values sales channel", "GET", f"{rv}/rules/sales_channel", PROMO_ADMIN, None),
+    ("values category", "GET", f"{rv}/target-rules/product_category", PROMO_ADMIN, None),
+    ("values collection", "GET", f"{rv}/buy-rules/product_collection?limit=2", PROMO_ADMIN, None),
+    ("values type", "GET", f"{rv}/target-rules/product_type", PROMO_ADMIN, None),
+    ("values tag", "GET", f"{rv}/target-rules/product_tag?offset=1", PROMO_ADMIN, None),
+    ("values shipping option type", "GET",
+     f"{rv}/target-rules/shipping_option_type?application_method_target_type=shipping_methods", PROMO_ADMIN, None),
+    ("values shipping option type on items", "GET", f"{rv}/target-rules/shipping_option_type", PROMO_ADMIN, None),
+    ("values region on target rules", "GET", f"{rv}/target-rules/region", PROMO_ADMIN, None),
+    ("values underscored type", "GET", f"{rv}/target_rules/product_tag", PROMO_ADMIN, None),
+    ("values unknown attribute", "GET", f"{rv}/rules/nope", PROMO_ADMIN, None),
+    ("values invalid type", "GET", f"{rv}/nope/region", PROMO_ADMIN, None),
+    ("values product", "GET", f"{rv}/target-rules/product", PROMO_ADMIN, None),
+    ("values q", "GET", f"{rv}/rules/region?q=eu", PROMO_ADMIN, None),
+    ("values fields", "GET", f"{rv}/rules/region?fields=id", PROMO_ADMIN, None),
+    ("values limit zero", "GET", f"{rv}/rules/region?limit=0", PROMO_ADMIN, None),
+    ("values no token", "GET", f"{rv}/rules/region", {}, None),
+    # A promotion's rules by type
+    ("rules of pct10", "GET", f"{pr}/rules", PROMO_ADMIN, None),
+    ("target rules of pct10 none", "GET", f"{pr}/target-rules", PROMO_ADMIN, None),
+    ("buy rules of pct10", "GET", f"{pr}/buy-rules", PROMO_ADMIN, None),
+    ("rules of fixed promotion", "GET", "/admin/promotions/${PROMO_FIX5EACH}/rules", PROMO_ADMIN, None),
+    ("rules of order promotion", "GET", "/admin/promotions/${PROMO_ORDER15}/rules", PROMO_ADMIN, None),
+    ("rules of deleted promotion", "GET", "/admin/promotions/${PROMO_SHIPFREE}/rules?application_method_type=fixed",
+     PROMO_ADMIN, None),
+    ("rules unknown promotion", "GET", "/admin/promotions/promo_missing/rules", PROMO_ADMIN, None),
+    ("rules unknown promotion buyget", "GET",
+     "/admin/promotions/promo_missing/target-rules?promotion_type=buyget", PROMO_ADMIN, None),
+    ("rules unknown promotion buyget shipping", "GET",
+     "/admin/promotions/promo_missing/buy-rules?promotion_type=buyget&application_method_target_type=shipping_methods",
+     PROMO_ADMIN, None),
+    ("rules query ignored for a promotion", "GET", f"{pr}/rules?application_method_type=fixed", PROMO_ADMIN, None),
+    ("rules underscored type", "GET", f"{pr}/target_rules", PROMO_ADMIN, None),
+    ("rules invalid type", "GET", f"{pr}/nope", PROMO_ADMIN, None),
+    ("rules fields", "GET", f"{pr}/rules?fields=id", PROMO_ADMIN, None),
+    ("rules unknown key", "GET", f"{pr}/rules?x=1", PROMO_ADMIN, None),
+    ("rules no token", "GET", f"{pr}/rules", {}, None),
+    # Rule batches
+    ("rules batch region", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "region.id", "operator": "in", "values": ["${REGION}", "reg_gone"]}]}),
+    ("rules batch sales channel", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "sales_channel_id", "operator": "eq", "values": "${SALES_CHANNEL}",
+                  "description": "Web only"}], "update": [], "delete": []}),
+    ("rules batch unknown attribute", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "customer.metadata.tier", "operator": "gte", "values": []}]}),
+    ("target rules batch tags", "POST", f"{pr}/target-rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "items.product.tags.id", "operator": "in",
+                  "values": ["${TAG_SUMMER}", "${TAG_COTTON}", "ptag_gone"]}]}),
+    ("rules after batches", "GET", f"{pr}/rules", PROMO_ADMIN, None),
+    ("target rules after batch", "GET", f"{pr}/target-rules", PROMO_ADMIN, None),
+    ("rules batch missing promotion", "POST", "/admin/promotions/promo_missing/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "region.id", "operator": "in", "values": ["${REGION}"]}]}),
+    ("rules batch bad operator", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "region.id", "operator": "like", "values": ["${REGION}"]}]}),
+    ("rules batch empty attribute", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "", "operator": "in", "values": ["${REGION}"]}]}),
+    ("rules batch update missing", "POST", f"{pr}/rules/batch", PROMO_ADMIN,
+     {"update": [{"id": "prorul_missing", "values": ["x"]}]}),
+    ("rules batch empty", "POST", f"{pr}/rules/batch", PROMO_ADMIN, {}),
+    ("rules batch fields", "POST", f"{pr}/rules/batch?fields=id", PROMO_ADMIN,
+     {"create": [{"attribute": "region.id", "operator": "in", "values": ["${REGION}"]}]}),
+    ("buy rules batch standard", "POST", f"{pr}/buy-rules/batch", PROMO_ADMIN,
+     {"create": [{"attribute": "items.product.id", "operator": "in", "values": ["prod_x"]}]}),
+    ("rules batch no token", "POST", f"{pr}/rules/batch", {},
+     {"create": [{"attribute": "region.id", "operator": "in", "values": ["${REGION}"]}]}),
+    # Price list prices (the lists made by earlier files cannot be named: scenarios/promo-misc.json)
+    ("price list prices missing list", "GET", "/admin/price-lists/plist_missing/prices", PROMO_ADMIN, None),
+    ("price list prices page", "GET", "/admin/price-lists/plist_missing/prices?limit=5&offset=5&fields=id",
+     PROMO_ADMIN, None),
+    ("price list prices order", "GET", "/admin/price-lists/plist_missing/prices?order=amount", PROMO_ADMIN, None),
+    ("price list prices no token", "GET", "/admin/price-lists/plist_missing/prices", {}, None),
+    # Layout configuration
+    ("layout configuration none", "GET", "/admin/layouts/product.list/configuration", PROMO_ADMIN, None),
+    ("layout configuration query", "GET", "/admin/layouts/product.list/configuration?x=1", PROMO_ADMIN, None),
+    ("layout configuration no token", "GET", "/admin/layouts/product.list/configuration", {}, None),
+    # Left to Medusa: what depends on Medusa's settings (feature flags, plugins, modules)
+    ("feature flags", "GET", "/admin/feature-flags", PROMO_ADMIN, None),
+    ("plugins", "GET", "/admin/plugins", PROMO_ADMIN, None),
+    ("views entities flag off", "GET", "/admin/views/entities", PROMO_ADMIN, None),
+    ("index details not configured", "GET", "/admin/index/details", PROMO_ADMIN, None),
+])

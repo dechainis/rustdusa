@@ -1,0 +1,199 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "create promotion",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "RULES-S",
+        "type": "standard",
+        "application_method": { "type": "percentage", "target_type": "items", "allocation": "across", "value": 20 }
+      },
+      "capture": { "promo": "promotion.id" }
+    },
+    {
+      "name": "rules of a promotion without rules",
+      "method": "GET",
+      "path": "/admin/promotions/${promo}/rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "add a region rule",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}/rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "create": [{ "attribute": "region.id", "operator": "in", "values": ["reg_gone", "reg_other"] }]
+      },
+      "capture": { "rule1": "created.0.id" }
+    },
+    {
+      "name": "add a currency rule",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}/rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "create": [{ "attribute": "currency_code", "operator": "eq", "values": "usd", "description": "Dollars" }]
+      }
+    },
+    {
+      "name": "add a customer group rule",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}/rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "create": [{ "attribute": "customer.groups.id", "operator": "ne", "values": ["cusgroup_x"] }]
+      }
+    },
+    {
+      "name": "add a target rule with three values",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}/target-rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "create": [{ "attribute": "items.product.collection_id", "operator": "in", "values": ["pcol_c", "pcol_a", "pcol_b"] }]
+      }
+    },
+    {
+      "name": "add a second target rule",
+      "method": "POST",
+      "path": "/admin/promotions/${promo}/target-rules/batch",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "create": [{ "attribute": "items.product.type_id", "operator": "eq", "values": ["ptyp_x"] }]
+      }
+    },
+    {
+      "name": "rules",
+      "method": "GET",
+      "path": "/admin/promotions/${promo}/rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "target rules",
+      "method": "GET",
+      "path": "/admin/promotions/${promo}/target-rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "buy rules",
+      "method": "GET",
+      "path": "/admin/promotions/${promo}/buy-rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "promotion with its rules, by Medusa",
+      "method": "GET",
+      "path": "/admin/promotions/${promo}?fields=id,rules.id,rules.attribute,rules.values.value",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "create fixed promotion",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "code": "FIXED-S",
+        "type": "standard",
+        "application_method": { "type": "fixed", "target_type": "order", "value": 4, "currency_code": "eur" }
+      },
+      "capture": { "fixed": "promotion.id" }
+    },
+    {
+      "name": "rules of the fixed promotion",
+      "method": "GET",
+      "path": "/admin/promotions/${fixed}/rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "rule values after",
+      "method": "GET",
+      "path": "/admin/promotions/rule-value-options/rules/region",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "create price list with prices",
+      "method": "POST",
+      "path": "/admin/price-lists",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": {
+        "title": "Prices S",
+        "description": "Two prices",
+        "prices": [{ "amount": 10, "currency_code": "eur", "variant_id": "variant_01M91AJXTVXKRB2A1W8EB1VB6J" }]
+      },
+      "capture": { "plist": "price_list.id" }
+    },
+    {
+      "name": "price list prices",
+      "method": "GET",
+      "path": "/admin/price-lists/${plist}/prices",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "price list prices fields",
+      "method": "GET",
+      "path": "/admin/price-lists/${plist}/prices?fields=id,amount,price_set.id,*price_rules",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "price list prices past the end",
+      "method": "GET",
+      "path": "/admin/price-lists/${plist}/prices?limit=1&offset=1",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "layout configuration none",
+      "method": "GET",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "set personal layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "configuration": { "widgets": { "summary": { "visible": false } } } }
+    },
+    {
+      "name": "layout configuration personal",
+      "method": "GET",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "set default layout",
+      "method": "POST",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null },
+      "body": { "configuration": { "widgets": {} }, "is_default": true }
+    },
+    {
+      "name": "layout configuration both",
+      "method": "GET",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "clear personal layout",
+      "method": "DELETE",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    },
+    {
+      "name": "layout configuration after clear",
+      "method": "GET",
+      "path": "/admin/layouts/orders.list/configuration",
+      "headers": { "authorization": "Bearer ${admin}", "x-publishable-api-key": null }
+    }
+  ]
+}

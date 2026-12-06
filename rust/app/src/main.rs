@@ -749,6 +749,31 @@ fn router(state: Shared) -> Router {
                 &admin_customers::SHIPPING_OPTIONS,
             )),
         )
+        // promotion rules, price list prices, small admin reads
+        .route(
+            "/admin/promotions/{id}/{rule_type}",
+            read(admin_pricing::promotion_rules::rules_of_type),
+        )
+        .route(
+            "/admin/promotions/rule-value-options/{rule_type}/{rule_attribute_id}",
+            read(admin_pricing::promotion_rules::value_options),
+        )
+        .route(
+            "/admin/promotions/{id}/rules/batch",
+            write("POST", admin_pricing::promotion_rules::rules_batch),
+        )
+        .route(
+            "/admin/promotions/{id}/target-rules/batch",
+            write("POST", admin_pricing::promotion_rules::target_rules_batch),
+        )
+        .route(
+            "/admin/price-lists/{id}/prices",
+            read(admin_pricing::price_list_prices::list),
+        )
+        .route(
+            "/admin/layouts/{zone}/configuration",
+            read(admin::misc_reads::layout_configuration),
+        )
         .fallback(forward)
         .with_state(state)
 }
