@@ -41,68 +41,163 @@ use sha2::{Digest, Sha256};
 /// `RESET_PASSWORD_TOKEN_TTL_SECONDS` of the workflow.
 const RESET_TTL: i64 = 15 * 60;
 
-/// `POST /auth/:actor_type/:auth_provider/reset-password` for `emailpass` with the `customer` or
-/// `user` actor ([`auth_routes::emailpass_actor`]); the actor only goes into the token and the
-/// event. Other actors and providers are forwarded.
+/// `POST /auth/:actor_type/:auth_provider/reset-password` for `emailpass` with any actor type
+/// ([`auth_routes::actor_and_provider`]); the actor only goes into the token and the event. Another
+/// provider is refused for `user` ([`auth_routes::other_provider`]) and forwarded otherwise.
 pub async fn reset_route(State(state): State<Shared>, req: Request<Body>) -> Response {
-    match auth_routes::emailpass_actor(req.uri().path(), Some("reset-password")) {
-        Some(actor) => reset_as(state, req, actor).await,
+    match auth_routes::actor_and_provider(req.uri().path(), Some("reset-password")) {
+        Some((actor, provider)) if provider == PROVIDER => reset_as(state, req, actor).await,
+        Some((actor, provider)) => other_provider(state, req, actor, provider).await,
         None => state.upstream.forward(req).await,
     }
 }
 
-/// `POST /auth/:actor_type/:auth_provider/update` for `emailpass` with the `customer` or `user`
-/// actor: the reset token must be of the route's actor type.
+/// `POST /auth/:actor_type/:auth_provider/update` for `emailpass` with any actor type: the reset
+/// token must be of the route's actor type.
 pub async fn update_route(State(state): State<Shared>, req: Request<Body>) -> Response {
-    match auth_routes::emailpass_actor(req.uri().path(), Some("update")) {
-        Some(actor) => update_as(state, req, actor).await,
+    match auth_routes::actor_and_provider(req.uri().path(), Some("update")) {
+        Some((actor, provider)) if provider == PROVIDER => update_as(state, req, actor).await,
+        Some((actor, provider)) => other_provider(state, req, actor, provider).await,
         None => state.upstream.forward(req).await,
     }
 }
 
-async fn reset_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
+/// `validateScopeProviderAssociation`, the first middleware of both routes, for a provider other
+/// than `emailpass`.
+async fn other_provider(
+    state: Shared,
+    req: Request<Body>,
+    actor: String,
+    provider: String,
+) -> Response {
     with_body(
         state,
         req,
-        "reset password",
-        move |state, parts, body| async move { reset(&state, &parts, &body, actor).await },
-    )
-    .await
-}
-
-async fn update_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
-    with_body(
-        state,
-        req,
-        "update password",
+        "password reset",
         move |state, parts, body| async move {
-            update_password(&state, &parts, &body, actor).await
+            Ok(auth_routes::other_provider(
+                &state, &parts, &body, &actor, &provider, false,
+            ))
         },
     )
     .await
 }
 
-/// The body of a reset request: `{ identifier, metadata? }` as `ResetPasswordRequest` validates
-/// it, with a non-empty identifier and metadata whose key order and numbers JavaScript keeps.
-fn reset_body(body: &[u8]) -> Option<(String, Value)> {
-    let value: Value = serde_json::from_slice(body).ok()?;
-    let body = value.as_object()?;
-    if body.keys().any(|k| k != "identifier" && k != "metadata") {
-        return None;
-    }
-    let identifier = body.get("identifier")?.as_str()?;
-    let mut metadata = match body.get("metadata") {
-        None => Value::Object(Map::new()),
-        Some(Value::Object(m)) => Value::Object(m.clone()),
-        Some(_) => return None,
+async fn reset_as(state: Shared, req: Request<Body>, actor: String) -> Response {
+    with_body(
+        state,
+        req,
+        "reset password",
+        move |state, parts, body| async move { reset(&state, &parts, &body, &actor).await },
+    )
+    .await
+}
+
+async fn update_as(state: Shared, req: Request<Body>, actor: String) -> Response {
+    with_body(
+        state,
+        req,
+        "update password",
+        move |state, parts, body| async move {
+            update_password(&state, &parts, &body, &actor).await
+        },
+    )
+    .await
+}
+
+/// What `validateAndTransformBody(ResetPasswordRequest)` makes of a reset body.
+enum ResetBody {
+    /// The identifier and the metadata (`{}` by default).
+    Valid(String, Value),
+    /// Its `400 invalid_data`.
+    Invalid(Response),
+    Unknown,
+}
+
+/// `ResetPasswordRequest`: `{ identifier: z.string(), metadata: z.record(...).optional()
+/// .default({}) }`, made strict. Issues in the schema's order, then the unknown keys, at most
+/// three, as `zodValidator` writes them. No body is `{}`. Answered: the issues of the values whose
+/// printing this port writes (strings, booleans, null, whole numbers); metadata whose key order
+/// and numbers JavaScript keeps.
+fn reset_body(parts: &Parts, body: &[u8]) -> ResetBody {
+    let fields = if body.is_empty() {
+        Map::new()
+    } else if is_json(&parts.headers) {
+        match serde_json::from_slice(body) {
+            Ok(Value::Object(m)) => m,
+            _ => return ResetBody::Unknown,
+        }
+    } else {
+        return ResetBody::Unknown;
     };
-    if identifier.is_empty()
-        || !auth_routes::js_key_order(&metadata)
-        || !crate::store::js_numbers(&mut metadata)
-    {
-        return None;
+    let printed = |v: &Value| match v {
+        Value::Null => Some("null".to_owned()),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => n
+            .as_i64()
+            .filter(|i| i.unsigned_abs() <= 1 << 53)
+            .map(|i| i.to_string()),
+        _ => None,
+    };
+    let mut issues = Vec::new();
+    let identifier = match fields.get("identifier") {
+        None => {
+            issues.push("Field 'identifier' is required".to_owned());
+            None
+        }
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(v) => {
+            let Some(got) = printed(v) else {
+                return ResetBody::Unknown;
+            };
+            issues.push(format!(
+                "Expected type: 'string' for field 'identifier', got: '{got}'"
+            ));
+            None
+        }
+    };
+    let mut metadata = match fields.get("metadata") {
+        None => Some(Value::Object(Map::new())),
+        Some(Value::Object(m)) => Some(Value::Object(m.clone())),
+        Some(v) => {
+            let Some(got) = printed(v) else {
+                return ResetBody::Unknown;
+            };
+            issues.push(format!(
+                "Expected type: 'record' for field 'metadata', got: '{got}'"
+            ));
+            None
+        }
+    };
+    let unknown: Vec<&str> = fields
+        .keys()
+        .map(String::as_str)
+        .filter(|k| *k != "identifier" && *k != "metadata")
+        .collect();
+    if !unknown.is_empty() {
+        issues.push(format!("Unrecognized fields: '{}'", unknown.join(", ")));
     }
-    Some((identifier.to_owned(), metadata))
+    if !issues.is_empty() {
+        if !auth_routes::js_key_order(&Value::Object(fields.clone())) {
+            return ResetBody::Unknown;
+        }
+        issues.truncate(3);
+        return ResetBody::Invalid(medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({
+                "type": "invalid_data",
+                "message": format!("Invalid request: {}", issues.join("; ")),
+            }),
+        ));
+    }
+    let (Some(identifier), Some(metadata_value)) = (identifier, metadata.as_mut()) else {
+        return ResetBody::Unknown;
+    };
+    if !auth_routes::js_key_order(metadata_value) || !crate::store::js_numbers(metadata_value) {
+        return ResetBody::Unknown;
+    }
+    ResetBody::Valid(identifier, metadata.unwrap_or_default())
 }
 
 async fn reset(
@@ -111,14 +206,15 @@ async fn reset(
     body: &[u8],
     actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
-    if !servable(state, parts)
+    if !auth_routes::servable_any_query(state, parts)
         || parts.headers.contains_key(header::AUTHORIZATION)
-        || !is_json(&parts.headers)
     {
         return Ok(None);
     }
-    let Some((identifier, metadata)) = reset_body(body) else {
-        return Ok(None);
+    let (identifier, metadata) = match reset_body(parts, body) {
+        ResetBody::Valid(identifier, metadata) => (identifier, metadata),
+        ResetBody::Invalid(answer) => return Ok(Some(answer)),
+        ResetBody::Unknown => return Ok(None),
     };
     Ok(match issue(state, &identifier, actor, metadata).await? {
         // No identity (or only a soft-deleted one, which Medusa does not see): the step throws, the
@@ -270,26 +366,31 @@ async fn update_password(
     body: &[u8],
     actor: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
-    if !servable(state, parts) || !is_json(&parts.headers) {
+    if !servable(state, parts) || !crate::auth_answers::body_passes_parsers(&parts.headers, body) {
         return Ok(None);
     }
-    let Some(password) = update_body(body) else {
-        return Ok(None);
-    };
-    // A token this port does not verify (missing, expired, another algorithm) is Medusa's.
-    let Some(claims) = auth_routes::bearer_claims(&parts.headers, state.jwt_secret.as_deref())
-    else {
-        return Ok(None);
+    // `getAuthContextFromJwtToken` for the route's actor type: no token, one that does not verify
+    // (expired, malformed, signed otherwise) or of another actor is `Invalid token`; one this
+    // port cannot judge is Medusa's.
+    let claims = match crate::auth_answers::bearer_context(
+        &parts.headers,
+        state.jwt_secret.as_deref(),
+        actor,
+    ) {
+        None => return Ok(None),
+        Some(None) => return Ok(invalid_token()),
+        Some(Some(Value::Object(claims))) => claims,
+        // A payload that is not an object has no `entity_id`.
+        Some(Some(_)) => return Ok(invalid_token()),
     };
     let (Some(entity_id), Some(jti)) =
         (truthy_str(&claims, "entity_id"), truthy_str(&claims, "jti"))
     else {
         return Ok(None);
     };
-    // `getAuthContextFromJwtToken` with the route's actor type, then the purpose and the jti.
-    let actor_ok = claims.get("actor_type").and_then(Value::as_str) == Some(actor);
+    // Then the entity, the purpose and the jti.
     let purpose_ok = claims.get("purpose").and_then(Value::as_str) == Some("reset");
-    let (Some(entity_id), Some(jti), true, true) = (entity_id, jti, actor_ok, purpose_ok) else {
+    let (Some(entity_id), Some(jti), true) = (entity_id, jti, purpose_ok) else {
         return Ok(invalid_token());
     };
 
@@ -342,6 +443,16 @@ async fn update_password(
         Some((None, false, 1)) | Some((Some(Value::Null), false, 1)) => Map::new(),
         Some((Some(Value::Object(m)), false, 1)) => m,
         _ => return Ok(None),
+    };
+    // The token is good: Medusa consumes it, then `emailpass` reads the password. Without one it
+    // answers 401 after consuming the token: left to Medusa.
+    let password = if is_json(&parts.headers) {
+        update_body(body)
+    } else {
+        None
+    };
+    let Some(password) = password else {
+        return Ok(None);
     };
     let Ok(Some(hash)) =
         tokio::task::spawn_blocking(move || auth_routes::hash_password(&password)).await
@@ -428,20 +539,36 @@ mod tests {
 
     #[test]
     fn bodies() {
+        let parts = Request::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(())
+            .unwrap()
+            .into_parts()
+            .0;
+        let valid = |b: &[u8]| match reset_body(&parts, b) {
+            ResetBody::Valid(i, m) => Some((i, m)),
+            _ => None,
+        };
+        let invalid = |b: &[u8]| matches!(reset_body(&parts, b), ResetBody::Invalid(_));
         assert_eq!(
-            reset_body(br#"{"identifier":"a@b.c"}"#).unwrap(),
+            valid(br#"{"identifier":"a@b.c"}"#).unwrap(),
             ("a@b.c".to_owned(), json!({}))
         );
         assert_eq!(
-            reset_body(br#"{"identifier":"a@b.c","metadata":{"n":1.0}}"#)
+            valid(br#"{"identifier":"a@b.c","metadata":{"n":1.0}}"#)
                 .unwrap()
                 .1,
             json!({ "n": 1 })
         );
-        assert!(reset_body(br#"{"identifier":""}"#).is_none());
-        assert!(reset_body(br#"{"identifier":"a","x":1}"#).is_none());
-        assert!(reset_body(br#"{"identifier":"a","metadata":null}"#).is_none());
-        assert!(reset_body(br#"{"identifier":"a","metadata":{"1":2}}"#).is_none());
+        assert_eq!(valid(br#"{"identifier":""}"#).unwrap().0, "");
+        assert!(invalid(br#"{"identifier":"a","x":1}"#));
+        assert!(invalid(br#"{"identifier":"a","metadata":null}"#));
+        assert!(invalid(br#"{"email":"a"}"#));
+        assert!(invalid(b""));
+        assert!(matches!(
+            reset_body(&parts, br#"{"identifier":"a","metadata":{"1":2}}"#),
+            ResetBody::Unknown
+        ));
         assert_eq!(update_body(br#"{"password":"p"}"#).unwrap(), "p");
         assert!(update_body(br#"{"password":""}"#).is_none());
         assert!(update_body(br#"{"password":"p","email":"x"}"#).is_none());
