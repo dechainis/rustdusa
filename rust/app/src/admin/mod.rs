@@ -31,6 +31,7 @@ pub mod locales;
 pub mod misc_reads;
 pub mod order_edits;
 pub mod order_lifecycle;
+pub mod order_rest;
 pub mod orders;
 pub mod payment_writes;
 pub mod payments;

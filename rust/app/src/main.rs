@@ -1242,6 +1242,64 @@ fn router(state: Shared) -> Router {
             "/admin/draft-orders/{id}/edit/shipping-methods/method/{method_id}",
             axum::routing::any(admin::draft_order_writes::shipping_method),
         )
+        // order rest (batch 6): the order routes left, standalone fulfillments, refunds
+        .route(
+            "/admin/orders/{id}/cancel",
+            write("POST", admin::order_rest::cancel_order),
+        )
+        .route(
+            "/admin/orders/{id}/credit-lines",
+            write("POST", admin::order_rest::credit_lines),
+        )
+        .route(
+            "/admin/orders/{id}/fulfillments/{fulfillment_id}/cancel",
+            write("POST", admin::order_rest::cancel_order_fulfillment),
+        )
+        .route(
+            "/admin/orders/{id}/fulfillments/{fulfillment_id}/mark-as-delivered",
+            write("POST", admin::order_rest::mark_as_delivered),
+        )
+        .route(
+            "/admin/orders/{id}/payment-sessions/authorize",
+            write("POST", admin::order_rest::authorize_session),
+        )
+        .route(
+            "/admin/orders/{id}/transfer/guest",
+            write("POST", admin::order_rest::transfer_to_guest),
+        )
+        .route(
+            "/admin/orders/{id}/shipping-options",
+            read(admin::order_rest::shipping_options),
+        )
+        .route(
+            "/admin/fulfillments",
+            write("POST", admin::order_rest::create_fulfillment),
+        )
+        .route(
+            "/admin/fulfillments/{id}/cancel",
+            write("POST", admin::order_rest::cancel_fulfillment),
+        )
+        .route(
+            "/admin/fulfillments/{id}/shipment",
+            write("POST", admin::order_rest::create_shipment),
+        )
+        .route(
+            "/admin/payments/{id}/refund",
+            write("POST", admin::order_rest::refund_payment),
+        )
+        .route(
+            "/store/orders/{id}/transfer/accept",
+            write("POST", admin::order_rest::accept_transfer),
+        )
+        .route(
+            "/admin/order-edits/{id}/shipping-method",
+            write("POST", admin::order_rest::edit_add_shipping_method),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/order-edits/{id}/shipping-method/{action_id}",
+            axum::routing::any(admin::order_rest::edit_shipping_method_action),
+        )
         .fallback(forward)
         .with_state(state)
 }
