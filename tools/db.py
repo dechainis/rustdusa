@@ -79,9 +79,10 @@ def dump(db):
     if os.environ.get("RUSTDUSA_DB_DEBUG"):
         with open(os.path.join(STATE, "dump-debug.log"), "a") as f:
             f.write(f"{time.time():.3f} +{len(after - before)} -{len(before - after)}\n")
-    for line in sorted(after - before, key=stable_order):
+    known = {m.group(0) for line in before for m in ULID_ID.finditer(line)}
+    for line in sorted(after - before, key=lambda l: stable_order(l, known)):
         print("+ " + line)
-    for line in sorted(before - after, key=stable_order):
+    for line in sorted(before - after, key=lambda l: stable_order(l, known)):
         print("- " + line)
     if os.path.exists(EVENTS):
         for line in sorted(stable_jwts(l) for l in open(EVENTS).read().splitlines()):
@@ -91,12 +92,13 @@ def dump(db):
 ULID_ID = re.compile(r"\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b")
 
 
-def stable_order(line):
-    """Rows are listed by their content first, their ids last: two rows made in one millisecond get
-    ULIDs whose order differs between runs, and the recorder masks those ids, so ordering by them
+def stable_order(line, known=frozenset()):
+    """Rows are listed by their content first, their new ids last: two rows made in one millisecond
+    get ULIDs whose order differs between runs, and the recorder masks those ids, so ordering by them
     would put the same rows in another order on every run (and every later case's effects with
-    them)."""
-    return (ULID_ID.sub("~", line), line)
+    them). Ids the baseline already holds (`known`: the fixture's) are the same on every run, so they
+    stay in the content: two rule values told apart only by the fixture tag they name sort by it."""
+    return (ULID_ID.sub(lambda m: m.group(0) if m.group(0) in known else "~", line), line)
 
 
 JWT = re.compile(r'"(eyJ[A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+"')
