@@ -328,10 +328,14 @@ async fn ship_standalone(state: &Shared, parts: &Parts, body: &[u8], id: &str) -
     let Some(input) = object_body(parts, body) else {
         return Ok(None);
     };
-    let (Some(new_labels), 1) = (input.get("labels").and_then(labels), input.len()) else {
-        return Ok(None);
-    };
-    let [new_label] = new_labels.as_slice() else {
+    // Any list of valid labels for the refusals; exactly one for the write.
+    let (Some(new_labels), 1) = (
+        input
+            .get("labels")
+            .and_then(Value::as_array)
+            .and_then(|l| l.iter().map(label).collect::<Option<Vec<_>>>()),
+        input.len(),
+    ) else {
         return Ok(None);
     };
     let Some(p) = prelude(state, parts, FULFILLMENT_CONFIG).await else {
@@ -365,6 +369,9 @@ async fn ship_standalone(state: &Shared, parts: &Parts, body: &[u8], id: &str) -
     let old_labels: Vec<String> = row
         .get::<Option<Vec<String>>, _>("labels")
         .unwrap_or_default();
+    let [new_label] = new_labels.as_slice() else {
+        return Ok(None);
+    };
     if old_labels.len() > 1 || read_fulfillment(state, id, &p.node).await?.is_none() {
         return Ok(None);
     }

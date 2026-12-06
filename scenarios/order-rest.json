@@ -2,6 +2,12 @@
   "headers": {
     "x-publishable-api-key": "${PK}"
   },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "opaque_patterns": [
+    "\\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b"
+  ],
   "settle_seconds": 4,
   "steps": [
     {
