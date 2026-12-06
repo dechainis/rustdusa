@@ -6,16 +6,17 @@
 //! The workflow asks the tax module for the lines of every item and shipping method of the
 //! cart, for its shipping address ([`crate::taxes`]), replaces the cart's tax lines with them
 //! (new rows, the old ones soft-deleted, even when they are the same), with the cart module's
-//! events for each, and refreshes the payment collection. Answered here: an anonymous request
-//! with no body (or `{}`) and a query of only `fields`, on an open cart whose shipping address
-//! has a country, with no payment collection and no locale, for the tax setups
-//! [`crate::taxes`] understands. The answer is the cart as a read gives it.
+//! events for each, and refreshes the payment collection. Answered here: a request with no
+//! credentials or a customer's token, with no body (or `{}`, or `{ fields }`, ignored) and a
+//! query of only `fields`, on an open cart whose shipping address has a country, with no payment
+//! collection and no locale, for the tax setups [`crate::taxes`] understands. The answer is
+//! the cart as a read gives it.
 //!
 //! Everything else goes to Medusa: a cart without a country (its 400), a cart with a payment
 //! collection (refreshed) or a locale (translated lines), an unknown or completed cart (Medusa's
-//! 404 and 400), a body with `fields` (Medusa accepts and ignores it).
+//! 404 and 400).
 
-use super::{answerable, carts, is_id, or_forward, plain_query, take_fields};
+use super::{answerable, carts, is_id, plain_query, take_fields};
 use crate::{Shared, medusa_http, taxes};
 use axum::{
     body::Body,
@@ -41,7 +42,14 @@ pub async fn calculate(
     let work = calculate_taxes(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
     let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "cart taxes", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::Taxes,
+        req,
+        "cart taxes",
+        answer,
+    )
+    .await
 }
 
 async fn calculate_taxes(
@@ -51,18 +59,22 @@ async fn calculate_taxes(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    // The route never reads the actor: a customer's token is answered as no token.
+    let anonymous = super::cart_actor::anonymous_or_customer(headers);
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("application/json"));
-    // No body, or an empty JSON object (`StoreCalculateCartTaxes` is `{ fields? }`).
+    // No body, or a JSON object of `StoreCalculateCartTaxes` (`{ fields?: string }`), which the
+    // route validates and never reads.
     let plain_body = body.is_empty()
         || is_json
             && serde_json::from_slice::<Value>(body)
                 .ok()
-                .and_then(|v| v.as_object().map(|m| m.is_empty()))
+                .and_then(|v| {
+                    v.as_object()
+                        .map(|m| m.iter().all(|(k, v)| k == "fields" && v.is_string()))
+                })
                 .unwrap_or(false);
     let node = plain_query(query).and_then(|mut q| {
         let node = take_fields(&mut q, carts::CONFIG);

@@ -3185,3 +3185,146 @@ write("zzzzzzzz-mfa-uploads.jsonl", [
     ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
     ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
 ])
+
+# --- Batch 7: the refusals of the store cart routes (rust/app/src/store/cart_depth.rs) ---------
+# What Medusa answers when a cart write fails before anything is written: no publishable key, the
+# zod 400s of each body and query, a missing or completed cart, a missing line item, a variant
+# that is missing, unpublished or out of stock, a shipping option or promotion code that does not
+# exist, payment sessions. Named zzzzzzzzz- to record after every other file. Nothing here writes
+# but "create malformed token" (a new cart no other case reads); the fixture carts are only read.
+# Writes and the refusals on carts of its own are chained in scenarios/cart-depth.json.
+V["ITEM_DONE"] = first("cart_line_item", f"cart_id = '{V['CART_DONE']}'")
+V["COLLECTION_DONE"] = sql(f"select payment_collection_id from cart_payment_collection where cart_id = '{V['CART_DONE']}' and deleted_at is null order by id limit 1")
+V["SESSION_OF_DONE"] = first("payment_session", f"payment_collection_id = '{V['COLLECTION_DONE']}'")
+depth_add = "/store/carts/${CART_EMPTY}/line-items"
+depth_missing = {**KEY, "authorization": "Bearer " + jwt({
+    "actor_id": "cus_zz_missing", "actor_type": "customer", "auth_identity_id": "authid_none",
+    "auth_provider": "emailpass", "mfa_enabled": False, "mfa_challenge_completed_at": None,
+    "app_metadata": {"customer_id": "cus_zz_missing"}, "user_metadata": {}, "iat": 1796400000,
+    "exp": 4102444800,
+})}
+depth_nope = {**KEY, "authorization": "Bearer nope"}
+write("zzzzzzzzz-cart-depth.jsonl", [
+    # No publishable key, on every route
+    ("add no key", "POST", depth_add, {}, {"variant_id": "${VARIANT}", "quantity": 1}),
+    ("create no key", "POST", "/store/carts", {}, {"region_id": "${REGION}"}),
+    ("delete item no key", "DELETE", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", {}, None),
+    ("complete no key", "POST", "/store/carts/${CART_DONE}/complete", {}, None),
+    ("update no key", "POST", "/store/carts/${CART_EMPTY}", {}, {"metadata": {"a": "b"}}),
+    ("session no key", "POST", "/store/payment-collections/${COLLECTION_DONE}/payment-sessions", {},
+     {"provider_id": "pp_system_default"}),
+    # Adding a line item
+    ("add missing cart", "POST", "/store/carts/cart_zz_missing/line-items", KEY,
+     {"variant_id": "${VARIANT}", "quantity": 1}),
+    ("add completed cart", "POST", "/store/carts/${CART_DONE}/line-items", KEY,
+     {"variant_id": "${VARIANT}", "quantity": 1}),
+    ("add completed cart missing variant", "POST", "/store/carts/${CART_DONE}/line-items", KEY,
+     {"variant_id": "variant_zz_missing", "quantity": 1}),
+    ("add draft variant", "POST", depth_add, KEY, {"variant_id": "${VARIANT_DRAFT}", "quantity": 1}),
+    ("add missing variant", "POST", depth_add, KEY, {"variant_id": "variant_zz_missing", "quantity": 2}),
+    ("add missing variant logged in", "POST", depth_add, AUTH, {"variant_id": "variant_zz_missing", "quantity": 2}),
+    ("add too many", "POST", depth_add, KEY, {"variant_id": "${VARIANT}", "quantity": 9000000}),
+    ("add negative", "POST", depth_add, KEY, {"variant_id": "${VARIANT}", "quantity": -2}),
+    ("add quantity string", "POST", depth_add, KEY, {"variant_id": "${VARIANT}", "quantity": "2"}),
+    ("add no variant", "POST", depth_add, KEY, {"quantity": 1}),
+    ("add unknown key", "POST", depth_add, KEY, {"variant_id": "${VARIANT}", "quantity": 1, "foo": 1}),
+    ("add metadata string", "POST", depth_add, KEY, {"variant_id": "${VARIANT}", "quantity": 1, "metadata": "x"}),
+    ("add empty body", "POST", depth_add, KEY, {}),
+    ("add unknown query", "POST", depth_add + "?limit=1", KEY, {"variant_id": "${VARIANT}", "quantity": 1}),
+    ("add malformed token missing variant", "POST", depth_add, depth_nope,
+     {"variant_id": "variant_zz_missing", "quantity": 1}),
+    # Updating and deleting a line item
+    ("update item missing cart", "POST", "/store/carts/cart_zz_missing/line-items/${ITEM_DONE}", KEY, {"quantity": 2}),
+    ("update item missing item", "POST", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", KEY, {"quantity": 2}),
+    ("update item of completed cart", "POST", "/store/carts/${CART_DONE}/line-items/${ITEM_DONE}", KEY, {"quantity": 2}),
+    ("update missing item of completed cart", "POST", "/store/carts/${CART_DONE}/line-items/cali_zz_missing", KEY,
+     {"quantity": 2}),
+    ("update item negative", "POST", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", KEY, {"quantity": -1}),
+    ("update item empty body", "POST", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", KEY, {}),
+    ("update item null quantity", "POST", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", KEY,
+     {"quantity": None}),
+    ("delete item missing", "DELETE", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing", KEY, None),
+    ("delete item of other cart", "DELETE", "/store/carts/${CART_EMPTY}/line-items/${ITEM_DONE}", KEY, None),
+    ("delete item missing cart", "DELETE", "/store/carts/cart_zz_missing/line-items/${ITEM_DONE}", KEY, None),
+    ("delete item unknown query", "DELETE", "/store/carts/${CART_EMPTY}/line-items/cali_zz_missing?foo=1", KEY, None),
+    # Updating the cart
+    ("update missing cart", "POST", "/store/carts/cart_zz_missing", KEY, {"metadata": {"a": "b"}}),
+    ("update completed cart", "POST", "/store/carts/${CART_DONE}", KEY, {"metadata": {"a": "b"}}),
+    ("update bad email", "POST", "/store/carts/${CART_EMPTY}", KEY, {"email": "nope"}),
+    ("update unknown key", "POST", "/store/carts/${CART_EMPTY}", KEY, {"bar": 1}),
+    ("update null address", "POST", "/store/carts/${CART_EMPTY}", KEY, {"billing_address": None}),
+    ("update region number", "POST", "/store/carts/${CART_EMPTY}", KEY, {"region_id": 5}),
+    ("update metadata string", "POST", "/store/carts/${CART_EMPTY}", KEY, {"metadata": "x"}),
+    ("update completed cart address", "POST", "/store/carts/${CART_DONE}", KEY,
+     {"shipping_address": {"country_code": "zz"}}),
+    ("update missing cart address id", "POST", "/store/carts/cart_zz_missing", KEY,
+     {"shipping_address": {"id": "caaddr_zz_missing"}}),
+    # Transferring the cart to a customer
+    ("transfer no token", "POST", "/store/carts/${CART_EMPTY}/customer", KEY, {}),
+    ("transfer malformed token", "POST", "/store/carts/${CART_EMPTY}/customer", depth_nope, {}),
+    ("transfer unknown key", "POST", "/store/carts/${CART_EMPTY}/customer", AUTH, {"foo": 1}),
+    ("transfer missing cart", "POST", "/store/carts/cart_zz_missing/customer", AUTH, {}),
+    ("transfer missing customer", "POST", "/store/carts/${CART_DONE}/customer", depth_missing, {}),
+    # Taxes
+    ("taxes missing cart", "POST", "/store/carts/cart_zz_missing/taxes", KEY, None),
+    ("taxes completed cart", "POST", "/store/carts/${CART_DONE}/taxes", KEY, None),
+    ("taxes unknown key", "POST", "/store/carts/${CART_DONE}/taxes", KEY, {"bar": 1}),
+    ("taxes fields number", "POST", "/store/carts/${CART_DONE}/taxes", KEY, {"fields": 1}),
+    ("taxes unknown query", "POST", "/store/carts/${CART_DONE}/taxes?expand=items", KEY, None),
+    # Shipping methods
+    ("method missing cart", "POST", "/store/carts/cart_zz_missing/shipping-methods", KEY, {"option_id": "so_zz_missing"}),
+    ("method completed cart", "POST", "/store/carts/${CART_DONE}/shipping-methods", KEY, {"option_id": "so_zz_missing"}),
+    ("method empty body", "POST", "/store/carts/${CART_DONE}/shipping-methods", KEY, {}),
+    ("method unknown option", "POST", "/store/carts/${CART_EMPTY}/shipping-methods", KEY, {"option_id": "so_zz_missing"}),
+    ("method unknown option in a list", "POST", "/store/carts/${CART_EMPTY}/shipping-methods", KEY,
+     [{"option_id": "so_zz_missing"}]),
+    # Promotions
+    ("promotion missing cart", "POST", "/store/carts/cart_zz_missing/promotions", KEY, {"promo_codes": ["X"]}),
+    ("promotion remove missing cart", "DELETE", "/store/carts/cart_zz_missing/promotions", KEY,
+     {"promo_codes": ["X"]}),
+    ("promotion completed cart", "POST", "/store/carts/${CART_DONE}/promotions", KEY, {"promo_codes": ["X"]}),
+    ("promotion remove completed cart", "DELETE", "/store/carts/${CART_DONE}/promotions", KEY,
+     {"promo_codes": ["X"]}),
+    ("promotion unknown code", "POST", "/store/carts/${CART_EMPTY}/promotions", KEY, {"promo_codes": ["ZZ-NOPE"]}),
+    ("promotion codes number", "POST", "/store/carts/${CART_EMPTY}/promotions", KEY, {"promo_codes": 3}),
+    ("promotion unknown query", "POST", "/store/carts/${CART_EMPTY}/promotions?limit=1", KEY, {"promo_codes": ["X"]}),
+    # Completing
+    ("complete missing cart", "POST", "/store/carts/cart_zz_missing/complete", KEY, None),
+    ("complete missing cart logged in", "POST", "/store/carts/cart_zz_missing/complete?fields=id", AUTH, None),
+    ("complete unknown query", "POST", "/store/carts/cart_zz_missing/complete?foo=1", KEY, None),
+    # Payment collections and sessions
+    ("collection missing cart", "POST", "/store/payment-collections", KEY, {"cart_id": "cart_zz_missing"}),
+    ("collection no cart", "POST", "/store/payment-collections", KEY, {}),
+    ("collection cart number", "POST", "/store/payment-collections", KEY, {"cart_id": 7}),
+    ("collection extra key", "POST", "/store/payment-collections", KEY, {"cart_id": "cart_zz_missing", "x": 1}),
+    ("collection of completed cart logged in", "POST", "/store/payment-collections?fields=id", AUTH,
+     {"cart_id": "${CART_DONE}"}),
+    ("session missing collection", "POST", "/store/payment-collections/pay_col_zz_missing/payment-sessions", KEY,
+     {"provider_id": "pp_system_default"}),
+    ("session no provider", "POST", "/store/payment-collections/${COLLECTION_DONE}/payment-sessions", KEY, {}),
+    ("session data string", "POST", "/store/payment-collections/${COLLECTION_DONE}/payment-sessions", KEY,
+     {"provider_id": "pp_system_default", "data": "x"}),
+    ("session on completed cart", "POST", "/store/payment-collections/${COLLECTION_DONE}/payment-sessions", KEY,
+     {"provider_id": "pp_system_default"}),
+    ("session on completed cart logged in", "POST",
+     "/store/payment-collections/${COLLECTION_DONE}/payment-sessions", AUTH, {"provider_id": "pp_system_default"}),
+    ("session update no client data", "POST",
+     "/store/payment-collections/${COLLECTION_DONE}/payment-sessions/${SESSION_OF_DONE}", KEY, {}),
+    ("session update logged in", "POST",
+     "/store/payment-collections/${COLLECTION_DONE}/payment-sessions/${SESSION_OF_DONE}", AUTH, {"client_data": {}}),
+    # Creating a cart
+    ("create draft variant", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "${VARIANT_DRAFT}", "quantity": 1}]}),
+    ("create missing variants", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "variant_zz_a", "quantity": 1},
+                                          {"variant_id": "${VARIANT_WRAP}", "quantity": 1},
+                                          {"variant_id": "variant_zz_b", "quantity": 1}]}),
+    ("create negative quantity", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "${VARIANT}", "quantity": -1}]}),
+    ("create too many", "POST", "/store/carts", KEY,
+     {"region_id": "${REGION}", "items": [{"variant_id": "${VARIANT}", "quantity": 9000000}]}),
+    ("create missing customer", "POST", "/store/carts", depth_missing, {"region_id": "${REGION}"}),
+    ("create unknown key", "POST", "/store/carts", KEY, {"region_id": "${REGION}", "foo": 1}),
+    ("create malformed token", "POST", "/store/carts?fields=id,email,customer_id", depth_nope,
+     {"region_id": "${REGION}"}),
+])

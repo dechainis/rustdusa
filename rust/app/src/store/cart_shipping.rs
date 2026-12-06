@@ -31,16 +31,15 @@
 //! are. Then the refresh writes nothing more, and this is one transaction that locks the cart
 //! row.
 //!
-//! Left to Medusa: an array of options, `data`, `additional_data`, any error (unknown cart or
-//! option, completed cart, an option without price), calculated options, other providers, the
+//! Also answered: a list of one option, and `data` (the manual provider gives it back; the
+//! method stores it). Left to Medusa: a list of several options, `additional_data`, the errors
+//! [`super::cart_depth`] does not answer (an option without price), calculated options, other providers, the
 //! tax setups [`crate::taxes`] declines, promotions, a payment collection the refresh does not know
 //! exactly ([`payment_refresh::refresh`]), methods of other
 //! shipping profiles kept beside the new one.
 
 use super::payment_refresh::{self, Refreshed};
-use super::{
-    answerable, cart_items, carts, is_id, js_number, new_id, or_forward, shipping_options,
-};
+use super::{answerable, cart_items, carts, is_id, js_number, new_id, shipping_options};
 use crate::{Shared, decimal::Dec, events::Event, medusa_http, taxes};
 use axum::{
     body::Body,
@@ -70,15 +69,38 @@ pub async fn add(
     let work = add_method(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
     let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "add shipping method", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::ShippingMethods,
+        req,
+        "add shipping method",
+        answer,
+    )
+    .await
 }
 
-/// The chosen option's id, when the body is exactly `{ "option_id": "<id>" }`.
-fn option_id(body: &[u8]) -> Option<String> {
+/// The chosen option's id and the method's `data`, when the body is `{ "option_id": "<id>" }`,
+/// optionally with `data` (an object [`super::cart_update::plain_object`] takes: the manual
+/// provider's `validateFulfillmentData` gives it back as it came, and it is stored as is), or a
+/// list of exactly one such option (the route normalizes both to a list). Without `data` the
+/// method's is `{}`.
+fn option_id(body: &[u8]) -> Option<(String, Value)> {
     let value: Value = serde_json::from_slice(body).ok()?;
-    let body = value.as_object()?;
+    let body = match &value {
+        Value::Array(options) => match options.as_slice() {
+            [one] => one.as_object()?,
+            _ => return None,
+        },
+        other => other.as_object()?,
+    };
     let id = body.get("option_id")?.as_str()?;
-    (body.len() == 1 && is_id(id)).then(|| id.to_owned())
+    let data = match body.get("data") {
+        None => Value::Object(Map::new()),
+        Some(Value::Object(m)) if super::cart_update::plain_object(m) => Value::Object(m.clone()),
+        Some(_) => return None,
+    };
+    (body.len() == 1 + usize::from(body.contains_key("data")) && is_id(id))
+        .then(|| (id.to_owned(), data))
 }
 
 /// The amount as the cart module stores it: the calculated amount (a JavaScript number) and its
@@ -99,7 +121,7 @@ async fn add_method(
     query: Option<&str>,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
-    let (Some(events), Some(option_id), Some(node), true) = (
+    let (Some(events), Some((option_id, data)), Some(node), true) = (
         state.events.as_ref(),
         option_id(body),
         cart_items::plain_request(headers, query, true),
@@ -222,7 +244,7 @@ async fn add_method(
     sqlx::query(
         "insert into cart_shipping_method (id, cart_id, name, amount, raw_amount, \
            is_tax_inclusive, shipping_option_id, data, created_at, updated_at) \
-         values ($1, $2, $3, $4::numeric, $5, $6, $7, '{}'::jsonb, $8, $8)",
+         values ($1, $2, $3, $4::numeric, $5, $6, $7, $9, $8, $8)",
     )
     .bind(&method_id)
     .bind(cart_id)
@@ -232,6 +254,7 @@ async fn add_method(
     .bind(tax_inclusive)
     .bind(&option_id)
     .bind(now)
+    .bind(&data)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -328,13 +351,22 @@ mod tests {
     #[test]
     fn bodies_understood() {
         assert_eq!(
-            option_id(br#"{"option_id":"so_1"}"#).as_deref(),
-            Some("so_1")
+            option_id(br#"{"option_id":"so_1"}"#),
+            Some(("so_1".to_owned(), json!({})))
+        );
+        assert_eq!(
+            option_id(br#"[{"option_id":"so_1"}]"#),
+            Some(("so_1".to_owned(), json!({})))
+        );
+        assert_eq!(
+            option_id(br#"{"option_id":"so_1","data":{"door":"back"}}"#),
+            Some(("so_1".to_owned(), json!({"door": "back"})))
         );
         for bad in [
             &br#"{}"#[..],
-            br#"[{"option_id":"so_1"}]"#,
-            br#"{"option_id":"so_1","data":{}}"#,
+            br#"[{"option_id":"so_1"},{"option_id":"so_2"}]"#,
+            br#"{"option_id":"so_1","data":[]}"#,
+            br#"{"option_id":"so_1","data":{"x":1.5}}"#,
             br#"{"option_id":"so_1","additional_data":{}}"#,
             br#"{"option_id":1}"#,
             br#"{"option_id":""}"#,

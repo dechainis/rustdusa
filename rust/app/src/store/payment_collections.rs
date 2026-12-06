@@ -24,7 +24,7 @@
 //! a logged-in customer (Medusa then creates an account holder), any other provider, and
 //! everything not listed goes to Medusa.
 
-use super::{answerable, cart_update, carts, is_id, js_number, new_id, or_forward, plain_query};
+use super::{answerable, cart_update, carts, is_id, js_number, new_id, plain_query};
 use super::{reply, take_fields};
 use crate::{Shared, events::Event, fields::Node, graph::Graph, medusa_http};
 use axum::{
@@ -54,7 +54,14 @@ pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response
     let answer =
         crate::locking::hold_body_cart(&state.locking, &bytes, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "create payment collection", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::CreateCollection,
+        req,
+        "create payment collection",
+        answer,
+    )
+    .await
 }
 
 pub async fn create_session(
@@ -75,7 +82,14 @@ pub async fn create_session(
     )
     .await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "create payment session", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::CreateSession,
+        req,
+        "create payment session",
+        answer,
+    )
+    .await
 }
 
 fn unreadable() -> Response {
@@ -85,15 +99,21 @@ fn unreadable() -> Response {
     )
 }
 
-/// What both routes need of the request: no customer (anonymous), a JSON body, a query of only
-/// `fields`, and the bus to publish on. The field tree of the answer, or `None`.
+/// What the routes need of the request: no customer (anonymous), or with `customer_ok` (a route
+/// that never reads the actor) a customer's token too ([`super::cart_actor::anonymous_or_customer`]),
+/// a JSON body, a query of only `fields`, and the bus to publish on. The field tree of the answer,
+/// or `None`.
 pub(super) fn plain_request(
     state: &Shared,
     headers: &HeaderMap,
     query: Option<&str>,
+    customer_ok: bool,
 ) -> Option<Node> {
-    let anonymous =
-        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE);
+    let anonymous = if customer_ok {
+        super::cart_actor::anonymous_or_customer(headers)
+    } else {
+        !headers.contains_key(header::AUTHORIZATION) && !headers.contains_key(header::COOKIE)
+    };
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -186,7 +206,7 @@ async fn create_collection(
         let cart = body.get("cart_id")?.as_str()?;
         (body.len() == 1 && is_id(cart)).then(|| cart.to_owned())
     });
-    let (Some(cart_id), Some(node)) = (cart_id, plain_request(state, headers, query)) else {
+    let (Some(cart_id), Some(node)) = (cart_id, plain_request(state, headers, query, true)) else {
         return Ok(None);
     };
     if !answerable(state, headers).await {
@@ -328,7 +348,7 @@ async fn new_session(
     });
     let (Some(data), Some(node), true) = (
         data,
-        plain_request(state, headers, query),
+        plain_request(state, headers, query, false),
         is_id(collection_id),
     ) else {
         return Ok(None);

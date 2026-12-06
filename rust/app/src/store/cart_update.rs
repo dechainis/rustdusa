@@ -31,15 +31,22 @@
 //! such a cart (its tax lines stay). That is what this writes, in one transaction that locks the
 //! cart row.
 //!
-//! Everything else goes to Medusa: a region, a sales channel, promo codes, a locale,
+//! An update that changes nothing (a metadata merge that gives the same object, `metadata: {}`
+//! alone, the cart's guest customer's own email again, the cart's own `region_id` on a cart
+//! without shipping address or tax lines whose items the forced refresh gives back unchanged,
+//! `promo_codes: []` on a cart without promotions) writes nothing: MikroORM sees no change, and
+//! only `cart.updated` is published (recorded). Metadata may hold fractions that JavaScript
+//! prints as this port does.
+//!
+//! Everything else goes to Medusa: another region, a sales channel, promo codes, a locale,
 //! `additional_data`, `null` for a field, an address with an `id` or unknown keys, an empty
 //! address, an empty country, a shipping address without a country in a region of one country
-//! (Medusa then fills it in), a metadata that would not change the row or holds a value
-//! JavaScript could write differently, an email some customer already has, and the tax setups
-//! [`crate::taxes`] declines.
+//! (Medusa then fills it in), a metadata value JavaScript could write differently, an email
+//! some customer already has, and the tax setups [`crate::taxes`] declines; its refusals are
+//! [`super::cart_depth`]'s.
 
 use super::payment_refresh;
-use super::{answerable, cart_items, carts, is_id, new_id, or_forward, plain_query, take_fields};
+use super::{answerable, cart_items, cart_taxes, carts, is_id, new_id, plain_query, take_fields};
 use crate::{Shared, events::Event, medusa_http, taxes};
 use axum::{
     body::Body,
@@ -65,7 +72,14 @@ pub async fn update(
     let work = update_cart(&state, &cart_id, &parts.headers, parts.uri.query(), &bytes);
     let answer = crate::locking::hold(&state.locking, &cart_id, crate::locking::CART, work).await;
     let req = Request::from_parts(parts, Body::from(bytes));
-    or_forward(&state, req, "update cart", answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::Update,
+        req,
+        "update cart",
+        answer,
+    )
+    .await
 }
 
 /// What the body asks for, when this route understands all of it.
@@ -75,6 +89,9 @@ struct Change {
     metadata: Option<Map<String, Value>>,
     shipping: Option<Map<String, Value>>,
     billing: Option<Map<String, Value>>,
+    /// `region_id`, answered only when it is the cart's own (alone, or with an empty
+    /// `promo_codes`).
+    region: Option<String>,
 }
 
 /// The keys of an address (`AddressPayload`) other than `metadata`, in the order of the
@@ -117,9 +134,32 @@ fn change(body: &[u8]) -> Option<Change> {
         || body.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "email" | "metadata" | "shipping_address" | "billing_address"
+                "email"
+                    | "metadata"
+                    | "shipping_address"
+                    | "billing_address"
+                    | "region_id"
+                    | "promo_codes"
             )
         })
+    {
+        return None;
+    }
+    // A region or promo codes change what the refresh does: taken only alone (together), when
+    // they change nothing (see `update_cart`).
+    let region = match body.get("region_id") {
+        None => None,
+        Some(v) => Some(v.as_str().filter(|r| is_id(r))?.to_owned()),
+    };
+    // `promo_codes: []`: the refresh replaces the cart's promotions with none (the cart has none:
+    // `update_cart` takes no cart with promotions).
+    let no_promo_codes = match body.get("promo_codes") {
+        None => false,
+        Some(Value::Array(a)) if a.is_empty() => true,
+        Some(_) => return None,
+    };
+    if (region.is_some() || no_promo_codes)
+        && body.keys().any(|k| k != "region_id" && k != "promo_codes")
     {
         return None;
     }
@@ -137,9 +177,10 @@ fn change(body: &[u8]) -> Option<Change> {
     };
     let metadata = match body.get("metadata") {
         None => None,
-        // `{}` and `null` go to Medusa: `{}` is not merged but assigned (a no-op there), `null`
-        // clears the column.
-        Some(Value::Object(m)) if !m.is_empty() && plain_object(m) => Some(m.clone()),
+        // `{}` is not merged but assigned, a no-op there (recorded): taken alone. `null` clears
+        // the column: left to Medusa.
+        Some(Value::Object(m)) if m.is_empty() && body.len() == 1 => Some(m.clone()),
+        Some(Value::Object(m)) if !m.is_empty() && js_object(m) => Some(m.clone()),
         Some(_) => return None,
     };
     Some(Change {
@@ -147,6 +188,7 @@ fn change(body: &[u8]) -> Option<Change> {
         metadata,
         shipping,
         billing,
+        region,
     })
 }
 
@@ -299,14 +341,37 @@ pub fn plain_object(m: &Map<String, Value>) -> bool {
 }
 
 fn plain_value(v: &Value) -> bool {
+    value_with(v, false)
+}
+
+/// [`plain_object`], with fractions too: a number that is not whole, between `1e-6` and `1e21`,
+/// prints the same in JavaScript and here (the shortest form that reads back the same double),
+/// so `JSON.stringify` writes what this port writes. A whole number written as a float (`2.0`)
+/// is still refused (JavaScript writes `2`).
+fn js_object(m: &Map<String, Value>) -> bool {
+    m.iter()
+        .all(|(k, v)| k != "__proto__" && !k.contains('\0') && value_with(v, true))
+}
+
+fn value_with(v: &Value, fractions: bool) -> bool {
     match v {
         Value::Null | Value::Bool(_) => true,
         Value::String(s) => !s.contains('\0'),
-        Value::Number(n) => n.as_i64().is_some_and(|i| i.unsigned_abs() < 1 << 53),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i.unsigned_abs() < 1 << 53,
+            None => {
+                fractions
+                    && n.as_f64().is_some_and(|f| {
+                        f.fract() != 0.0 && (1e-6..1e21).contains(&f.abs()) && n.as_u64().is_none()
+                    })
+            }
+        },
         // `updateCartsStep` walks the update for its selects (`getSelectsAndRelationsFromObjectArray`)
         // and throws on a `null` inside an array: Medusa answers 500.
-        Value::Array(a) => a.iter().all(|e| !e.is_null() && plain_value(e)),
-        Value::Object(m) => plain_object(m),
+        Value::Array(a) => a.iter().all(|e| !e.is_null() && value_with(e, fractions)),
+        Value::Object(m) => m
+            .iter()
+            .all(|(k, v)| k != "__proto__" && !k.contains('\0') && value_with(v, fractions)),
     }
 }
 
@@ -394,6 +459,33 @@ async fn update_cart(
         return Ok(None);
     }
     let cart_email = cart.get::<Option<String>, _>("email");
+    let mut change = change;
+    // `findOrCreateCustomerStep` with the cart's customer and an email: a guest customer whose
+    // email it already is stays the cart's customer, and `prepareCartToUpdateStep` writes back
+    // the customer's email and id: nothing changes (recorded: only `cart.updated`).
+    if let (Some(_), Some(email), Some(Some(customer_email)), Some(false)) = (
+        cart.get::<Option<String>, _>("customer_id"),
+        &change.email,
+        Some(cart.get::<Option<String>, _>("customer_email")),
+        cart.get::<Option<bool>, _>("has_account"),
+    ) && *email == customer_email
+        && cart_email.as_deref() == Some(customer_email.as_str())
+    {
+        change.email = None;
+    }
+    // A region: answered only when it is the cart's own, which makes the refresh forced:
+    // nothing to reprice ([`items_unchanged`]) and no tax line to set or remove (no shipping
+    // address, no tax line).
+    if let Some(region) = &change.region {
+        let currency: String = cart.get("currency_code");
+        if cart.get::<Option<String>, _>("region_id").as_deref() != Some(region.as_str())
+            || cart.get::<bool, _>("has_shipping")
+            || cart_taxes::has_tax_lines(&mut tx, cart_id).await?
+            || !items_unchanged(&mut tx, cart_id, &currency).await?
+        {
+            return Ok(None);
+        }
+    }
     // The tax lines a forced refresh sets, when there is one.
     let mut refreshed_lines = None;
     match (
@@ -483,16 +575,12 @@ async fn update_cart(
         Some(new) => {
             let base = match cart.get::<Option<Value>, _>("metadata") {
                 None => Map::new(),
-                Some(Value::Object(m)) if plain_object(&m) => m,
+                Some(Value::Object(m)) if js_object(&m) => m,
                 Some(_) => return Ok(None),
             };
             let merged = merge(&base, new);
-            let other_change =
-                change.email.is_some() || change.shipping.is_some() || change.billing.is_some();
-            if !other_change && merged == base {
-                return Ok(None);
-            }
-            Some(Value::Object(merged))
+            // A merge that changes nothing writes nothing (MikroORM sees no change).
+            (merged != base).then_some(Value::Object(merged))
         }
     };
 
@@ -527,6 +615,36 @@ async fn update_cart(
             Some(id)
         }
     };
+
+    // Nothing to write: no row changes, and only the workflow's `cart.updated` (and what the
+    // payment refresh does) is published.
+    if customer.is_none()
+        && metadata.is_none()
+        && change.email.is_none()
+        && change.shipping.is_none()
+        && change.billing.is_none()
+    {
+        let Some(refreshed) = payment_refresh::refresh(&mut tx, cart_id).await? else {
+            return Ok(None);
+        };
+        tx.commit().await?;
+        let group = ulid::Ulid::new().to_string();
+        let mut published = refreshed.events(&group);
+        published.push(Event {
+            name: "cart.updated",
+            data: json!({ "id": cart_id }),
+            metadata: [("eventGroupId".to_owned(), group.as_str().into())]
+                .into_iter()
+                .collect(),
+            internal: false,
+        });
+        if let Err(err) = events.emit(published).await {
+            eprintln!("rustdusa: cart {cart_id} updated, but its events were not published: {err}");
+        }
+        return carts::answer_cart(state, cart_id, &node, headers, query)
+            .await
+            .map(Some);
+    }
 
     // The cart's new addresses, as the ORM creates them with the cart's update.
     let billing = match &change.billing {
@@ -658,12 +776,16 @@ mod tests {
     fn bodies_understood() {
         assert!(change(br#"{"email":"A@B.co"}"#).unwrap().email.as_deref() == Some("a@b.co"));
         assert!(change(br#"{"metadata":{"a":1,"b":[true,"x",{"c":null}]}}"#).is_some());
+        assert!(change(br#"{"metadata":{"ratio":1.5}}"#).is_some());
+        assert!(change(br#"{"metadata":{}}"#).is_some());
+        assert!(change(br#"{"region_id":"reg_1","promo_codes":[]}"#).is_some());
         for bad in [
             &br#"{}"#[..],
             br#"{"email":null}"#,
             br#"{"metadata":null}"#,
-            br#"{"metadata":{}}"#,
-            br#"{"metadata":{"a":1.5}}"#,
+            br#"{"metadata":{},"email":"a@b.co"}"#,
+            br#"{"region_id":"reg_1","metadata":{"a":1}}"#,
+            br#"{"promo_codes":["X"]}"#,
             br#"{"metadata":{"b":[true,null]}}"#,
             br#"{"metadata":{"b":[[{"c":[null]}]]}}"#,
             br#"{"metadata":{"a":2.0}}"#,

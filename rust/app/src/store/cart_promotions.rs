@@ -34,7 +34,7 @@
 //! to the next), drafts, campaigns, rules, buy-get, shipping promotions, carts with shipping
 //! methods, payment collections or taxes, and every error.
 
-use super::{answerable, cart_items, carts, is_id, new_id, or_forward};
+use super::{answerable, cart_items, carts, is_id, new_id};
 use crate::{Shared, decimal::Dec, events::Event, medusa_http};
 use axum::{
     body::Body,
@@ -82,7 +82,14 @@ pub async fn promotions(
     } else {
         "remove promotions"
     };
-    or_forward(&state, req, what, answer).await
+    super::cart_depth::or_refuse(
+        &state,
+        super::cart_depth::Route::Promotions,
+        req,
+        what,
+        answer,
+    )
+    .await
 }
 
 /// `PromotionActions`, as the route picks it: `ADD` for a `POST` with codes, `REPLACE` for a

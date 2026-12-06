@@ -1,0 +1,135 @@
+{
+  "headers": { "x-publishable-api-key": "${PK}" },
+  "settle_seconds": 3,
+  "steps": [
+    { "name": "regions", "path": "/store/regions", "capture": { "region": "regions.0.id" } },
+    {
+      "name": "shorts",
+      "path": "/store/products?handle=shorts&region_id=${region}",
+      "capture": { "shorts": "products.0.variants.0.id" }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": { "region_id": "${region}" },
+      "capture": { "cart": "cart.id" }
+    },
+    {
+      "name": "add shorts",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id,*items",
+      "body": { "variant_id": "${shorts}", "quantity": 1 },
+      "capture": { "item": "cart.items.0.id" }
+    },
+    {
+      "name": "add without a key",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "headers": { "x-publishable-api-key": "" },
+      "body": { "variant_id": "${shorts}", "quantity": 1 }
+    },
+    {
+      "name": "add a missing variant",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "variant_zz_missing", "quantity": 1 }
+    },
+    {
+      "name": "add past the stock",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": 9000000 }
+    },
+    {
+      "name": "add a fraction below zero",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": { "variant_id": "${shorts}", "quantity": -0.5 }
+    },
+    {
+      "name": "update a missing item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/cali_zz_missing",
+      "body": { "quantity": 2 }
+    },
+    {
+      "name": "update the item below zero",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items/${item}",
+      "body": { "quantity": -1 }
+    },
+    {
+      "name": "delete a missing item",
+      "method": "DELETE",
+      "path": "/store/carts/${cart}/line-items/cali_zz_missing"
+    },
+    { "name": "taxes without an address", "method": "POST", "path": "/store/carts/${cart}/taxes" },
+    {
+      "name": "address outside the region",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "country_code": "us" } }
+    },
+    {
+      "name": "unknown address id",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": { "shipping_address": { "id": "caaddr_zz_missing" } }
+    },
+    {
+      "name": "unknown promotion code",
+      "method": "POST",
+      "path": "/store/carts/${cart}/promotions",
+      "body": { "promo_codes": ["ZZ-NOPE"] }
+    },
+    {
+      "name": "unknown shipping option",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": { "option_id": "so_zz_missing" }
+    },
+    {
+      "name": "shipping method without option",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": {}
+    },
+    {
+      "name": "transfer without a token",
+      "method": "POST",
+      "path": "/store/carts/${cart}/customer",
+      "body": {}
+    },
+    { "name": "complete without a collection", "method": "POST", "path": "/store/carts/${cart}/complete" },
+    {
+      "name": "shipping options",
+      "path": "/store/shipping-options?cart_id=${cart}&fields=id",
+      "capture": { "option": "shipping_options.0.id" }
+    },
+    {
+      "name": "shipping method as a list with data",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id,*shipping_methods",
+      "body": [{ "option_id": "${option}", "data": { "door": "back", "floor": 2 } }]
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": { "cart_id": "${cart}" },
+      "capture": { "collection": "payment_collection.id" }
+    },
+    { "name": "complete without a session", "method": "POST", "path": "/store/carts/${cart}/complete" },
+    {
+      "name": "session without a provider",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": {}
+    },
+    {
+      "name": "read the cart",
+      "path": "/store/carts/${cart}?fields=id,total,*items,*shipping_methods"
+    }
+  ]
+}
