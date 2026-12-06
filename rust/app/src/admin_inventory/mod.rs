@@ -29,6 +29,7 @@
 //! (`stockLocationsCreated`) and no audit module.
 
 pub mod items;
+pub mod level_batches;
 pub mod levels;
 pub mod location_writes;
 pub mod locations;

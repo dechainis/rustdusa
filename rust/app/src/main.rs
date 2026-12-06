@@ -571,9 +571,9 @@ fn router(state: Shared) -> Router {
                 catalog_create(&admin_catalog::catalog_writes::PRODUCT_TAGS),
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/product-tags/{id}",
-            // ported: GET, POST, DELETE
             axum::routing::any(catalog_one(&admin_catalog::catalog_writes::PRODUCT_TAGS)),
         )
         .route(
@@ -584,9 +584,9 @@ fn router(state: Shared) -> Router {
                 catalog_create(&admin_catalog::catalog_writes::PRODUCT_TYPES),
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/product-types/{id}",
-            // ported: GET, POST, DELETE
             axum::routing::any(catalog_one(&admin_catalog::catalog_writes::PRODUCT_TYPES)),
         )
         .route(
@@ -597,9 +597,9 @@ fn router(state: Shared) -> Router {
                 catalog_create(&admin_catalog::catalog_writes::COLLECTIONS),
             ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/collections/{id}",
-            // ported: GET, POST, DELETE
             axum::routing::any(catalog_one(&admin_catalog::catalog_writes::COLLECTIONS)),
         )
         .route(
@@ -965,6 +965,7 @@ fn router(state: Shared) -> Router {
             "/admin/product-options/{id}",
             axum::routing::any(admin_catalog::product_options::option),
         )
+        // ported: GET
         .route(
             "/admin/product-options/{id}/values",
             axum::routing::any(admin_catalog::product_options::values),
@@ -1071,6 +1072,31 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/layouts/{zone}/configuration",
             read(admin::misc_reads::layout_configuration),
+        )
+        // catalog small (batch 6)
+        .route(
+            "/admin/product-categories/{id}/products",
+            write("POST", admin_catalog::catalog_small::category_products),
+        )
+        .route(
+            "/admin/promotions/{id}/buy-rules/batch",
+            write("POST", admin_pricing::promotion_rules::buy_rules_batch),
+        )
+        .route(
+            "/admin/price-lists/{id}/prices/batch",
+            write("POST", admin_pricing::pricing_batches::prices_batch),
+        )
+        .route(
+            "/admin/price-lists/{id}/products",
+            write("POST", admin_pricing::pricing_batches::products),
+        )
+        .route(
+            "/admin/inventory-items/{id}/location-levels/batch",
+            write("POST", admin_inventory::level_batches::item_batch),
+        )
+        .route(
+            "/admin/inventory-items/location-levels/batch",
+            write("POST", admin_inventory::level_batches::batch),
         )
         .fallback(forward)
         .with_state(state)

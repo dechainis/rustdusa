@@ -59,8 +59,11 @@
 //! (ordered by id), `updated: []`, `deleted: { ids: [], object: "promotion-rule", deleted:
 //! true }`.
 //!
-//! Left to Medusa: buy rules (they need a buy-get promotion, which this port does not create),
-//! updates and deletes of rules, `fields`, and every error (an unknown promotion is the module's
+//! Buy rules go to the application method's `application_method_buy_rules` and need a buy-get
+//! promotion (the module's `Can't add buy rules to a standard promotion` is left to Medusa), as
+//! recorded in `scenarios/catalog-small.json`.
+//!
+//! Left to Medusa: updates and deletes of rules, `fields`, and every error (an unknown promotion is the module's
 //! `retrieve` 404, raised in two parallel branches).
 
 use super::{Published, object_body, writable};
@@ -607,7 +610,7 @@ async fn value_options_answer(
 }
 
 // ---------------------------------------------------------------------------------------------
-// POST /admin/promotions/:id/{rules,target-rules}/batch
+// POST /admin/promotions/:id/{rules,target-rules,buy-rules}/batch
 // ---------------------------------------------------------------------------------------------
 
 /// Which batch route: the rule type of the workflow and its pivot.
@@ -615,6 +618,7 @@ async fn value_options_answer(
 enum Batch {
     Rules,
     TargetRules,
+    BuyRules,
 }
 
 pub async fn rules_batch(
@@ -631,6 +635,14 @@ pub async fn target_rules_batch(
     req: Request<Body>,
 ) -> Response {
     batch_route(state, id, req, Batch::TargetRules).await
+}
+
+pub async fn buy_rules_batch(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    batch_route(state, id, req, Batch::BuyRules).await
 }
 
 async fn batch_route(state: Shared, id: String, req: Request<Body>, batch: Batch) -> Response {
@@ -753,6 +765,18 @@ async fn create_rules(
             .fetch_optional(&mut *tx)
             .await?
         }
+        // `createPromotionRulesAndValues_` refuses buy rules on a standard promotion.
+        Batch::BuyRules => {
+            sqlx::query_scalar(
+                "select m.id from promotion p join promotion_application_method m \
+                   on m.promotion_id = p.id and m.deleted_at is null \
+                 where p.id = $1 and p.deleted_at is null and p.type = 'buyget' \
+                 for update of p",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+        }
     };
     let Some(owner) = owner else {
         return Ok(None);
@@ -780,6 +804,10 @@ async fn create_rules(
             }
             Batch::TargetRules => {
                 "insert into application_method_target_rules (application_method_id, \
+                   promotion_rule_id) values ($1, $2)"
+            }
+            Batch::BuyRules => {
+                "insert into application_method_buy_rules (application_method_id, \
                    promotion_rule_id) values ($1, $2)"
             }
         };
@@ -811,6 +839,7 @@ async fn create_rules(
     let rule_type = match batch {
         Batch::Rules => "rules",
         Batch::TargetRules => "target_rules",
+        Batch::BuyRules => "buy_rules",
     };
     // `listPromotionRules({ id })` hands the rules back ordered by id.
     let mut sorted = rule_ids.clone();
