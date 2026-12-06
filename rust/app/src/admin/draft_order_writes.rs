@@ -28,20 +28,27 @@
 //! - `DELETE /admin/draft-orders/:id/edit` (`cancelDraftOrderEditWorkflow`): the soft deletion of
 //!   an active change with no action on an order with no promotion.
 //!
-//! Every other route (update, convert, confirm, items, item actions, promotions, shipping
-//! methods) answers its refusals only, after the body validates; their success stays Medusa's
-//! (pricing, tax lines, reservations, promotions, payment collections, `query.graph` answers).
+//! - `POST /admin/draft-orders/:id` and `/convert-to-order`: the refusals with no query or
+//!   `fields` alone, then [`drafts::update_draft`] and [`drafts::convert_draft`].
+//!
+//! Every body is validated with [`drafts::zod`] first: its 400s are answered once the token is
+//! an admin's. The other routes (confirm, items, item actions, promotions, shipping methods)
+//! answer their refusals only; their success stays Medusa's (their previews need actions the
+//! shared core does not build yet, pricing, tax lines, reservations, payment collections).
 //! `POST /admin/draft-orders` (`createOrderWorkflow`) stays Medusa's entirely: its first steps run
-//! in parallel (a customer can be created before the region fails).
+//! in parallel (a customer can be created before the region fails; `rust/research/drafts.md`).
 //!
 //! Every route answers only the plain bearer token of a user ([`super::admin_user`]), with no
-//! cookie and no query string.
+//! cookie, and no query string but the update's and conversion's `fields`.
 
-use super::admin_user;
+use super::{
+    admin_user,
+    drafts::{self, Validated, zod},
+};
 use crate::{
     Shared,
     admin::writes::{deleted, error, now},
-    auth_routes::{is_json, with_body},
+    auth_routes::with_body,
     decimal::Dec,
     locking,
     order_changes::{self, Change, Group, NewAction, NewChange},
@@ -59,67 +66,37 @@ use sqlx::Row;
 
 type Answer = Result<Option<Response>, sqlx::Error>;
 
-/// What a write needs before its body: Medusa's bus, no cookie, no query string, and the bearer
-/// token of an admin user (its actor id).
-async fn prelude(state: &Shared, parts: &Parts) -> Option<String> {
+/// What a write needs before its body: Medusa's bus, no cookie, and the bearer token of an
+/// admin user (its actor id). The query is each route's ([`prelude`] takes none).
+async fn admin(state: &Shared, parts: &Parts) -> Option<String> {
     state.events.as_ref()?;
-    if parts.headers.contains_key(header::COOKIE) || parts.uri.query().is_some() {
+    if parts.headers.contains_key(header::COOKIE) {
         return None;
     }
     admin_user(state, &parts.headers).await.map(|u| u.actor_id)
 }
 
-/// The body as `validateAndTransformBody` sees it: an empty body is `{}`, else a JSON object
-/// sent as JSON.
-fn body_object(parts: &Parts, body: &[u8]) -> Option<Map<String, Value>> {
-    if body.is_empty() {
-        return Some(Map::new());
-    }
-    if !is_json(&parts.headers) {
+/// [`admin`] for the routes that read no query: none is taken.
+async fn prelude(state: &Shared, parts: &Parts) -> Option<String> {
+    if parts.uri.query().is_some() {
         return None;
     }
-    match serde_json::from_slice(body).ok()? {
-        Value::Object(m) => Some(m),
-        _ => None,
+    admin(state, parts).await
+}
+
+/// The body validated with `spec` after the token (`authenticate` runs first): the body, or the
+/// answer (`Err(None)` declines).
+async fn validated(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    spec: &[zod::F],
+) -> Result<Map<String, Value>, Option<Response>> {
+    match drafts::validate(parts, body, spec) {
+        Validated::Body(b) => Ok(b),
+        Validated::Decline => Err(None),
+        Validated::Answer(refusal) => Err(admin(state, parts).await.map(|_| refusal)),
     }
-}
-
-/// The kinds of zod fields the draft order schemas use.
-#[derive(Clone, Copy)]
-enum Kind {
-    Str,
-    StrNullish,
-    Num,
-    NumNullish,
-    Bool,
-    Record,
-    RecordNullish,
-    StrArray,
-}
-
-fn valid(v: &Value, kind: Kind) -> bool {
-    let string = |v: &Value| v.as_str().is_some_and(|s| !s.contains('\0'));
-    match (kind, v) {
-        (Kind::StrNullish | Kind::NumNullish | Kind::RecordNullish, Value::Null) => true,
-        (Kind::Str | Kind::StrNullish, v) => string(v),
-        (Kind::Num | Kind::NumNullish, Value::Number(_)) => true,
-        (Kind::Bool, Value::Bool(_)) => true,
-        (Kind::Record | Kind::RecordNullish, v) => {
-            crate::store::customer_writes::metadata(v).is_some()
-        }
-        (Kind::StrArray, Value::Array(a)) => a.iter().all(string),
-        _ => false,
-    }
-}
-
-/// A strict `z.object`: every key known and of its kind, the required ones present.
-fn strict(body: &Map<String, Value>, spec: &[(&str, Kind, bool)]) -> bool {
-    body.iter().all(|(k, v)| {
-        spec.iter()
-            .any(|(name, kind, _)| name == k && valid(v, *kind))
-    }) && spec
-        .iter()
-        .all(|(name, _, required)| !required || body.contains_key(*name))
 }
 
 /// The order columns the draft workflows check.
@@ -281,34 +258,30 @@ async fn emit(state: &Shared, group: Group, what: &str) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// POST /admin/draft-orders/:id (`AdminUpdateDraftOrder`): the refusals only
+// POST /admin/draft-orders/:id (`AdminUpdateDraftOrder`)
 
-/// `POST /admin/draft-orders/:id`, called by [`super::draft_orders::draft_order`].
+/// `POST /admin/draft-orders/:id`, called by [`super::draft_orders::draft_order`]: the body's
+/// 400s (`AdminUpdateDraftOrder`, addresses included), then, with no query or `fields` alone,
+/// the refusals and [`drafts::update_draft`].
 pub async fn update(state: Shared, id: String, req: Request<Body>) -> Response {
     with_body(state, req, "admin draft order update", |s, p, b| async move {
-        // The addresses (`AddressPayload`) are not validated here: such bodies go to Medusa.
-        let valid = body_object(&p, &b).is_some_and(|b| {
-            strict(
-                &b,
-                &[
-                    ("email", Kind::Str, false),
-                    ("customer_id", Kind::Str, false),
-                    ("sales_channel_id", Kind::Str, false),
-                    ("metadata", Kind::RecordNullish, false),
-                    ("locale", Kind::Str, false),
-                ],
-            )
-        });
-        if !valid || prelude(&s, &p).await.is_none() {
+        let body = match validated(&s, &p, &b, zod::UPDATE_DRAFT).await {
+            Ok(body) => body,
+            Err(answer) => return Ok(answer),
+        };
+        if drafts::select_node(&p).is_none() || admin(&s, &p).await.is_none() {
             return Ok(None);
         }
-        Ok(draft_guard(&s, &id).await?.err().flatten())
+        if let Err(refusal) = draft_guard(&s, &id).await? {
+            return Ok(refusal);
+        }
+        drafts::update_draft(&s, &p, &body, &id).await
     })
     .await
 }
 
 // ---------------------------------------------------------------------------------------------
-// POST /admin/draft-orders/:id/convert-to-order: the refusals only
+// POST /admin/draft-orders/:id/convert-to-order: the refusals, then [`drafts::convert_draft`]
 
 pub async fn convert(
     State(state): State<Shared>,
@@ -316,10 +289,13 @@ pub async fn convert(
     req: Request<Body>,
 ) -> Response {
     with_body(state, req, "admin draft order convert", |s, p, b| async move {
-        if !b.is_empty() || prelude(&s, &p).await.is_none() {
+        if !b.is_empty() || drafts::select_node(&p).is_none() || admin(&s, &p).await.is_none() {
             return Ok(None);
         }
-        Ok(draft_guard(&s, &id).await?.err().flatten())
+        if let Err(refusal) = draft_guard(&s, &id).await? {
+            return Ok(refusal);
+        }
+        drafts::convert_draft(&s, &p, &id).await
     })
     .await
 }
@@ -532,14 +508,6 @@ async fn request_edit(state: &Shared, parts: &Parts, body: &[u8], order_id: &str
 // ---------------------------------------------------------------------------------------------
 // POST /admin/draft-orders/:id/edit/items/item/:item_id
 
-const UPDATE_ITEM: &[(&str, Kind, bool)] = &[
-    ("quantity", Kind::Num, true),
-    ("unit_price", Kind::NumNullish, false),
-    ("compare_at_unit_price", Kind::NumNullish, false),
-    ("internal_note", Kind::Str, false),
-    ("metadata", Kind::RecordNullish, false),
-];
-
 /// `updateDraftOrderItemWorkflow`: one `ITEM_UPDATE` action (`quantity_diff` against the order's
 /// version), the pending shipping refresh and the adjustments (nothing without shipping actions
 /// and promotions), the preview.
@@ -561,8 +529,12 @@ async fn update_item_quantity(
     order_id: &str,
     item_id: &str,
 ) -> Answer {
-    let Some(body) = body_object(parts, body).filter(|b| strict(b, UPDATE_ITEM)) else {
+    if parts.uri.query().is_some() {
         return Ok(None);
+    }
+    let body = match validated(state, parts, body, zod::UPDATE_ITEM).await {
+        Ok(body) => body,
+        Err(answer) => return Ok(answer),
     };
     if prelude(state, parts).await.is_none() {
         return Ok(None);
@@ -581,6 +553,9 @@ async fn update_item_quantity(
         .get("internal_note")
         .and_then(Value::as_str)
         .map(str::to_owned);
+    if internal_note.as_ref().is_some_and(|n| n.contains('\0')) {
+        return Ok(None);
+    }
     locking::hold(&state.locking, order_id, locking::CART, async {
         let (_, change) = match change_guard(state, order_id).await? {
             Ok(found) => found,
@@ -642,77 +617,24 @@ async fn update_item_quantity(
 enum Schema {
     /// No `validateAndTransformBody` (confirm, the deletions): only an empty body is taken.
     None,
-    /// `AdminAddDraftOrderItems` ([`add_items_body`]).
-    AddItems,
-    Strict(&'static [(&'static str, Kind, bool)]),
-}
-
-const ACTION_ITEM: &[(&str, Kind, bool)] = &[
-    ("quantity", Kind::Num, true),
-    ("unit_price", Kind::NumNullish, false),
-    ("compare_at_unit_price", Kind::NumNullish, false),
-    ("internal_note", Kind::Str, false),
-];
-
-const PROMO_CODES: &[(&str, Kind, bool)] = &[("promo_codes", Kind::StrArray, true)];
-
-const ADD_SHIPPING: &[(&str, Kind, bool)] = &[
-    ("shipping_option_id", Kind::Str, true),
-    ("custom_amount", Kind::Num, false),
-    ("description", Kind::Str, false),
-    ("internal_note", Kind::Str, false),
-    ("metadata", Kind::Record, false),
-];
-
-const ACTION_SHIPPING: &[(&str, Kind, bool)] = &[
-    ("shipping_option_id", Kind::Str, true),
-    ("custom_amount", Kind::NumNullish, false),
-    ("description", Kind::StrNullish, false),
-    ("internal_note", Kind::StrNullish, false),
-    ("metadata", Kind::RecordNullish, false),
-];
-
-const UPDATE_SHIPPING: &[(&str, Kind, bool)] = &[
-    ("shipping_option_id", Kind::Str, false),
-    ("custom_amount", Kind::Num, false),
-    ("internal_note", Kind::StrNullish, false),
-];
-
-/// `{ items: [{ variant_id?, title?, quantity, ... }] }` with a variant or a title on every item
-/// (each item checked strictly: zod would strip unknown keys, which is not ported).
-fn add_items_body(body: &Map<String, Value>) -> bool {
-    body.len() == 1
-        && body.get("items").and_then(Value::as_array).is_some_and(|items| {
-            items.iter().all(|i| {
-                i.as_object().is_some_and(|i| {
-                    strict(
-                        i,
-                        &[
-                            ("variant_id", Kind::Str, false),
-                            ("title", Kind::Str, false),
-                            ("quantity", Kind::Num, true),
-                            ("unit_price", Kind::NumNullish, false),
-                            ("compare_at_unit_price", Kind::NumNullish, false),
-                            ("internal_note", Kind::StrNullish, false),
-                            ("allow_backorder", Kind::Bool, false),
-                            ("metadata", Kind::Record, false),
-                        ],
-                    ) && ["variant_id", "title"]
-                        .iter()
-                        .any(|k| i.get(*k).and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
-                })
-            })
-        })
+    Zod(&'static [zod::F]),
 }
 
 /// The shared refusals of a route whose success stays Medusa's, once its body validates.
 async fn refuse(state: &Shared, parts: &Parts, body: &Bytes, order_id: &str, schema: Schema) -> Answer {
-    let ok = match schema {
-        Schema::None => body.is_empty(),
-        Schema::AddItems => body_object(parts, body).is_some_and(|o| add_items_body(&o)),
-        Schema::Strict(s) => body_object(parts, body).is_some_and(|o| strict(&o, s)),
-    };
-    if !ok || prelude(state, parts).await.is_none() {
+    if parts.uri.query().is_some() {
+        return Ok(None);
+    }
+    match schema {
+        Schema::None if !body.is_empty() => return Ok(None),
+        Schema::None => {}
+        Schema::Zod(spec) => {
+            if let Err(answer) = validated(state, parts, body, spec).await {
+                return Ok(answer);
+            }
+        }
+    }
+    if prelude(state, parts).await.is_none() {
         return Ok(None);
     }
     Ok(change_guard(state, order_id).await?.err().flatten())
@@ -740,7 +662,7 @@ pub async fn add_items(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    refusing(state, req, id, "draft order add items", Schema::AddItems).await
+    refusing(state, req, id, "draft order add items", Schema::Zod(zod::ADD_ITEMS)).await
 }
 
 /// `POST` (`updateDraftOrderActionItemWorkflow`) and `DELETE`
@@ -752,7 +674,7 @@ pub async fn item_action(
 ) -> Response {
     match *req.method() {
         Method::POST => {
-            refusing(state, req, id, "draft order item action", Schema::Strict(ACTION_ITEM)).await
+            refusing(state, req, id, "draft order item action", Schema::Zod(zod::ACTION_ITEM)).await
         }
         Method::DELETE => refusing(state, req, id, "draft order item action", Schema::None).await,
         _ => state.upstream.forward(req).await,
@@ -768,7 +690,7 @@ pub async fn promotions(
 ) -> Response {
     match *req.method() {
         Method::POST | Method::DELETE => {
-            refusing(state, req, id, "draft order promotions", Schema::Strict(PROMO_CODES)).await
+            refusing(state, req, id, "draft order promotions", Schema::Zod(zod::PROMO_CODES)).await
         }
         _ => state.upstream.forward(req).await,
     }
@@ -780,7 +702,7 @@ pub async fn add_shipping_method(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    refusing(state, req, id, "draft order add shipping method", Schema::Strict(ADD_SHIPPING)).await
+    refusing(state, req, id, "draft order add shipping method", Schema::Zod(zod::ADD_SHIPPING)).await
 }
 
 /// `POST` (`updateDraftOrderActionShippingMethodWorkflow`) and `DELETE`
@@ -793,7 +715,7 @@ pub async fn shipping_action(
 ) -> Response {
     let what = "draft order shipping action";
     match *req.method() {
-        Method::POST => refusing(state, req, id, what, Schema::Strict(ACTION_SHIPPING)).await,
+        Method::POST => refusing(state, req, id, what, Schema::Zod(zod::ACTION_SHIPPING)).await,
         Method::DELETE => refusing(state, req, id, what, Schema::None).await,
         _ => state.upstream.forward(req).await,
     }
@@ -809,7 +731,7 @@ pub async fn shipping_method(
 ) -> Response {
     let what = "draft order shipping method";
     match *req.method() {
-        Method::POST => refusing(state, req, id, what, Schema::Strict(UPDATE_SHIPPING)).await,
+        Method::POST => refusing(state, req, id, what, Schema::Zod(zod::UPDATE_SHIPPING)).await,
         Method::DELETE => refusing(state, req, id, what, Schema::None).await,
         _ => state.upstream.forward(req).await,
     }

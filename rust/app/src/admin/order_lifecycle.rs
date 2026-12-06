@@ -10,7 +10,11 @@
 //! - `POST /admin/orders/:id`: `updateOrderWorkflow` for `email` (the order already has one) and
 //!   `metadata`: the order updated, one confirmed `update_order` change per property (its one
 //!   action `UPDATE_ORDER_PROPERTIES`, applied), `order.updated`. Addresses and `locale` go to
-//!   Medusa, and so does an update that would write the stored value again.
+//!   Medusa, and so does an update that would write the stored value again. The body's zod 400s
+//!   and the workflow's refusals (missing order, canceled order, a country that changes, an
+//!   email with no `@`) are answered.
+//! - archive and complete also answer a missing order (the module's 404), a status they refuse
+//!   and complete's body 400s.
 //! - `POST /admin/orders/:id/archive`: `archiveOrderWorkflow` on a completed, canceled or draft
 //!   order (the module's check, whose message says the opposite); `order.archived`.
 //! - `POST /admin/orders/:id/complete`: `completeOrderWorkflow` on a pending order;
@@ -20,7 +24,10 @@
 //! ([`orders::read`] in [`Mode::Graph`]). That read is tried before writing: an order the
 //! reader declines, a refused action (Medusa's 400s) and an unknown order go to Medusa.
 
-use super::writes::{self, Published, object_body, prelude};
+use super::{
+    drafts::{self, Validated},
+    writes::{self, Published, object_body, prelude},
+};
 use crate::{
     Shared,
     auth_routes::with_body,
@@ -143,14 +150,37 @@ async fn status_action(
     id: &str,
     action: Action,
 ) -> Answer {
-    if !is_id(id) || !empty_body(parts, body) {
+    if !is_id(id) {
         return Ok(None);
+    }
+    // The archive route validates no body; complete's is `AdminCompleteOrder`, whose 400s are
+    // answered (after the token, before the query).
+    let refusal = match action {
+        Action::Archive if !empty_body(parts, body) => return Ok(None),
+        Action::Archive => None,
+        Action::Complete => match drafts::validate(parts, body, drafts::zod::COMPLETE_ORDER) {
+            Validated::Body(b) if b.is_empty() => None,
+            Validated::Body(_) | Validated::Decline => return Ok(None),
+            Validated::Answer(r) => Some(r),
+        },
+    };
+    if let Some(refusal) = refusal {
+        let admin = state.events.is_some()
+            && !parts.headers.contains_key(axum::http::header::COOKIE)
+            && super::admin_user(state, &parts.headers).await.is_some();
+        return Ok(admin.then_some(refusal));
     }
     let Some(p) = prelude(state, parts, super::orders::RETRIEVE_CONFIG).await else {
         return Ok(None);
     };
+    // The module lists the order (none when missing) and then updates it by id: the update
+    // of a missing one is its 404.
     let Some(order) = order_row(state, id).await? else {
-        return Ok(None);
+        return Ok(Some(writes::error(
+            404,
+            "not_found",
+            format!("Order with id \"{id}\" not found"),
+        )));
     };
     let (allowed, status, event): (&[&str], &str, &'static str) = match action {
         Action::Archive => (
@@ -160,6 +190,27 @@ async fn status_action(
         ),
         Action::Complete => (&["pending"], "completed", "order.completed"),
     };
+    match action {
+        // `archive_` refuses every other status, with the opposite message (Medusa's).
+        Action::Archive if !allowed.contains(&order.status.as_str()) => {
+            return Ok(Some(writes::error(
+                400,
+                "invalid_data",
+                format!(
+                    "Orders {id} are completed, canceled, or in draft and cannot be archived"
+                ),
+            )));
+        }
+        // `completeOrder_` refuses a canceled order only.
+        Action::Complete if order.status == "canceled" => {
+            return Ok(Some(writes::error(
+                400,
+                "invalid_data",
+                format!("Orders {id} are canceled and cannot be completed"),
+            )));
+        }
+        _ => {}
+    }
     if !allowed.contains(&order.status.as_str()) || graph_order(state, id, &p.node).await?.is_none()
     {
         return Ok(None);
@@ -206,20 +257,150 @@ pub async fn update(
     .await
 }
 
-/// One property `updateOrderWorkflow` records as an order change.
-struct Change {
-    kind: &'static str,
-    old: Value,
-    new: Value,
+/// One property `updateOrderWorkflow` (or `updateDraftOrderWorkflow`) records as an order change.
+pub(crate) struct PropertyChange {
+    pub kind: &'static str,
+    pub old: Value,
+    pub new: Value,
+}
+
+/// `registerOrderChangesStep` with `update_order` changes (`registerOrderChange_`): per change,
+/// one confirmed change at the order's version (`created_by` and `confirmed_by` the user,
+/// `confirmed_at` now) and its one applied `UPDATE_ORDER_PROPERTIES` action with
+/// `details: { type, old, new }`. Gives the (change, action) ids in order.
+pub(crate) async fn register_changes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: &str,
+    version: i32,
+    actor: &str,
+    at: chrono::DateTime<chrono::Utc>,
+    changes: &[PropertyChange],
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let mut ids = Vec::new();
+    for change in changes {
+        let change_id = crate::store::new_id("ordch");
+        let action_id = crate::store::new_id("ordchact");
+        sqlx::query(
+            "insert into order_change (id, order_id, version, status, created_by, \
+               confirmed_by, confirmed_at, change_type, created_at, updated_at) \
+             values ($1, $2, $3, 'confirmed', $4, $4, $5, 'update_order', $5, $5)",
+        )
+        .bind(&change_id)
+        .bind(id)
+        .bind(version)
+        .bind(actor)
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "insert into order_change_action (id, order_id, version, order_change_id, \
+               action, details, applied, created_at, updated_at) \
+             values ($1, $2, $3, $4, 'UPDATE_ORDER_PROPERTIES', $5, true, $6, $6)",
+        )
+        .bind(&action_id)
+        .bind(id)
+        .bind(version)
+        .bind(&change_id)
+        .bind(json!({ "type": change.kind, "old": change.old, "new": change.new }))
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+        ids.push((change_id, action_id));
+    }
+    Ok(ids)
+}
+
+/// The refusals of `updateOrderWorkflow` once the body validated: the order read with
+/// `useQueryGraphStep` (`throwIfKeyNotFound`: `404 Order id not found`), then
+/// `updateOrderValidationStep`: a canceled order, an address whose `country_code` (when given
+/// and not empty) differs from the stored one (or there is none), an email `validateEmail`
+/// refuses (written for one with no `@`; another doubtful one declines). `Some(None)` declines.
+async fn update_refusal(
+    state: &Shared,
+    parts: &Parts,
+    input: &Map<String, Value>,
+    id: &str,
+) -> Result<Option<Option<Response>>, sqlx::Error> {
+    if prelude(state, parts, super::orders::RETRIEVE_CONFIG)
+        .await
+        .is_none()
+    {
+        return Ok(Some(None));
+    }
+    let row = sqlx::query(
+        "select o.status::text as status, s.country_code as shipping, b.country_code as billing, \
+           o.shipping_address_id is not null as has_shipping, \
+           o.billing_address_id is not null as has_billing \
+         from \"order\" o \
+         left join order_address s on s.id = o.shipping_address_id and s.deleted_at is null \
+         left join order_address b on b.id = o.billing_address_id and b.deleted_at is null \
+         where o.id = $1 and o.deleted_at is null",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Some(Some(writes::error(
+            404,
+            "not_found",
+            format!("Order id not found: {id}"),
+        ))));
+    };
+    let invalid = |m: String| Ok(Some(Some(writes::error(400, "invalid_data", m))));
+    if row.get::<String, _>("status") == "canceled" {
+        return invalid(format!("Order with id {id} has been canceled."));
+    }
+    for (key, column, present) in [
+        ("shipping_address", "shipping", "has_shipping"),
+        ("billing_address", "billing", "has_billing"),
+    ] {
+        let given = input
+            .get(key)
+            .and_then(|a| a.get("country_code"))
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty());
+        let Some(given) = given else { continue };
+        // An address id whose row is gone would read as no address: not checked.
+        let stored: Option<String> = row.get(column);
+        if row.get::<bool, _>(present) && stored.is_none() {
+            return Ok(Some(None));
+        }
+        if stored.as_deref() != Some(given) {
+            return invalid("Country code cannot be changed".into());
+        }
+    }
+    if let Some(email) = input.get("email").and_then(Value::as_str).filter(|e| !e.is_empty()) {
+        // `EMAIL_REGEX` needs an `@` and, after the last one (the domain holds none), either a
+        // bracketed address or a dot.
+        let domain = email.rsplit_once('@').map(|(_, d)| d);
+        if domain.is_none_or(|d| !d.contains('.') && !d.starts_with('[')) {
+            return invalid("The email is not valid".into());
+        }
+        if plain_email(email).is_none() {
+            return Ok(Some(None));
+        }
+    }
+    Ok(None)
 }
 
 async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
-    if !is_id(id) {
+    if !is_id(id) || body.is_empty() {
         return Ok(None);
     }
-    let Some(input) = object_body(parts, body) else {
-        return Ok(None);
+    // `validateAndTransformBody(AdminUpdateOrder)` runs after the token and before the query.
+    let input = match drafts::validate(parts, body, drafts::zod::UPDATE_ORDER) {
+        Validated::Body(b) => b,
+        Validated::Decline => return Ok(None),
+        Validated::Answer(refusal) => {
+            let admin = state.events.is_some()
+                && !parts.headers.contains_key(axum::http::header::COOKIE)
+                && super::admin_user(state, &parts.headers).await.is_some();
+            return Ok(admin.then_some(refusal));
+        }
     };
+    if let Some(refusal) = update_refusal(state, parts, &input, id).await? {
+        return Ok(refusal);
+    }
     let mut email = None;
     let mut metadata = None;
     for (k, v) in &input {
@@ -261,7 +442,7 @@ async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
             return Ok(None);
         }
         new_email = Some(e.clone());
-        changes.push(Change {
+        changes.push(PropertyChange {
             kind: "email",
             old: Value::String(old.to_owned()),
             new: Value::String(e.clone()),
@@ -278,7 +459,7 @@ async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
             return Ok(None);
         }
         new_metadata = Some(written);
-        changes.push(Change {
+        changes.push(PropertyChange {
             kind: "metadata",
             old: order.metadata.clone().unwrap_or(Value::Null),
             new: m.clone().map_or(Value::Null, Value::Object),
@@ -306,36 +487,7 @@ async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
         if updated.rows_affected() != 1 {
             return Ok(None);
         }
-        for change in &changes {
-            let change_id = crate::store::new_id("ordch");
-            let action_id = crate::store::new_id("ordchact");
-            sqlx::query(
-                "insert into order_change (id, order_id, version, status, created_by, \
-                   confirmed_by, confirmed_at, change_type, created_at, updated_at) \
-                 values ($1, $2, $3, 'confirmed', $4, $4, $5, 'update_order', $5, $5)",
-            )
-            .bind(&change_id)
-            .bind(id)
-            .bind(order.version)
-            .bind(&p.actor)
-            .bind(at)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
-                "insert into order_change_action (id, order_id, version, order_change_id, \
-                   action, details, applied, created_at, updated_at) \
-                 values ($1, $2, $3, $4, 'UPDATE_ORDER_PROPERTIES', $5, true, $6, $6)",
-            )
-            .bind(&action_id)
-            .bind(id)
-            .bind(order.version)
-            .bind(&change_id)
-            .bind(json!({ "type": change.kind, "old": change.old, "new": change.new }))
-            .bind(at)
-            .execute(&mut *tx)
-            .await?;
-            ids.push((change_id, action_id));
-        }
+        ids = register_changes(&mut tx, id, order.version, &p.actor, at, &changes).await?;
         tx.commit().await?;
     }
 

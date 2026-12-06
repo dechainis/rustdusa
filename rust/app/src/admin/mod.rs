@@ -23,6 +23,7 @@ pub mod claims;
 pub mod currencies;
 pub mod draft_order_writes;
 pub mod draft_orders;
+pub mod drafts;
 pub mod exchanges;
 pub mod files_exports;
 pub mod fulfillment_set_writes;
