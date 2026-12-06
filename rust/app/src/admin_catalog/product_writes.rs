@@ -45,9 +45,9 @@
 //! an unknown value, two variants with the same values); a product without variants; repeated
 //! option titles, values, currencies or sales channels; an update that changes nothing, or of a
 //! product or variant that is not live. Adding and deleting variants and the option routes are in
-//! [`super::variant_writes`] and [`super::product_options`]; deleting products and the categories
-//! stay Medusa's. This assumes the plain workflows: no hook
-//! handlers (`productsCreated`, `productVariantsCreated`...).
+//! [`super::variant_writes`] and [`super::product_options`]; deleting products and the batch routes
+//! in [`super::product_batches`]; the categories stay Medusa's. This assumes the plain workflows:
+//! no hook handlers (`productsCreated`, `productVariantsCreated`...).
 
 use super::catalog_writes::{Published, now, nullable, object_body, prelude, string};
 use super::products::{PRODUCT, parse_one, product_tree, products};
@@ -100,8 +100,8 @@ pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response
     .await
 }
 
-/// `/admin/products/:id`: the read in [`super::products::retrieve`], the update here, every other
-/// method (the delete included) forwarded.
+/// `/admin/products/:id`: the read in [`super::products::retrieve`], the update here, the delete
+/// in [`super::product_batches::delete`].
 pub async fn product(
     State(state): State<Shared>,
     Path(id): Path<String>,
@@ -119,6 +119,9 @@ pub async fn product(
             |state, parts, body| async move { update_product(&state, &parts, &body, &id).await },
         )
         .await;
+    }
+    if method == Method::DELETE {
+        return super::product_batches::delete(state, id, req).await;
     }
     state.upstream.forward(req).await
 }
@@ -171,7 +174,7 @@ pub(super) struct NewVariant {
     prices: Vec<(String, String)>,
 }
 
-struct NewProduct {
+pub(super) struct NewProduct {
     title: String,
     subtitle: Option<String>,
     description: Option<String>,
@@ -319,7 +322,7 @@ pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVaria
     Some(out)
 }
 
-fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
+pub(super) fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
     let mut title = None;
     let mut subtitle = None;
     let mut description = None;
@@ -437,6 +440,19 @@ async fn create_product(
     let Some(p) = object_body(parts, body).and_then(|b| product_input(&b)) else {
         return Ok(None);
     };
+    let Some(product_id) = write_product(state, events, &p).await? else {
+        return Ok(None);
+    };
+    answer(state, &product_id, &node).await
+}
+
+/// `createProductsWorkflow` for one product: every row and event of a creation. Returns the new
+/// product's id, or `None` (nothing written) when its handle or a SKU is taken.
+pub(super) async fn write_product(
+    state: &Shared,
+    events: &crate::events::Events,
+    p: &NewProduct,
+) -> Result<Option<String>, sqlx::Error> {
     let skus: Vec<String> = p.variants.iter().filter_map(|v| v.sku.clone()).collect();
     let managed_skus: Vec<String> = p
         .variants
@@ -626,7 +642,7 @@ async fn create_product(
     }
     published.workflow("product.created", &product_id);
     published.emit(events, "product created").await;
-    answer(state, &product_id, &node).await
+    Ok(Some(product_id))
 }
 
 /// `createProductVariantsWorkflow` for variants of one product, inside the caller's transaction:
@@ -794,14 +810,14 @@ fn link_event(published: &mut Published, link: (&'static str, &str, &str), ids: 
 
 /// The columns of a product update: only `title`, `subtitle`, `description` and `status`.
 #[derive(Default)]
-struct ProductUpdate {
+pub(super) struct ProductUpdate {
     title: Option<String>,
     subtitle: Option<Option<String>>,
     description: Option<Option<String>>,
     status: Option<String>,
 }
 
-fn product_update(body: &Map<String, Value>) -> Option<ProductUpdate> {
+pub(super) fn product_update(body: &Map<String, Value>) -> Option<ProductUpdate> {
     let mut u = ProductUpdate::default();
     for (k, v) in body {
         match k.as_str() {
@@ -837,6 +853,31 @@ async fn update_product(
     let Some(u) = object_body(parts, body).and_then(|b| product_update(&b)) else {
         return Ok(None);
     };
+    if !update_product_row(state, id, &u).await? {
+        return Ok(None);
+    }
+    let mut published = Published::new();
+    published.module(
+        "product.product.updated",
+        "product",
+        "product",
+        "updated",
+        id,
+    );
+    published.workflow("product.updated", id);
+    published.emit(events, "product updated").await;
+    answer(state, id, &node).await
+}
+
+/// The product row's update (`updated_at` with it), committed; false (nothing written) when the
+/// product is not live or nothing would change. The events are the caller's: the route's
+/// `updateProductsWorkflow` with a selector publishes the module's `product.product.updated`,
+/// the batch's (a list of products) does not.
+pub(super) async fn update_product_row(
+    state: &Shared,
+    id: &str,
+    u: &ProductUpdate,
+) -> Result<bool, sqlx::Error> {
     let mut tx = state.db.begin().await?;
     let row: Option<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
         "select title, subtitle, description, status from product \
@@ -846,14 +887,14 @@ async fn update_product(
     .fetch_optional(&mut *tx)
     .await?;
     let Some((title, subtitle, description, status)) = row else {
-        return Ok(None);
+        return Ok(false);
     };
     let changes = u.title.as_ref().is_some_and(|t| *t != title)
         || u.subtitle.as_ref().is_some_and(|s| *s != subtitle)
         || u.description.as_ref().is_some_and(|d| *d != description)
         || u.status.as_ref().is_some_and(|s| *s != status);
     if !changes {
-        return Ok(None);
+        return Ok(false);
     }
     sqlx::query(
         "update product set title = coalesce($2, title), \
@@ -873,17 +914,7 @@ async fn update_product(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    let mut published = Published::new();
-    published.module(
-        "product.product.updated",
-        "product",
-        "product",
-        "updated",
-        id,
-    );
-    published.workflow("product.updated", id);
-    published.emit(events, "product updated").await;
-    answer(state, id, &node).await
+    Ok(true)
 }
 
 async fn update_variant(

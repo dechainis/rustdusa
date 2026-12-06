@@ -2440,3 +2440,75 @@ write("zzzzzzz-promo-misc.jsonl", [
     ("views entities flag off", "GET", "/admin/views/entities", PROMO_ADMIN, None),
     ("index details not configured", "GET", "/admin/index/details", PROMO_ADMIN, None),
 ])
+
+# Admin products: deletes, batches, variant inventory links and images (rust/app/src/admin_catalog/
+# product_batches.rs). Named zzzzzzzz- to record after every other file (one reset for all). Nothing
+# here changes a row of the fixture: the cases answered in Rust are the ones that write nothing
+# (unknown ids, empty batches, a link that is not there, Medusa's 404); the writes are chained in
+# scenarios/admin-product-batches.json, on products the scenario creates.
+PB_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+PB_PROD = sql("select id from product where handle = 'shorts'")
+PB_VARIANT = sql(f"select id from product_variant where product_id = '{PB_PROD}' and deleted_at is null "
+                 "order by id limit 1")
+PB_ITEM = sql(f"select inventory_item_id from product_variant_inventory_item where variant_id = '{PB_VARIANT}' "
+              "and deleted_at is null order by inventory_item_id limit 1")
+pbp = f"/admin/products/{PB_PROD}"
+pbl = f"{pbp}/variants/{PB_VARIANT}/inventory-items"
+write("zzzzzzzz-admin-products.jsonl", [
+    ("link update no link", "POST", f"{pbl}/iitem_missing", PB_ADMIN, {"required_quantity": 2}),
+    ("link update no link fields", "POST", f"{pbl}/iitem_missing?fields=id", PB_ADMIN, {"required_quantity": 2}),
+    ("link update fraction", "POST", f"{pbl}/{PB_ITEM}?fields=id", PB_ADMIN, {"required_quantity": 1.5}),
+    ("link update string quantity", "POST", f"{pbl}/{PB_ITEM}", PB_ADMIN, {"required_quantity": "2"}),
+    ("link update extra key", "POST", f"{pbl}/{PB_ITEM}", PB_ADMIN, {"required_quantity": 2, "x": 1}),
+    ("link update order query", "POST", f"{pbl}/{PB_ITEM}?order=id", PB_ADMIN, {"required_quantity": 2}),
+    ("link update no token", "POST", f"{pbl}/{PB_ITEM}", {}, {"required_quantity": 2}),
+    ("link dismiss unknown variant", "DELETE",
+     f"{pbp}/variants/variant_missing/inventory-items/iitem_missing?fields=id", PB_ADMIN, None),
+    ("link dismiss no link", "DELETE", f"{pbl}/iitem_missing?fields=id,title,sku", PB_ADMIN, None),
+    ("link dismiss no link default fields", "DELETE", f"{pbl}/iitem_missing", PB_ADMIN, None),
+    ("link dismiss no token", "DELETE", f"{pbl}/iitem_missing", {}, None),
+    ("links batch empty", "POST", f"{pbp}/variants/inventory-items/batch", PB_ADMIN, {}),
+    ("links batch update no link", "POST", f"{pbp}/variants/inventory-items/batch", PB_ADMIN,
+     {"update": [{"variant_id": PB_VARIANT, "inventory_item_id": "iitem_missing", "required_quantity": 1}]}),
+    ("links batch delete no link", "POST", f"{pbp}/variants/inventory-items/batch", PB_ADMIN,
+     {"delete": [{"variant_id": PB_VARIANT, "inventory_item_id": "iitem_missing"}]}),
+    ("links batch extra key", "POST", f"{pbp}/variants/inventory-items/batch", PB_ADMIN,
+     {"delete": [{"variant_id": PB_VARIANT, "inventory_item_id": "iitem_missing", "x": 1}]}),
+    ("links batch fields", "POST", f"{pbp}/variants/inventory-items/batch?fields=id", PB_ADMIN, {}),
+    ("links batch same pair twice", "POST", f"{pbp}/variants/inventory-items/batch", PB_ADMIN,
+     {"update": [{"variant_id": PB_VARIANT, "inventory_item_id": "iitem_missing", "required_quantity": 1}],
+      "delete": [{"variant_id": PB_VARIANT, "inventory_item_id": "iitem_missing"}]}),
+    ("variants batch empty", "POST", f"{pbp}/variants/batch", PB_ADMIN, {}),
+    ("variants batch empty fields", "POST", f"{pbp}/variants/batch?fields=id,title", PB_ADMIN,
+     {"create": [], "update": [], "delete": []}),
+    ("variants batch delete unknown", "POST", f"{pbp}/variants/batch", PB_ADMIN, {"delete": ["variant_missing"]}),
+    ("variants batch update unknown", "POST", f"{pbp}/variants/batch", PB_ADMIN,
+     {"update": [{"id": "variant_missing", "title": "x"}]}),
+    ("variants batch create existing combination", "POST", f"{pbp}/variants/batch?fields=id", PB_ADMIN,
+     {"create": [{"title": "Again", "options": {"Size": "S"}, "prices": [{"currency_code": "eur", "amount": 1}]}]}),
+    ("variants batch delete unknown on unknown product", "POST", "/admin/products/prod_missing/variants/batch",
+     PB_ADMIN, {"delete": ["variant_missing_too"]}),
+    ("variants batch bad key", "POST", f"{pbp}/variants/batch", PB_ADMIN, {"remove": []}),
+    ("variants batch no token", "POST", f"{pbp}/variants/batch", {}, {}),
+    ("products batch empty", "POST", "/admin/products/batch", PB_ADMIN, {}),
+    ("products batch empty fields", "POST", "/admin/products/batch?fields=id,title", PB_ADMIN,
+     {"create": [], "update": [], "delete": []}),
+    ("products batch delete unknown", "POST", "/admin/products/batch", PB_ADMIN, {"delete": ["prod_missing"]}),
+    ("products batch update unknown", "POST", "/admin/products/batch", PB_ADMIN,
+     {"update": [{"id": "prod_missing", "title": "x"}]}),
+    ("products batch create no options", "POST", "/admin/products/batch", PB_ADMIN,
+     {"create": [{"title": "Case Batch No Options", "options": [], "variants": []}]}),
+    ("products batch no token", "POST", "/admin/products/batch", {}, {}),
+    ("product delete unknown", "DELETE", "/admin/products/prod_missing", PB_ADMIN, None),
+    ("product delete unknown query", "DELETE", "/admin/products/prod_missing?fields=id", PB_ADMIN, None),
+    ("product delete no token", "DELETE", "/admin/products/prod_missing", {}, None),
+    ("image variants batch unknown image", "POST", f"{pbp}/images/img_missing/variants/batch", PB_ADMIN,
+     {"remove": [PB_VARIANT]}),
+    ("variant images batch empty", "POST", f"{pbp}/variants/{PB_VARIANT}/images/batch", PB_ADMIN, {}),
+    ("variant images batch unknown image", "POST", f"{pbp}/variants/{PB_VARIANT}/images/batch", PB_ADMIN,
+     {"remove": ["img_missing"]}),
+    ("options batch bad key", "POST", f"{pbp}/options/batch", PB_ADMIN, {"replace": []}),
+    ("options batch update values", "POST", f"{pbp}/options/batch", PB_ADMIN,
+     {"update": [{"product_option_id": "opt_missing", "add": ["x"]}]}),
+    ("options batch no token", "POST", f"{pbp}/options/batch", {}, {"add": ["opt_missing"]}),
+])
