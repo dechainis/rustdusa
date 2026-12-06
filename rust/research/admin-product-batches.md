@@ -118,10 +118,19 @@ checked).
 - Neither checks that the variant and the image belong to the product in the path (a TODO in the
   module); Rust only answers for live variants and images of that product.
 
-## Not ported
+## A product's options
 
-`POST /admin/products/:id/options/batch` (`createAndLinkProductOptionsToProductWorkflow` and
-`setProductProductOptionsWorkflow`): creating options links them with every value
-(`product.product-product-option.created`, `...-value.created`), removing hard deletes the pivots
-with `...deleted` module events, and the workflow always publishes `product.updated`. Observed,
-not ported yet. Import and export stay Medusa's.
+`POST /admin/products/:id/options/batch` (`createAndLinkProductOptionsToProductWorkflow`,
+`setProductProductOptionsWorkflow`): an `add` object creates a **global** option
+(`createProductOptionsStep`: `is_exclusive` false, `product.product-option.created`, one
+`product.product-option-value.created` per value, no workflow event); an option (created or named
+by id) is linked with every live value (`addProductOptionToProduct_`: the `product_product_option`
+and `_value` pivots, ORM dates, their module `...created` events); a `remove` hard deletes the
+pivots (module `...deleted` events), first stripping the option's values from the product's
+variants (`detachOptionFromVariants_`) and soft deleting an exclusive option left orphaned. The
+workflow always publishes `product.updated`; the answer is the product (`query.graph`, the same
+read as `GET /admin/products/:id`). An option already linked to the product is `400 Product
+options are already linked to products`. Ported: one option to add (new, or global by id) and
+one global option to remove that no variant of the product uses. Left to Medusa: several entries
+per list (pivots of one millisecond read back in no stable order), `{ id, value_ids }`, `update`,
+exclusive options, empty bodies. Import and export stay Medusa's.

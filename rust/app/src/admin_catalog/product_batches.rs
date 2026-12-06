@@ -39,6 +39,9 @@
 //!   neither the variant nor the item), `update` needs live links (else the 404 above when it is
 //!   the only list), `delete` dismisses; one event per list, the rows in input order. Answered
 //!   with the three lists as `buildBatchVariantInventoryData` wrote them.
+//! - `POST /admin/products/:id/options/batch`: one option to add (a new global one, or a global
+//!   option by id) and one global option to remove that no variant of the product uses
+//!   ([`batch_options`]); always `product.updated`; answered with the product.
 //! - `POST /admin/products/:id/images/:image_id/variants/batch` and
 //!   `/:id/variants/:variant_id/images/batch`: pivot rows (`product_variant_product_image`)
 //!   inserted for `add`, hard deleted for `remove`, then the workflow's `product-variant.updated`
