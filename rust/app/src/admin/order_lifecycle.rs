@@ -46,7 +46,7 @@ use axum::{
     http::{StatusCode, request::Parts},
     response::Response,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 type Answer = Result<Option<Response>, sqlx::Error>;
@@ -466,6 +466,12 @@ async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
         });
     }
 
+    // Medusa registers several property changes at once with an action `ordering` that is not the
+    // same on every run (rust/research/drafts.md): an update of email and metadata together is
+    // left to it.
+    if changes.len() > 1 {
+        return Ok(None);
+    }
     let at = writes::now();
     let mut ids = Vec::new();
     if !changes.is_empty() {

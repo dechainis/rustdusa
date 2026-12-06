@@ -1563,7 +1563,7 @@ fn router(state: Shared) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth_answers::gate,
-        )
+        ))
         // validation: the 400s of the admin writes' zod schemas, before any handler
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
