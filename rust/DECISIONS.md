@@ -102,14 +102,14 @@ Decision: `rust/` holds the map, the decisions, the cases, the research and the 
 Consequences: `rust-anything` commands run from the root.
 
 ## ADR-012: Checkpoints
-Status: proposed (2026-12-04)
+Status: superseded by ADR-023 (2026-12-06)
 Context: The port spans many sessions.
 Decision: Stop for the user at the end of each unit of the map (a route group), with the replay
 result, the scenarios, the fallback rate and the endpoint count.
 Consequences: `HANDOFF.md` is rewritten at each checkpoint.
 
 ## ADR-013: Scope of the Admin API and of features outside commerce
-Status: proposed (2026-12-04)
+Status: superseded by ADR-023 (2026-12-06)
 Context: 395 of the 497 endpoints are the Admin API. Some serve features a store may not use:
 MFA, RBAC, translations, views and layouts of the dashboard, the index and search modules, the
 `cloud` routes.
@@ -202,3 +202,18 @@ webhook, an order without email) and write rows in others.
 Decision: The Rust worker completes the cases verified to write nothing; the others fail with a
 reason for a Node worker to retry (refines ADR-018).
 Consequences: [research/workers.md](research/workers.md) lists which cases each subscriber covers.
+
+## ADR-023: Rust does all of it
+Status: accepted (2026-12-06)
+Context: ADR-012 and ADR-013 left open whether some features (MFA, RBAC, translations, search
+indexes, `cloud`, workflow runs, a read that writes) could stay with Medusa, and whether the port
+stops after each unit. The user's answer: it is a migration, so Rust does it.
+Decision: Every endpoint, worker, job and subscriber of a plain Medusa ends answered by Rust,
+the optional features included. Forwarding to Medusa is a step of the port, not a place to stay:
+a request Rust does not yet understand is forwarded until its unit is ported. Where Medusa's
+behavior is odd (a read that writes, a secret key's hash in a response), Rust reproduces it, as
+the port keeps Medusa's behavior. The work goes on batch after batch without a stop between units;
+it stops only for a decision that is the user's.
+Consequences: Open questions 1, 2, 4 and 8 of [MAP.md](MAP.md) are decided. The port is done when
+the fallback log stays empty for every recorded case and scenario, and Node can be switched off.
+

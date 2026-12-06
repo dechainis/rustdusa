@@ -140,20 +140,19 @@ Foundations first, then by what a storefront uses, then the admin:
 
 ## Open questions for the user
 
-1. ADR-012: stop for a go-ahead after each unit, or only when something needs a decision?
-2. ADR-013: which Admin API features can stay forwarded until the end (MFA, RBAC, translations,
-   search indexes, `cloud`)?
+1. Decided 2026-12-06: no stop between units ([ADR-023](DECISIONS.md)).
+2. Decided 2026-12-06: every Admin API feature is ported, MFA, RBAC, translations, search
+   indexes and `cloud` included ([ADR-023](DECISIONS.md)).
 3. ADR-014: cutover by watching the fallback log on real traffic before switching Medusa off?
-4. `GET /store/product-categories` writes to the database for some `fields` (it sets every
-   category's `updated_at`; see [HANDOFF.md](HANDOFF.md)). Keep it by forwarding that request (as
-   now), reproduce the write in Rust, or drop it as a bug?
+4. Decided 2026-12-06: `GET /store/product-categories` writing every category's `updated_at` for
+   some `fields` is reproduced in Rust ([ADR-023](DECISIONS.md)); forwarded until then.
 5. The route family cannot be listed by `rust-anything obligations` (Medusa's routes live in a
    package, not in the application's source): the list comes from `dump-routes.js` instead
    (497 endpoints). Attesting that family is the user's decision.
 6. Decided 2026-12-05: `RUSTDUSA_AUTH=off` forwards only `auth` ([ADR-016](DECISIONS.md)).
 7. Decided 2026-12-05: the fixture has tax rates (Italy, a country no earlier case uses).
-8. Medusa's `GET /admin/api-keys?fields=id,token` answers a secret key's stored hash (kept as
-   Medusa does). Keep it, or forward that request?
+8. Decided 2026-12-06: Rust keeps answering a secret key's stored hash for
+   `GET /admin/api-keys?fields=id,token`, as Medusa does ([ADR-023](DECISIONS.md)).
 
 ## Out of scope
 
