@@ -60,7 +60,7 @@ pub async fn retrieve(
 
 /// Whether the field tree has a relation level with a relation under it and without its own
 /// `id`, whose join keys the reader would write in another order than Medusa.
-fn keys_out_of_order(raw: Option<&str>, config: &str) -> bool {
+pub(crate) fn keys_out_of_order(raw: Option<&str>, config: &str) -> bool {
     fn bare(node: &Node) -> bool {
         node.children.iter().any(|(_, c)| {
             (!c.children.is_empty() && !c.fields.iter().any(|f| f == "id")) || bare(c)

@@ -38,6 +38,7 @@ mod locking;
 mod medusa_http;
 mod model;
 mod order_totals;
+mod order_transfers;
 mod proxy;
 mod store;
 mod taxes;
@@ -520,6 +521,19 @@ fn router(state: Shared) -> Router {
             "/store/return-reasons/{id}",
             read(store::return_reasons::retrieve),
         )
+        // payments and transfers
+        .route(
+            "/store/orders/{id}/transfer/request",
+            write("POST", order_transfers::store_request),
+        )
+        .route(
+            "/store/orders/{id}/transfer/cancel",
+            write("POST", order_transfers::store_cancel),
+        )
+        .route(
+            "/store/orders/{id}/transfer/decline",
+            write("POST", order_transfers::store_decline),
+        )
         .route(
             "/admin/product-tags",
             read_write(
@@ -748,6 +762,35 @@ fn router(state: Shared) -> Router {
             read(admin_customers::retrieve(
                 &admin_customers::SHIPPING_OPTIONS,
             )),
+        )
+        // payments and transfers
+        .route(
+            "/admin/payments/{id}/capture",
+            write("POST", admin::payment_writes::capture),
+        )
+        .route(
+            "/admin/payment-collections",
+            write("POST", admin::payment_writes::create),
+        )
+        .route(
+            "/admin/payment-collections/{id}",
+            write("DELETE", admin::payment_writes::delete),
+        )
+        .route(
+            "/admin/payment-collections/{id}/payment-sessions",
+            write("POST", admin::payment_writes::create_session),
+        )
+        .route(
+            "/admin/payment-collections/{id}/mark-as-paid",
+            write("POST", admin::payment_writes::mark_as_paid),
+        )
+        .route(
+            "/admin/orders/{id}/transfer",
+            write("POST", order_transfers::admin_request),
+        )
+        .route(
+            "/admin/orders/{id}/transfer/cancel",
+            write("POST", order_transfers::admin_cancel),
         )
         .fallback(forward)
         .with_state(state)

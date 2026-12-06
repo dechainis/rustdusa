@@ -1,0 +1,798 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "opaque_columns": [
+    "provider_identity.provider_metadata.password"
+  ],
+  "opaque_patterns": [
+    "\\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b"
+  ],
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "method": "GET",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "method": "GET",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "shipping option",
+      "method": "GET",
+      "path": "/admin/shipping-options?fields=id&limit=1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "a cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "pay-guest@example.com"
+      },
+      "capture": {
+        "cart_a": "cart.id"
+      }
+    },
+    {
+      "name": "a item",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "a address",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "a method",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "a collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_a}"
+      },
+      "capture": {
+        "pc_a": "payment_collection.id"
+      }
+    },
+    {
+      "name": "a session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_a}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "a complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/complete?fields=id",
+      "capture": {
+        "order_a": "order.id"
+      }
+    },
+    {
+      "name": "b cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "transfer-guest@example.com"
+      },
+      "capture": {
+        "cart_b": "cart.id"
+      }
+    },
+    {
+      "name": "b item",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "b address",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "b method",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "b collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_b}"
+      },
+      "capture": {
+        "pc_b": "payment_collection.id"
+      }
+    },
+    {
+      "name": "b session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_b}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "b complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/complete?fields=id",
+      "capture": {
+        "order_b": "order.id"
+      }
+    },
+    {
+      "name": "c cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}",
+        "email": "capture-all@example.com"
+      },
+      "capture": {
+        "cart_c": "cart.id"
+      }
+    },
+    {
+      "name": "c item",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "c address",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}",
+      "body": {
+        "shipping_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Pia",
+          "last_name": "Lenz",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "c method",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "c collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart_c}"
+      },
+      "capture": {
+        "pc_c": "payment_collection.id"
+      }
+    },
+    {
+      "name": "c session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_c}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "c complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_c}/complete?fields=id",
+      "capture": {
+        "order_c": "order.id"
+      }
+    },
+    {
+      "name": "register identity",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": {
+        "email": "taker@example.com",
+        "password": "transfers are fine"
+      },
+      "capture": {
+        "registration": "token"
+      }
+    },
+    {
+      "name": "create customer",
+      "method": "POST",
+      "path": "/store/customers",
+      "headers": {
+        "authorization": "Bearer ${registration}"
+      },
+      "body": {
+        "email": "taker@example.com",
+        "first_name": "Tom"
+      },
+      "capture": {
+        "customer": "customer.id"
+      }
+    },
+    {
+      "name": "login",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": {
+        "email": "taker@example.com",
+        "password": "transfers are fine"
+      },
+      "capture": {
+        "token": "token"
+      }
+    },
+    {
+      "name": "order a payment",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}?fields=id,*payment_collections,*payment_collections.payments",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "pay_a": "order.payment_collections.0.payments.0.id"
+      }
+    },
+    {
+      "name": "capture a part",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "amount": 10
+      }
+    },
+    {
+      "name": "capture too much",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "amount": 100000
+      }
+    },
+    {
+      "name": "capture zero",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "amount": 0
+      }
+    },
+    {
+      "name": "capture the whole amount again",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "capture the rest, fields",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture?fields=id,amount,captured_at,*captures",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "amount": 20
+      }
+    },
+    {
+      "name": "capture again",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "capture a missing payment",
+      "method": "POST",
+      "path": "/admin/payments/pay_missing/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "order c payment",
+      "method": "GET",
+      "path": "/admin/orders/${order_c}?fields=id,*payment_collections,*payment_collections.payments",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "pay_c": "order.payment_collections.0.payments.0.id"
+      }
+    },
+    {
+      "name": "capture c in full",
+      "method": "POST",
+      "path": "/admin/payments/${pay_c}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "read order c",
+      "method": "GET",
+      "path": "/admin/orders/${order_c}?fields=id,summary,payment_status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "read order a summary",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}?fields=id,summary,payment_status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "refund a part",
+      "method": "POST",
+      "path": "/admin/payments/${pay_a}/refund",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "amount": 5,
+        "note": "scratched"
+      }
+    },
+    {
+      "name": "read payment a",
+      "method": "GET",
+      "path": "/admin/payments/${pay_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create collection",
+      "method": "POST",
+      "path": "/admin/payment-collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "amount": 12
+      },
+      "capture": {
+        "pc_two": "payment_collection.id"
+      }
+    },
+    {
+      "name": "create collection, fields",
+      "method": "POST",
+      "path": "/admin/payment-collections?fields=id,amount,status,currency_code",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "amount": 7.5
+      },
+      "capture": {
+        "pc_three": "payment_collection.id"
+      }
+    },
+    {
+      "name": "create collection, missing order",
+      "method": "POST",
+      "path": "/admin/payment-collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "order_missing",
+        "amount": 3
+      }
+    },
+    {
+      "name": "create collection, extra key",
+      "method": "POST",
+      "path": "/admin/payment-collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "amount": 3,
+        "currency_code": "eur"
+      }
+    },
+    {
+      "name": "collection session",
+      "method": "POST",
+      "path": "/admin/payment-collections/${pc_two}/payment-sessions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "provider_id": "pp_system_default"
+      },
+      "capture": {
+        "ps_two": "payment_collection.payment_sessions.0.id"
+      }
+    },
+    {
+      "name": "collection session again",
+      "method": "POST",
+      "path": "/admin/payment-collections/${pc_two}/payment-sessions",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "provider_id": "pp_system_default",
+        "data": {
+          "note": "second"
+        }
+      },
+      "capture": {
+        "ps_two": "payment_collection.payment_sessions.0.id"
+      }
+    },
+    {
+      "name": "authorize a pending session",
+      "method": "POST",
+      "path": "/admin/orders/${order_a}/payment-sessions/authorize",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "payment_session_id": "${ps_two}"
+      }
+    },
+    {
+      "name": "mark as paid",
+      "method": "POST",
+      "path": "/admin/payment-collections/${pc_three}/mark-as-paid",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}"
+      }
+    },
+    {
+      "name": "mark as paid again",
+      "method": "POST",
+      "path": "/admin/payment-collections/${pc_three}/mark-as-paid",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}"
+      }
+    },
+    {
+      "name": "delete collection with a session",
+      "method": "DELETE",
+      "path": "/admin/payment-collections/${pc_two}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "create collection to delete",
+      "method": "POST",
+      "path": "/admin/payment-collections",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "amount": 4
+      },
+      "capture": {
+        "pc_four": "payment_collection.id"
+      }
+    },
+    {
+      "name": "delete collection",
+      "method": "DELETE",
+      "path": "/admin/payment-collections/${pc_four}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete a paid collection",
+      "method": "DELETE",
+      "path": "/admin/payment-collections/${pc_three}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "delete it again",
+      "method": "DELETE",
+      "path": "/admin/payment-collections/${pc_four}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "read order a after",
+      "method": "GET",
+      "path": "/admin/orders/${order_a}?fields=id,summary,payment_status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin transfer",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/transfer",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "customer_id": "${customer}",
+        "description": "asked by phone",
+        "internal_note": "checked id"
+      }
+    },
+    {
+      "name": "admin transfer twice",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/transfer",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "customer_id": "${customer}"
+      }
+    },
+    {
+      "name": "changes after admin transfer",
+      "method": "GET",
+      "path": "/admin/orders/${order_b}/changes",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "token_one": "order_changes.0.actions.0.details.token"
+      }
+    },
+    {
+      "name": "decline with a wrong token",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/decline",
+      "body": {
+        "token": "nope"
+      }
+    },
+    {
+      "name": "admin cancel transfer",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/transfer/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "admin cancel nothing",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/transfer/cancel",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "store request",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/request",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "description": "it is mine",
+        "update_order_email": true
+      }
+    },
+    {
+      "name": "store cancel",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/cancel",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      }
+    },
+    {
+      "name": "store request again",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/request?fields=id,email,customer_id",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {}
+    },
+    {
+      "name": "changes for decline",
+      "method": "GET",
+      "path": "/admin/orders/${order_b}/changes?status=requested",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "token_two": "order_changes.0.actions.0.details.token"
+      }
+    },
+    {
+      "name": "store decline",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/decline",
+      "body": {
+        "token": "${token_two}"
+      }
+    },
+    {
+      "name": "store request a third time",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/request",
+      "headers": {
+        "authorization": "Bearer ${token}"
+      },
+      "body": {
+        "description": "third"
+      }
+    },
+    {
+      "name": "changes for accept",
+      "method": "GET",
+      "path": "/admin/orders/${order_b}/changes?status=requested",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "token_three": "order_changes.0.actions.0.details.token"
+      }
+    },
+    {
+      "name": "store accept",
+      "method": "POST",
+      "path": "/store/orders/${order_b}/transfer/accept",
+      "body": {
+        "token": "${token_three}"
+      }
+    },
+    {
+      "name": "admin transfer to guest",
+      "method": "POST",
+      "path": "/admin/orders/${order_b}/transfer/guest",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "email": "back@example.com"
+      }
+    },
+    {
+      "name": "read order b",
+      "method": "GET",
+      "path": "/admin/orders/${order_b}?fields=id,email,customer_id,version",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}

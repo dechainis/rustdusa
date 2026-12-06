@@ -1709,3 +1709,67 @@ write("a-orders.jsonl", [
     ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
     ("admin changes no token", "GET", ao + "/changes", {}, None),
 ])
+
+# Admin payment writes and order transfers (rust/app/src/admin/payment_writes.rs,
+# order_transfers.rs). Named zzzzzzz- to record after every other file (one reset for all): it
+# captures the fixture's payment (ORDER's, authorized) in two parts, adds a collection to ORDER,
+# and sends what those routes leave to Medusa (a refund, errors). The fixture's collection is a
+# cart's and authorized: sessions, mark-as-paid and delete on it are refusals Medusa answers. A
+# collection created here has an id no later input can name, and a transfer request writes a
+# random token: sessions, mark-as-paid and delete of a created collection, and every transfer
+# that succeeds (request, cancel, decline) are chained in scenarios/payments-transfers.json.
+# The capture answers leave `*captures` out: two captures of one payment come with no ORDER BY.
+pw = "/admin/payments/${PAYMENT}"
+pcw = "/admin/payment-collections"
+V["COLLECTION"] = first("payment_collection")
+V["GUEST"] = first("customer", "email = 'shopper@example.com'")
+write("zzzzzzz-payments-transfers.jsonl", [
+    ("capture no token", "POST", pw + "/capture", {}, {"amount": 5}),
+    ("capture unknown payment", "POST", "/admin/payments/pay_missing/capture", ORDERS_ADMIN, {}),
+    ("capture zero", "POST", pw + "/capture", ORDERS_ADMIN, {"amount": 0}),
+    ("capture a string", "POST", pw + "/capture", ORDERS_ADMIN, {"amount": "5"}),
+    ("capture an unknown key", "POST", pw + "/capture", ORDERS_ADMIN, {"amount": 5, "note": "x"}),
+    ("capture a part", "POST", pw + "/capture", ORDERS_ADMIN, {"amount": 15}),
+    ("capture too much", "POST", pw + "/capture", ORDERS_ADMIN, {"amount": 100}),
+    ("capture the whole amount after a part", "POST", pw + "/capture", ORDERS_ADMIN, {}),
+    ("capture the rest, fields", "POST", pw + "/capture?fields=id,amount,captured_at", ORDERS_ADMIN,
+     {"amount": 35}),
+    ("capture a captured payment", "POST", pw + "/capture", ORDERS_ADMIN, {}),
+    ("capture with an unknown query", "POST", pw + "/capture?limit=1", ORDERS_ADMIN, {}),
+    ("order after the captures", "GET", ao + "?fields=id,summary,payment_status", ORDERS_ADMIN, None),
+    ("refund a part", "POST", pw + "/refund", ORDERS_ADMIN, {"amount": 5, "note": "scratched"}),
+    ("create collection", "POST", pcw, ORDERS_ADMIN, {"order_id": "${ORDER}", "amount": 12}),
+    ("create collection fields", "POST", pcw + "?fields=id,amount,status,currency_code", ORDERS_ADMIN,
+     {"order_id": "${ORDER}", "amount": 7.5}),
+    ("create collection missing order", "POST", pcw, ORDERS_ADMIN, {"order_id": "order_missing", "amount": 3}),
+    ("create collection unknown key", "POST", pcw, ORDERS_ADMIN,
+     {"order_id": "${ORDER}", "amount": 3, "currency_code": "eur"}),
+    ("create collection no amount", "POST", pcw, ORDERS_ADMIN, {"order_id": "${ORDER}"}),
+    ("create collection no token", "POST", pcw, {}, {"order_id": "${ORDER}", "amount": 3}),
+    ("session on a cart collection", "POST", pcw + "/${COLLECTION}/payment-sessions", ORDERS_ADMIN,
+     {"provider_id": "pp_system_default"}),
+    ("session other provider", "POST", pcw + "/${COLLECTION}/payment-sessions", ORDERS_ADMIN,
+     {"provider_id": "pp_stripe_stripe"}),
+    ("mark a cart collection as paid", "POST", pcw + "/${COLLECTION}/mark-as-paid", ORDERS_ADMIN,
+     {"order_id": "${ORDER}"}),
+    ("mark as paid without order", "POST", pcw + "/${COLLECTION}/mark-as-paid", ORDERS_ADMIN, {}),
+    ("delete an authorized collection", "DELETE", pcw + "/${COLLECTION}", ORDERS_ADMIN, None),
+    ("delete a missing collection", "DELETE", pcw + "/pay_col_missing", ORDERS_ADMIN, None),
+    ("authorize a missing session", "POST", ao + "/payment-sessions/authorize", ORDERS_ADMIN,
+     {"payment_session_id": "payses_missing"}),
+    ("credit line without pending difference", "POST", ao + "/credit-lines", ORDERS_ADMIN,
+     {"amount": 5, "reference": "manual", "reference_id": "note-1"}),
+    ("transfer to a guest", "POST", ao + "/transfer", ORDERS_ADMIN, {"customer_id": "${GUEST}"}),
+    ("transfer to a missing customer", "POST", ao + "/transfer", ORDERS_ADMIN, {"customer_id": "cus_missing"}),
+    ("transfer without customer", "POST", ao + "/transfer", ORDERS_ADMIN, {"description": "x"}),
+    ("transfer missing order", "POST", "/admin/orders/order_missing/transfer", ORDERS_ADMIN,
+     {"customer_id": "${CUSTOMER}"}),
+    ("transfer with version", "POST", ao + "/transfer?version=1", ORDERS_ADMIN, {"customer_id": "${GUEST}"}),
+    ("admin cancel without request", "POST", ao + "/transfer/cancel", ORDERS_ADMIN, None),
+    ("store request no token", "POST", o + "/transfer/request", KEY, {}),
+    ("store request missing order", "POST", "/store/orders/order_missing/transfer/request", AUTH, {}),
+    ("store cancel without request", "POST", o + "/transfer/cancel", AUTH, None),
+    ("store decline without request", "POST", o + "/transfer/decline", KEY, {"token": "nope"}),
+    ("store decline empty token", "POST", o + "/transfer/decline", KEY, {"token": ""}),
+    ("store accept without request", "POST", o + "/transfer/accept", KEY, {"token": "nope"}),
+])
