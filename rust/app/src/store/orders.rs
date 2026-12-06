@@ -604,6 +604,12 @@ const ADDRESS: [(&str, Kind); 16] = [
     ("deleted_at", Date),
 ];
 
+/// An `order_item` row read as `to_jsonb`, as `formatOrder` writes it under `detail` (the admin
+/// return's items carry it too, `admin::returns`).
+pub(crate) fn order_item_detail(row: &Value) -> Option<Obj> {
+    shaped(row, &ORDER_ITEM)
+}
+
 /// A row read as `to_jsonb`, written with `spec`'s keys in order. `None` when a column is
 /// missing, a date does not parse, or a getter and its raw twin disagree on being null.
 fn shaped(row: &Value, spec: &[(&str, Kind)]) -> Option<Obj> {
