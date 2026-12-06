@@ -85,3 +85,40 @@ To record it the checks need a second reference: the RBAC module enabled by an e
 `reference/medusa-config.ts`, a template database migrated with it, and an admin user assigned
 the super admin role (or a narrower one) by the scenario. Until then, Rust forwards every RBAC
 request on such a Medusa, as it forwards every admin route there (`admin::rbac_installed`).
+
+## Batch 7: the module needs a Medusa license (blocked)
+
+The switch exists: `MEDUSA_RBAC=true` adds `{ resolve: "@medusajs/medusa/rbac" }` to
+`reference/medusa-config.ts` (nothing changes without it), a scenario asks for it with
+`"medusa_env": {"MEDUSA_RBAC": "true"}`, and `tools/scenario_diff.py` then runs it on
+`<template>_rbac_<prefix>`: a copy of the template migrated by `tools/ref-migrate.sh`
+(`medusa db:migrate` with the module on; its migration script
+`create-super-admin-role` gives every existing user, the fixture's admin included, the
+`Super Admin` role). The copy is stamped with the template's table hashes and rebuilt when the
+template changes.
+
+It cannot run here: `@medusajs/rbac` is **Medusa Enterprise Edition** (its `LICENSE`: proprietary,
+"only under a separate, valid commercial agreement with MedusaJS, Inc."; not MIT like
+`@medusajs/medusa`, `framework`, `core-flows`). `modules-sdk/dist/loaders/utils/load-internal.js`
+(`LICENSED_MODULES`) refuses to load it unless `MEDUSA_LICENSE_KEY` holds an EdDSA token signed by
+Medusa whose `features` include `rbac` (`utils/dist/license`); `medusa db:migrate` and
+`medusa start` fail with `LICENSE_CHECK_ERROR`. The same applies to `@medusajs/audit` and
+`@medusajs/auth-oidc`. rustdusa does not forge a license (the loader would accept a self-signed
+token with `MEDUSA_LICENSE_PUBLIC_KEY`, which is a circumvention of Medusa's license check, not a
+test setup). Until there is a real license key, `scenario_diff.py` skips a scenario that asks for
+`MEDUSA_RBAC` (exit 0, `skipped: ...`), and nothing with the module installed can be recorded or
+verified, so Rust keeps forwarding every request on such a Medusa (`admin::rbac_installed`).
+
+Also open for whoever ports it with a license: whether a public MIT repository may reproduce the
+behavior of an Enterprise package read from its source (the routes, `authorize`, the field filter
+and the workflows are MIT; the module's models, service, repository and loaders are not).
+
+What was read for the port (all MIT code, for the record): `authorize` and `resolveRoles` as
+above; the default actor config (`RbacModuleService` constructor: `user` grantees
+`[{entity:"user", path:"id"}]`, `api-key` grantees `[{entity:"user", path:"created_by"}]`); the
+403 body `{"type":"forbidden","message":"Forbidden"}` or `"Insufficient permissions. Required
+policies: <resource:op,...>"` (error handler: `FORBIDDEN` → 403, `code` undefined); a permission
+set holding `*:*` (or `*:read` for reads) passes every `authorize` and the `RBACFieldFilter`
+removes nothing, so for such an actor the ported admin routes would answer as without the module,
+except those that read RBAC themselves: `/admin/users` (role assignments, `granting_scope`),
+`/admin/invites`, `/admin/views/*`, `/admin/search`, and the auth reset-password workflow.

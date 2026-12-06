@@ -6,6 +6,12 @@ const REDIS_URL = process.env.REDIS_URL
 // Optional, for tools/locking-check.sh: with LOCKING_REDIS_URL the locking module uses the Redis
 // provider (`@medusajs/locking-redis`) instead of the in-memory default.
 const LOCKING_REDIS_URL = process.env.LOCKING_REDIS_URL
+// Optional, for the RBAC scenarios: with MEDUSA_RBAC=true the RBAC module (`@medusajs/medusa/rbac`)
+// is installed, which turns on the `/rbac` routes and every route's `authorize(...)` check. Its
+// tables come from `medusa db:migrate` run with the same variable (tools/scenario_diff.py does it).
+// The module is Medusa Enterprise Edition (`@medusajs/rbac`, not MIT): it loads only when
+// MEDUSA_LICENSE_KEY holds a Medusa license covering `rbac`; without one Medusa refuses to start.
+const RBAC = process.env.MEDUSA_RBAC === "true"
 
 module.exports = defineConfig({
   projectConfig: {
@@ -44,5 +50,6 @@ module.exports = defineConfig({
           },
         ]
       : []),
+    ...(RBAC ? [{ resolve: "@medusajs/medusa/rbac" }] : []),
   ],
 })
