@@ -47,11 +47,12 @@ use serde_json::{Map, Value, json};
 
 type Answer = Result<Option<Response>, sqlx::Error>;
 
-/// What a write needs before its body: Medusa's bus, no cookie, no query string, and the bearer
-/// token of an admin user (its actor id).
+/// What a write needs before its body: Medusa's bus, no cookie, and the bearer token of an admin
+/// user (its actor id). The order edit routes have no `validateAndTransformQuery` and read no
+/// query: a query string changes nothing there.
 async fn prelude(state: &Shared, parts: &Parts) -> Option<String> {
     state.events.as_ref()?;
-    if parts.headers.contains_key(header::COOKIE) || parts.uri.query().is_some() {
+    if parts.headers.contains_key(header::COOKIE) {
         return None;
     }
     admin_user(state, &parts.headers).await.map(|u| u.actor_id)
@@ -80,16 +81,20 @@ enum Kind {
     Num,
     NumNullish,
     Bool,
+    BoolNullish,
     Record,
     RecordNullish,
 }
 
 fn valid(v: &Value, kind: Kind) -> bool {
     match (kind, v) {
-        (Kind::StrNullish | Kind::NumNullish | Kind::RecordNullish, Value::Null) => true,
+        (
+            Kind::StrNullish | Kind::NumNullish | Kind::BoolNullish | Kind::RecordNullish,
+            Value::Null,
+        ) => true,
         (Kind::Str | Kind::StrNullish, Value::String(s)) => !s.contains('\0'),
         (Kind::Num | Kind::NumNullish, Value::Number(_)) => true,
-        (Kind::Bool, Value::Bool(_)) => true,
+        (Kind::Bool | Kind::BoolNullish, Value::Bool(_)) => true,
         (Kind::Record | Kind::RecordNullish, v) => {
             crate::store::customer_writes::metadata(v).is_some()
         }
@@ -592,18 +597,23 @@ pub async fn update_change(
 }
 
 async fn update_order_change(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
-    // `carry_over_promotions` runs `onCarryPromotionsFlagSet` (or, as `null`, clears the flag):
-    // Medusa's.
-    let Some(body) = body_object(parts, body)
-        .filter(|b| b.len() == 1 && strict(b, &[("internal_note", Kind::StrNullish, true)]))
-    else {
+    let Some(body) = body_object(parts, body).filter(|b| {
+        strict(
+            b,
+            &[
+                ("internal_note", Kind::StrNullish, false),
+                ("carry_over_promotions", Kind::BoolNullish, false),
+            ],
+        )
+    }) else {
         return Ok(None);
     };
-    if !is_id(id) || prelude(state, parts).await.is_none() {
+    // This route validates its query (`AdminOrderChangeParams`) and answers with its fields.
+    if !is_id(id) || parts.uri.query().is_some() || prelude(state, parts).await.is_none() {
         return Ok(None);
     }
     let events = state.events.as_ref().expect("checked by the prelude");
-    let note = body["internal_note"].as_str().map(str::to_owned);
+    // `updateOrderChangesStep` runs first: a missing change is its 404 whatever the body.
     let Some(change) = order_changes::find(&state.db, id).await? else {
         return Ok(Some(error(
             404,
@@ -611,6 +621,12 @@ async fn update_order_change(state: &Shared, parts: &Parts, body: &[u8], id: &st
             format!("OrderChange with id \"{id}\" not found"),
         )));
     };
+    // `carry_over_promotions` runs `onCarryPromotionsFlagSet` (or, as `null`, clears the flag):
+    // Medusa's.
+    if body.len() != 1 || !body.contains_key("internal_note") {
+        return Ok(None);
+    }
+    let note = body["internal_note"].as_str().map(str::to_owned);
     // An update that changes nothing: whether the ORM writes and publishes is not checked.
     if change.row.get("internal_note").and_then(Value::as_str) == note.as_deref() {
         return Ok(None);

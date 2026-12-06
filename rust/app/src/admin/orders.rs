@@ -100,8 +100,21 @@ pub async fn retrieve(
     or_forward(&state, req, "admin order", answer).await
 }
 
+/// `AdminGetOrdersOrderParams` without its `version` (a `z.preprocess`, which the generated
+/// `Q_ORDER` cannot judge): a query naming `version` is declined before this runs.
+static PREVIEW_QUERY: crate::validation::Object = crate::validation::Object {
+    fields: &[(
+        "fields",
+        crate::validation::Kind::Optional(&crate::validation::Kind::Str(&[])),
+    )],
+    extra: crate::validation::Extra::Strip,
+    checks: &[],
+};
+
 /// The preview ignores `fields`, but the validator still parses it: only a request with no
-/// query, or one with nothing but `fields` the reader would accept, is answered.
+/// query, or one with nothing but `fields` the reader would accept, is answered. A query the
+/// validator refuses (an unknown key) is its 400; a missing order is `retrieveOrder`'s 404
+/// (`Order with id: <id> was not found`), whatever valid `fields` came with it.
 pub async fn preview(
     State(state): State<Shared>,
     Path(id): Path<String>,
@@ -113,12 +126,36 @@ pub async fn preview(
             q.is_empty().then_some(node)
         })
         .is_some_and(|node| Shape::of(&node, &orders::defaults(RETRIEVE_CONFIG)).is_some());
-    let answer = if valid && is_id(&id) && admin_user(&state, req.headers()).await.is_some() {
-        orders::preview(&state.db, &id)
-            .await
-            .map(|found| found.and_then(|order| reply(StatusCode::OK, json!({ "order": order }))))
+    let query = req.uri().query();
+    let checked = if query.is_some_and(|q| q.split('&').any(|p| p.split('=').next() == Some("version"))) {
+        crate::validation::Outcome::Unknown
     } else {
-        Ok(None)
+        crate::validation::check_query(query, &PREVIEW_QUERY)
+    };
+    let admin = is_id(&id) && admin_user(&state, req.headers()).await.is_some();
+    let answer = match checked {
+        crate::validation::Outcome::Invalid(refusal) if admin => Ok(Some(refusal)),
+        _ if admin && (valid || crate::order_changes::refusal_query(query, &PREVIEW_QUERY)) => async {
+            let exists: bool = sqlx::query_scalar(
+                "select exists (select 1 from \"order\" where id = $1 and deleted_at is null)",
+            )
+            .bind(&id)
+            .fetch_one(&state.db)
+            .await?;
+            if !exists {
+                return Ok(Some(crate::medusa_http::not_found(format!(
+                    "Order with id: {id} was not found"
+                ))));
+            }
+            if !valid {
+                return Ok(None);
+            }
+            orders::preview(&state.db, &id)
+                .await
+                .map(|found| found.and_then(|order| reply(StatusCode::OK, json!({ "order": order }))))
+        }
+        .await,
+        _ => Ok(None),
     };
     or_forward(&state, req, "admin order preview", answer).await
 }

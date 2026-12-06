@@ -580,22 +580,29 @@ pub enum Begun {
     /// Written and published: the owner's id, and the order as [`retrieve_order`] reads it now
     /// (`None` should it decline after all: the route answers Medusa's 500).
     Done(String, Option<Obj>),
+    /// Medusa's refusal of an order with an active change, its side effect reproduced.
+    Refused(axum::response::Response),
 }
 
 /// The success of `beginClaimOrderWorkflow`, `beginExchangeOrderWorkflow` and
 /// `beginReturnOrderWorkflow` past their refusals (checked by the caller): the rows of [`begin`]
 /// in one transaction, the events (the owner's `created`, then `order.order-change.created`, in
-/// one group), then the order the route answers with. Forwarded before writing when the order
-/// has an active change (Medusa refuses it only after the owner row was written, its
-/// `display_id` spent) or [`retrieve_order`] would decline.
+/// one group), then the order the route answers with. Forwarded before writing when
+/// [`retrieve_order`] would decline.
+///
+/// An order with an active change: the owner row is created (`display_id` from its sequence),
+/// then `createOrderChange_` throws `400 Order (<id>) already has an existing active order
+/// change` and the compensation deletes the row (lab and recorded cases `zzzzzzzzz-order-core`:
+/// no row, no event). What stays is the sequence value spent, reproduced with `nextval`.
 pub async fn begin_answered(state: &Shared, new: &Begin<'_>) -> Result<Begun, sqlx::Error> {
     let Some(events) = state.events.as_ref() else {
         return Ok(Begun::Forward);
     };
     let db = &state.db;
-    if !active_changes(db, new.order_id).await?.is_empty()
-        || order_parts(db, new.order_id).await?.is_none()
-    {
+    if let Some(answer) = begin_refused(db, new).await? {
+        return Ok(Begun::Refused(answer));
+    }
+    if order_parts(db, new.order_id).await?.is_none() {
         return Ok(Begun::Forward);
     }
     let mut tx = db.begin().await?;
@@ -613,6 +620,62 @@ pub async fn begin_answered(state: &Shared, new: &Begin<'_>) -> Result<Begun, sq
     }
     let order = retrieve_order(db, new.order_id).await?;
     Ok(Begun::Done(owner_id, order))
+}
+
+/// The refusal of [`begin_answered`] for an order with an active change, the owner's
+/// `display_id` sequence value spent as Medusa spends it; `None` when the order has none. It
+/// answers whatever the route's `fields` (a refusal does not read them).
+pub async fn begin_refused(
+    db: &PgPool,
+    new: &Begin<'_>,
+) -> Result<Option<axum::response::Response>, sqlx::Error> {
+    if active_changes(db, new.order_id).await?.is_empty() {
+        return Ok(None);
+    }
+    let sequence = match new.owner {
+        Owner::Claim => "order_claim_display_id_seq",
+        Owner::Exchange => "order_exchange_display_id_seq",
+        Owner::Return => "return_display_id_seq",
+    };
+    sqlx::query(&format!("select nextval('{sequence}')"))
+        .execute(db)
+        .await?;
+    Ok(Some(crate::admin::writes::error(
+        400,
+        "invalid_data",
+        format!(
+            "Order ({}) already has an existing active order change",
+            new.order_id
+        ),
+    )))
+}
+
+/// Whether a write's query string leaves its refusals as they are: none, or `fields` alone with
+/// plain field names, which the route's query schema accepts (`validateAndTransformQuery` runs
+/// before the route) and `prepareRetrieveQuery` takes as they are (no `allowed` list on these
+/// routes' configs). Such a query only shapes a success answer, which the routes answer only
+/// without one.
+pub fn refusal_query(query: Option<&str>, schema: &'static crate::validation::Object) -> bool {
+    let Some(q) = query.filter(|q| !q.is_empty()) else {
+        return true;
+    };
+    let Some(fields) = q.strip_prefix("fields=") else {
+        return false;
+    };
+    let plain = !fields.is_empty()
+        && fields.split(',').all(|f| {
+            !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+    plain
+        && matches!(
+            crate::validation::check_query(Some(q), schema),
+            crate::validation::Outcome::Valid
+        )
+}
+
+/// Whether a write request carries a query string.
+pub fn has_query(parts: &axum::http::request::Parts) -> bool {
+    parts.uri.query().is_some_and(|q| !q.is_empty())
 }
 
 /// The answer of a begun claim, exchange or return: `{ order, <key> }`, or Medusa's 500 when a

@@ -484,6 +484,17 @@ async fn servable(state: &Shared, parts: &Parts) -> bool {
         && admin_user(state, &parts.headers).await.is_some()
 }
 
+/// [`servable`] for the refusals only: a query string the route's query schema accepts and
+/// that does not change them ([`order_changes::refusal_query`]) is allowed.
+async fn servable_refusals(state: &Shared, parts: &Parts) -> bool {
+    !parts.headers.contains_key(header::COOKIE)
+        && order_changes::refusal_query(
+            parts.uri.query(),
+            &crate::validation::schemas::Q_EXCHANGE,
+        )
+        && admin_user(state, &parts.headers).await.is_some()
+}
+
 /// The exchange as the workflows read it.
 struct Exchange {
     order_id: String,
@@ -683,7 +694,7 @@ async fn refuse(
     let Some(body) = write.schema.body(parts, body) else {
         return Ok(None);
     };
-    if !is_id(id) || action_id.is_some_and(|a| !is_id(a)) || !servable(state, parts).await {
+    if !is_id(id) || action_id.is_some_and(|a| !is_id(a)) || !servable_refusals(state, parts).await {
         return Ok(None);
     }
     // `updateExchangeShippingMethodWorkflow` reads the shipping method and its option before its
@@ -720,7 +731,7 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
         let Some(order_id) = body.get("order_id").and_then(Value::as_str) else {
             return Ok(None);
         };
-        if !is_id(order_id) || !servable(&s, &p).await {
+        if !is_id(order_id) || !servable_refusals(&s, &p).await {
             return Ok(None);
         }
         let status: Option<String> = sqlx::query_scalar(
@@ -737,7 +748,7 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
                 "Order with id {order_id} has been canceled."
             ))),
             // An order with a change in progress is refused only after the exchange was written
-            // (its display id is spent): left to Medusa by `begin_answered`.
+            // (its display id is spent): `begin_refused`.
             Some(_) => {
                 let Some(user) = admin_user(&s, &p.headers).await else {
                     return Ok(None);
@@ -753,8 +764,12 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
                     description: text("description"),
                     internal_note: text("internal_note"),
                 };
+                if order_changes::has_query(&p) {
+                    return order_changes::begin_refused(&s.db, &new).await;
+                }
                 match order_changes::begin_answered(&s, &new).await? {
                     Begun::Forward => None,
+                    Begun::Refused(answer) => Some(answer),
                     Begun::Done(exchange_id, order) => {
                         let node = orders::defaults(RETRIEVE_CONFIG);
                         let exchange = fetch_exchange(&s.db, &exchange_id, order_id, &node).await?;
