@@ -9,10 +9,15 @@
 //!   the auth identity and its provider identity with a scrypt hash Medusa accepts, and answers
 //!   the actorless `{ token }` for that actor;
 //! - `POST /auth/token/refresh`: a new token for a valid bearer token of a registered actor, of
-//!   any actor type (customer or user).
+//!   any actor type (customer or user);
+//! - `GET /auth/:actor_type/emailpass` (the OAuth start; emailpass has none) and the emailpass
+//!   `/callback`: the provider's 401s; `GET /auth/:actor_type/providers`: the provider list;
+//!   `POST /auth/:auth_provider/user`: the answers that end before a user is created.
 //!
-//! The OAuth routes (`GET /auth/:actor/:provider`, `/callback`) and the other providers are
-//! Medusa's: only `emailpass` keeps its state in Postgres.
+//! The routes are registered as Medusa declares them (`/auth/:actor_type/:auth_provider/...`),
+//! and [`emailpass_actor`] picks what is answered: `emailpass` with the `customer` and `user`
+//! actors. Other providers (OAuth ones, a store's own) keep their state outside Postgres and
+//! other actor types may have their own settings: forwarded.
 //!
 //! The token is what `generateJwtTokenForAuthIdentity` signs with `jsonwebtoken`: HS256 with
 //! `JWT_SECRET`, the claims in Medusa's order, `iat` now and `exp` one day later (the default
@@ -22,8 +27,8 @@
 //! `p` 1).
 //!
 //! What stays Medusa's: a request with a cookie (express-session) or an `Authorization` header on
-//! login and registration, a query string, a body other than exactly `{email, password}` as
-//! non-empty strings, an identity with an MFA factor enabled (Medusa starts a challenge), soft
+//! login and registration, a query string, a body other than an object of `email` and `password`
+//! (one that lacks a usable password or email gets the provider's 401 here), an identity with an MFA factor enabled (Medusa starts a challenge), soft
 //! deleted identities, a stored hash this port does not read, and refreshing a token of another
 //! provider, with MFA, without an actor, or issued for an identity whose password was changed
 //! (`password_updated_at`). Password reset is in `auth_reset.rs`, sessions in `auth_session.rs`;
@@ -49,38 +54,238 @@ const EXPIRES_IN: i64 = 24 * 60 * 60;
 pub(crate) const PROVIDER: &str = "emailpass";
 pub(crate) const ACTOR: &str = "customer";
 
-pub async fn login(State(state): State<Shared>, req: Request<Body>) -> Response {
-    login_as(state, req, ACTOR).await
+/// `GET|POST /auth/:actor_type/:auth_provider`: the login (POST) and the OAuth start (GET),
+/// answered for `emailpass` with the `customer` and `user` actors ([`emailpass_actor`]). Every
+/// other actor type or provider is forwarded: another provider (an OAuth one, a store's own)
+/// keeps its state outside Postgres, and an actor type of a store's own may have its own
+/// `authMethodsPerActor` list.
+pub async fn actor_provider(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let Some(actor) = emailpass_actor(req.uri().path(), None) else {
+        return state.upstream.forward(req).await;
+    };
+    match req.method().as_str() {
+        "POST" => login_as(state, req, actor).await,
+        "GET" => {
+            with_body(state, req, "login start", |state, parts, body| async move {
+                Ok(login_start(&state, &parts, &body))
+            })
+            .await
+        }
+        _ => state.upstream.forward(req).await,
+    }
 }
 
-/// `POST /auth/user/emailpass`: the admin user's login. The route is the customer's; Medusa's
-/// `validateScopeProviderAssociation` lets it through because `user` allows `emailpass` by
-/// default (`authMethodsPerActor.user`).
-pub async fn login_user(State(state): State<Shared>, req: Request<Body>) -> Response {
-    login_as(state, req, "user").await
+/// `POST /auth/:actor_type/:auth_provider/register` for `emailpass`, `customer` and `user`.
+pub async fn register_route(State(state): State<Shared>, req: Request<Body>) -> Response {
+    match emailpass_actor(req.uri().path(), Some("register")) {
+        Some(actor) => register_as(state, req, actor).await,
+        None => state.upstream.forward(req).await,
+    }
+}
+
+/// The actor of `/auth/<actor>/emailpass[/<action>]` when this port serves it: `customer` or
+/// `user`, read from the raw path (an encoded segment is not one of them, and is forwarded).
+/// Both pass `validateScopeProviderAssociation` with Medusa's defaults: `customer` has no
+/// `authMethodsPerActor` list, `user`'s is `["emailpass"]`.
+pub(crate) fn emailpass_actor(path: &str, action: Option<&str>) -> Option<&'static str> {
+    let mut segments = path.strip_prefix("/auth/")?.split('/');
+    let actor = match segments.next()? {
+        "customer" => ACTOR,
+        "user" => "user",
+        _ => return None,
+    };
+    if segments.next()? != PROVIDER || segments.next() != action || segments.next().is_some() {
+        return None;
+    }
+    Some(actor)
+}
+
+/// `GET /auth/:actor_type/emailpass`: the route calls the provider's `authenticate` with the
+/// request's body, which a GET without one does not have, so the provider's first check fails:
+/// `401 Password should be a string`. A GET with a body or a query string is left to Medusa.
+fn login_start(state: &Shared, parts: &Parts, body: &[u8]) -> Option<Response> {
+    if !servable(state, parts)
+        || parts.headers.contains_key(header::AUTHORIZATION)
+        || !body.is_empty()
+    {
+        return None;
+    }
+    unauthorized("Password should be a string")
+}
+
+/// `GET|POST /auth/:actor_type/:auth_provider/callback` for `emailpass`: the provider has no
+/// callback (`AbstractAuthModuleProvider.validateCallback` throws, the module turns it into a
+/// failure), so `validateAuthCallbackWorkflow` ends in
+/// `401 Callback authentication not implemented for provider emailpass` whatever the request
+/// carries. Answered for an empty body or a JSON object; the other providers are forwarded.
+pub async fn callback(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let method_ok = matches!(req.method().as_str(), "GET" | "POST");
+    if !method_ok || emailpass_actor(req.uri().path(), Some("callback")).is_none() {
+        return state.upstream.forward(req).await;
+    }
+    with_body(
+        state,
+        req,
+        "auth callback",
+        |state, parts, body| async move {
+            if !servable(&state, &parts) || !empty_or_object(&parts, &body) {
+                return Ok(None);
+            }
+            Ok(unauthorized(
+                "Callback authentication not implemented for provider emailpass",
+            ))
+        },
+    )
+    .await
+}
+
+/// A body Express's JSON parser accepts and the route does not read: none, or a JSON object.
+pub(crate) fn empty_or_object(parts: &Parts, body: &[u8]) -> bool {
+    body.is_empty()
+        || (is_json(&parts.headers)
+            && serde_json::from_slice::<Value>(body).is_ok_and(|v| v.is_object()))
+}
+
+/// `GET /auth/:actor_type/providers` (`listAuthProviders` filtered by the actor's
+/// `authMethodsPerActor` list): with Medusa's default auth module the only provider is
+/// `emailpass`, and it is in every actor's list (`user`'s is `["emailpass"]`, the others have
+/// none), so the answer is the same for every actor type. The route reads no credential; a
+/// cookie or a query string is left to Medusa.
+///
+/// Assumed: the auth module's providers are Medusa's default (`emailpass` alone, no Medusa Cloud
+/// provider). A store with another provider must switch auth off (`RUSTDUSA_AUTH=off`).
+pub async fn providers(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let (parts, body) = req.into_parts();
+    let answer = servable(&state, &parts).then(|| {
+        medusa_http::json(
+            StatusCode::OK,
+            &json!({ "providers": [{
+                "id": PROVIDER,
+                "identifier": PROVIDER,
+                "display_name": "Email/Password Authentication",
+                "flow": "credentials",
+            }] }),
+        )
+    });
+    or_forward(
+        &state,
+        Request::from_parts(parts, body),
+        "auth providers",
+        Ok(answer),
+    )
+    .await
+}
+
+/// `POST /auth/:auth_provider/user` (`validateScopeProviderAssociation("user")`, then
+/// `authenticate("user", "bearer", { allowUnregistered })`, then the route): answered when it
+/// ends before a user is created or linked:
+///
+/// - a provider other than `emailpass`: `400 not_allowed` (`user`'s default list is
+///   `["emailpass"]`; checked before the credential);
+/// - no `Authorization` header, or a valid token of another actor type or without an actor or
+///   an auth identity: `401 Unauthorized`;
+/// - a user token with an actor: `400 The user is already registered ...`;
+/// - an actorless user token without `user_metadata.email` (every `emailpass` token: its
+///   provider identity has no user metadata): `400 Email is required ...`.
+///
+/// Left to Medusa: a token with an email (the link or create workflows), a token this port does
+/// not verify or with MFA, a body that is not empty or a JSON object.
+pub async fn create_user(State(state): State<Shared>, req: Request<Body>) -> Response {
+    with_body(
+        state,
+        req,
+        "auth create user",
+        |state, parts, body| async move { Ok(create_user_answer(&state, &parts, &body)) },
+    )
+    .await
+}
+
+fn create_user_answer(state: &Shared, parts: &Parts, body: &[u8]) -> Option<Response> {
+    if !servable(state, parts) || !empty_or_object(parts, body) {
+        return None;
+    }
+    let provider = parts
+        .uri
+        .path()
+        .strip_prefix("/auth/")?
+        .strip_suffix("/user")?;
+    if provider.contains(['/', '%']) {
+        return None;
+    }
+    if provider != PROVIDER {
+        return Some(medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({
+                "type": "not_allowed",
+                "message": format!(
+                    "The actor type user is not allowed to use the auth provider {provider}"
+                ),
+            }),
+        ));
+    }
+    let bare_unauthorized = || {
+        Some(medusa_http::json(
+            StatusCode::UNAUTHORIZED,
+            &json!({ "message": "Unauthorized" }),
+        ))
+    };
+    if !parts.headers.contains_key(header::AUTHORIZATION) {
+        return bare_unauthorized();
+    }
+    let claims = bearer_claims(&parts.headers, state.jwt_secret.as_deref())?;
+    if claims.get("actor_type").and_then(Value::as_str) != Some("user") {
+        return match claims.get("actor_type") {
+            Some(Value::String(_)) => bare_unauthorized(),
+            _ => None,
+        };
+    }
+    if claims.get("mfa_enabled") != Some(&Value::Bool(false)) {
+        return None;
+    }
+    let invalid = |message: &str| {
+        Some(medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({ "type": "invalid_data", "message": message }),
+        ))
+    };
+    match claims.get("actor_id") {
+        Some(Value::String(id)) if !id.is_empty() => {
+            return invalid("The user is already registered and cannot create a new account.");
+        }
+        Some(Value::String(_)) | None | Some(Value::Null) => {}
+        Some(_) => return None,
+    }
+    match claims.get("auth_identity_id") {
+        Some(Value::String(id)) if !id.is_empty() => {}
+        Some(Value::String(_)) | None | Some(Value::Null) => return bare_unauthorized(),
+        Some(_) => return None,
+    }
+    let email = claims.get("user_metadata").map(|m| m.get("email"));
+    match email {
+        // No user metadata, or one without an email (or a falsy one).
+        None | Some(None) | Some(Some(Value::Null)) => {
+            invalid("Email is required to create a user account.")
+        }
+        Some(Some(Value::String(e))) if e.is_empty() => {
+            invalid("Email is required to create a user account.")
+        }
+        Some(Some(Value::Bool(false))) => invalid("Email is required to create a user account."),
+        Some(Some(_)) => None,
+    }
 }
 
 async fn login_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
     with_body(state, req, "login", move |state, parts, body| async move {
         let Some((email, password)) = credentials(&state, &parts, &body) else {
-            return Ok(None);
+            return Ok(credential_error(&state, &parts, &body));
         };
         authenticate(&state, &email, password, actor).await
     })
     .await
 }
 
-pub async fn register(State(state): State<Shared>, req: Request<Body>) -> Response {
-    register_as(state, req, ACTOR).await
-}
-
-/// `POST /auth/user/emailpass/register`: the admin user's registration (what an invited user
-/// does before accepting the invite). The identity rules are the customer's; only the token's
-/// `actor_type` differs.
-pub async fn register_user(State(state): State<Shared>, req: Request<Body>) -> Response {
-    register_as(state, req, "user").await
-}
-
+/// The registration for `actor` (`user` is what an invited user does before accepting the
+/// invite). The identity rules are the customer's; only the token's `actor_type` differs.
 async fn register_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
     with_body(
         state,
@@ -88,7 +293,7 @@ async fn register_as(state: Shared, req: Request<Body>, actor: &'static str) -> 
         "register",
         move |state, parts, body| async move {
             let Some((email, password)) = credentials(&state, &parts, &body) else {
-                return Ok(None);
+                return Ok(credential_error(&state, &parts, &body));
             };
             register_identity(&state, &email, password, actor).await
         },
@@ -184,6 +389,36 @@ fn credentials(state: &Shared, parts: &Parts, body: &[u8]) -> Option<(String, St
     let password = body.get("password")?.as_str()?;
     (body.len() == 2 && !email.is_empty() && !password.is_empty())
         .then(|| (email.to_owned(), password.to_owned()))
+}
+
+/// The provider's own 401 for a login or registration body without usable credentials: the
+/// password is checked first (`Password should be a string` unless it is a non-empty string),
+/// then the email (`Email should be a string`). Answered for a JSON object with no keys but
+/// `email` and `password`, under the same request rules as [`credentials`].
+fn credential_error(state: &Shared, parts: &Parts, body: &[u8]) -> Option<Response> {
+    if !servable(state, parts)
+        || parts.headers.contains_key(header::AUTHORIZATION)
+        || !is_json(&parts.headers)
+    {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let body = value.as_object()?;
+    if body.keys().any(|k| k != "email" && k != "password") {
+        return None;
+    }
+    let usable = |key: &str| {
+        body.get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
+    if !usable("password") {
+        unauthorized("Password should be a string")
+    } else if !usable("email") {
+        unauthorized("Email should be a string")
+    } else {
+        None
+    }
 }
 
 /// The auth identity an `emailpass` provider identity with this email belongs to.

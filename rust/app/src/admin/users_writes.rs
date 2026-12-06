@@ -132,7 +132,7 @@ async fn user_answer(
     .await
 }
 
-async fn update_user(
+pub(crate) async fn update_user(
     state: &Shared,
     parts: &Parts,
     body: &[u8],

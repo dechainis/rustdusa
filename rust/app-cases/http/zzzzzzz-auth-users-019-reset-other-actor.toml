@@ -1,0 +1,20 @@
+[request]
+method = "POST"
+path = "/auth/vendor/emailpass/reset-password"
+body = '{"identifier": "nobody@example.com"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 201
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "text/plain; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

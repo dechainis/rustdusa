@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/auth/emailpass/user"
+body = "{}"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6IiIsImFjdG9yX3R5cGUiOiJ1c2VyIiwiYXV0aF9pZGVudGl0eV9pZCI6ImF1dGhpZF8wMU05MUU4WjM4MDlXMFEyV0oyS0I4Q043RyIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6dHJ1ZSwibWZhX2NoYWxsZW5nZV9jb21wbGV0ZWRfYXQiOm51bGwsImFwcF9tZXRhZGF0YSI6eyJ1c2VyX2lkIjoidXNlcl8wMU05MUU4WjIwR05NREFSS1NHU1lORzQwTiJ9LCJ1c2VyX21ldGFkYXRhIjp7fSwiaWF0IjoxNzk2NDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.LhQ0sQV2Px2v4K8esPaEO94GTS6pk1QgLAEy2VF2ZSE"
+content-type = "application/json"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

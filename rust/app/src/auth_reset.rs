@@ -25,7 +25,7 @@
 
 use crate::{
     Shared,
-    auth_routes::{self, ACTOR, PROVIDER, is_json, servable, unauthorized, with_body},
+    auth_routes::{self, PROVIDER, is_json, servable, unauthorized, with_body},
     events::Event,
     medusa_http,
 };
@@ -41,24 +41,23 @@ use sha2::{Digest, Sha256};
 /// `RESET_PASSWORD_TOKEN_TTL_SECONDS` of the workflow.
 const RESET_TTL: i64 = 15 * 60;
 
-pub async fn reset_password(State(state): State<Shared>, req: Request<Body>) -> Response {
-    reset_as(state, req, ACTOR).await
+/// `POST /auth/:actor_type/:auth_provider/reset-password` for `emailpass` with the `customer` or
+/// `user` actor ([`auth_routes::emailpass_actor`]); the actor only goes into the token and the
+/// event. Other actors and providers are forwarded.
+pub async fn reset_route(State(state): State<Shared>, req: Request<Body>) -> Response {
+    match auth_routes::emailpass_actor(req.uri().path(), Some("reset-password")) {
+        Some(actor) => reset_as(state, req, actor).await,
+        None => state.upstream.forward(req).await,
+    }
 }
 
-/// `POST /auth/user/emailpass/reset-password`: the admin user's, the same flow with
-/// `actor_type: "user"` in the token and the event.
-pub async fn reset_password_user(State(state): State<Shared>, req: Request<Body>) -> Response {
-    reset_as(state, req, "user").await
-}
-
-pub async fn update(State(state): State<Shared>, req: Request<Body>) -> Response {
-    update_as(state, req, ACTOR).await
-}
-
-/// `POST /auth/user/emailpass/update`: the admin user's, with a reset token of `actor_type`
-/// `"user"`.
-pub async fn update_user(State(state): State<Shared>, req: Request<Body>) -> Response {
-    update_as(state, req, "user").await
+/// `POST /auth/:actor_type/:auth_provider/update` for `emailpass` with the `customer` or `user`
+/// actor: the reset token must be of the route's actor type.
+pub async fn update_route(State(state): State<Shared>, req: Request<Body>) -> Response {
+    match auth_routes::emailpass_actor(req.uri().path(), Some("update")) {
+        Some(actor) => update_as(state, req, actor).await,
+        None => state.upstream.forward(req).await,
+    }
 }
 
 async fn reset_as(state: Shared, req: Request<Body>, actor: &'static str) -> Response {
@@ -118,10 +117,40 @@ async fn reset(
     {
         return Ok(None);
     }
-    let (Some((identifier, metadata)), Some(events), Some(secret)) =
-        (reset_body(body), &state.events, state.jwt_secret.as_deref())
-    else {
+    let Some((identifier, metadata)) = reset_body(body) else {
         return Ok(None);
+    };
+    Ok(match issue(state, &identifier, actor, metadata).await? {
+        // No identity (or only a soft-deleted one, which Medusa does not see): the step throws, the
+        // workflow swallows it, and the answer is the same.
+        Issued::NoIdentity => created(),
+        Issued::Declined => None,
+        Issued::Token(_) => created(),
+    })
+}
+
+/// What [`issue`] did.
+pub(crate) enum Issued {
+    /// No live `emailpass` provider identity has this email: `createPasswordResetTokenStep` throws.
+    NoIdentity,
+    /// A case left to Medusa (a soft-deleted auth identity, no bus or secret): nothing written.
+    Declined,
+    /// The token row is stored and `auth.password_reset` published; the signed token.
+    Token(String),
+}
+
+/// `generateResetPasswordTokenWorkflow` without RBAC: the reset token row for the provider
+/// identity of `identifier`, the signed token and the `auth.password_reset` event with
+/// `{ entity_id, actor_type, token, metadata }`. Shared by the auth route (which answers 201
+/// whatever happens) and `POST /admin/users/:id/reset-password` (which answers the token).
+pub(crate) async fn issue(
+    state: &Shared,
+    identifier: &str,
+    actor: &str,
+    metadata: Value,
+) -> Result<Issued, sqlx::Error> {
+    let (Some(events), Some(secret)) = (&state.events, state.jwt_secret.as_deref()) else {
+        return Ok(Issued::Declined);
     };
 
     // `createPasswordResetToken_`: the live provider identity with this email.
@@ -130,20 +159,30 @@ async fn reset(
          from provider_identity p join auth_identity a on a.id = p.auth_identity_id \
          where p.entity_id = $1 and p.provider = $2",
     )
-    .bind(&identifier)
+    .bind(identifier)
     .bind(PROVIDER)
     .fetch_optional(&state.db)
     .await?;
     let (provider_identity, auth_identity) = match row {
-        // No identity (or only a soft-deleted one, which Medusa does not see): the step throws, the
-        // workflow swallows it, and the answer is the same.
-        None | Some((_, _, true, _)) => return Ok(created()),
-        Some((_, _, false, true)) => return Ok(None),
+        None | Some((_, _, true, _)) => return Ok(Issued::NoIdentity),
+        Some((_, _, false, true)) => return Ok(Issued::Declined),
         Some((id, auth, false, false)) => (id, auth),
     };
 
     let Some(jti) = uuid_v4() else {
-        return Ok(None);
+        return Ok(Issued::Declined);
+    };
+    let iat = crate::auth::now();
+    let mut claims = Map::new();
+    claims.insert("entity_id".into(), identifier.into());
+    claims.insert("provider".into(), PROVIDER.into());
+    claims.insert("actor_type".into(), actor.into());
+    claims.insert("purpose".into(), "reset".into());
+    claims.insert("iat".into(), iat.into());
+    claims.insert("exp".into(), (iat + RESET_TTL).into());
+    claims.insert("jti".into(), jti.clone().into());
+    let Some(token) = auth_routes::sign(&claims, secret.as_bytes()) else {
+        return Ok(Issued::Declined);
     };
     let now = ms_now();
     let expires_at = now + chrono::Duration::seconds(RESET_TTL);
@@ -165,7 +204,7 @@ async fn reset(
     .bind(crate::store::new_id("authprt"))
     .bind(&auth_identity)
     .bind(&provider_identity)
-    .bind(&identifier)
+    .bind(identifier)
     .bind(token_hash(&jti))
     .bind(expires_at)
     .bind(now)
@@ -173,18 +212,6 @@ async fn reset(
     .await?;
     tx.commit().await?;
 
-    let iat = crate::auth::now();
-    let mut claims = Map::new();
-    claims.insert("entity_id".into(), identifier.clone().into());
-    claims.insert("provider".into(), PROVIDER.into());
-    claims.insert("actor_type".into(), actor.into());
-    claims.insert("purpose".into(), "reset".into());
-    claims.insert("iat".into(), iat.into());
-    claims.insert("exp".into(), (iat + RESET_TTL).into());
-    claims.insert("jti".into(), jti.into());
-    let Some(token) = auth_routes::sign(&claims, secret.as_bytes()) else {
-        return Ok(None);
-    };
     let event = Event {
         name: "auth.password_reset",
         data: json!({
@@ -204,7 +231,7 @@ async fn reset(
     if let Err(err) = events.emit(vec![event]).await {
         eprintln!("rustdusa: reset password, but auth.password_reset was not published: {err}");
     }
-    Ok(created())
+    Ok(Issued::Token(token))
 }
 
 /// `res.sendStatus(201)`.

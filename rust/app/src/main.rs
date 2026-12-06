@@ -30,6 +30,7 @@ mod auth;
 mod auth_reset;
 mod auth_routes;
 mod auth_session;
+mod auth_verification;
 mod decimal;
 mod events;
 mod fields;
@@ -127,30 +128,47 @@ async fn main() {
 
 fn router(state: Shared) -> Router {
     Router::new()
+        // auth: Medusa's `/auth/:actor_type/:auth_provider` routes. The handlers answer
+        // `emailpass` with the `customer` and `user` actors and forward every other actor type
+        // or provider (`auth_routes::emailpass_actor`). Every route under `/auth/{x}/` names its
+        // first parameter `actor_type`; in `/auth/{actor_type}/user` it is Medusa's
+        // `:auth_provider` (a static last segment wins, as in Medusa's router).
+        // ported: GET, POST
         .route(
-            "/auth/customer/emailpass",
-            write("POST", auth_routes::login),
+            "/auth/{actor_type}/{auth_provider}",
+            axum::routing::any(auth_routes::actor_provider),
         )
         .route(
-            "/auth/customer/emailpass/register",
-            write("POST", auth_routes::register),
+            "/auth/{actor_type}/{auth_provider}/register",
+            write("POST", auth_routes::register_route),
         )
         .route(
-            "/auth/user/emailpass",
-            write("POST", auth_routes::login_user),
+            "/auth/{actor_type}/{auth_provider}/reset-password",
+            write("POST", auth_reset::reset_route),
         )
         .route(
-            "/auth/user/emailpass/register",
-            write("POST", auth_routes::register_user),
+            "/auth/{actor_type}/{auth_provider}/update",
+            write("POST", auth_reset::update_route),
+        )
+        // ported: GET, POST
+        .route(
+            "/auth/{actor_type}/{auth_provider}/callback",
+            axum::routing::any(auth_routes::callback),
+        )
+        .route("/auth/{actor_type}/providers", read(auth_routes::providers))
+        .route(
+            "/auth/{actor_type}/user",
+            write("POST", auth_routes::create_user),
         )
         .route(
-            "/auth/user/emailpass/reset-password",
-            write("POST", auth_reset::reset_password_user),
+            "/auth/verification/request",
+            write("POST", auth_verification::request),
         )
         .route(
-            "/auth/user/emailpass/update",
-            write("POST", auth_reset::update_user),
+            "/auth/verification/confirm",
+            write("POST", auth_verification::confirm),
         )
+        .route("/auth/mfa/factors", read(auth_verification::mfa_factors))
         .route("/admin/orders", read(admin::orders::list))
         // ported: GET, POST
         .route(
@@ -163,7 +181,18 @@ fn router(state: Shared) -> Router {
         )
         .route("/admin/orders/{id}/preview", read(admin::orders::preview))
         .route("/admin/orders/{id}/changes", read(admin::orders::changes))
-        .route("/admin/users/me", read(admin::users::me))
+        .route(
+            "/admin/users/me",
+            read_write(admin::users::me, "POST", admin::user_writes::update_me),
+        )
+        .route(
+            "/admin/users/{id}/auth-providers",
+            read(admin::user_writes::auth_providers),
+        )
+        .route(
+            "/admin/users/{id}/reset-password",
+            write("POST", admin::user_writes::reset_password),
+        )
         .route(
             "/admin/users",
             read(admin::list_route(&admin::users::USERS)),
@@ -377,14 +406,6 @@ fn router(state: Shared) -> Router {
         )
         .route("/admin/layouts/configurations", read(admin::layouts::list))
         .route("/auth/token/refresh", write("POST", auth_routes::refresh))
-        .route(
-            "/auth/customer/emailpass/reset-password",
-            write("POST", auth_reset::reset_password),
-        )
-        .route(
-            "/auth/customer/emailpass/update",
-            write("POST", auth_reset::update),
-        )
         // ported: POST, DELETE
         .route("/auth/session", axum::routing::any(auth_session::session))
         .route("/store/product-categories", read(store::categories::list))
