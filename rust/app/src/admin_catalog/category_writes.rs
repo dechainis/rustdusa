@@ -88,7 +88,7 @@ fn input(body: &Map<String, Value>) -> Option<Input> {
 }
 
 /// The answer's tree: a query with `fields` only, which the admin read answers.
-fn answer_node(parts: &Parts) -> Option<Node> {
+pub(super) fn answer_node(parts: &Parts) -> Option<Node> {
     let mut q = plain_query(parts.uri.query())?;
     let node = take_fields(&mut q, RETRIEVE_CONFIG);
     (q.is_empty() && checked(&node, RETRIEVE_CONFIG)).then_some(node)
@@ -97,7 +97,7 @@ fn answer_node(parts: &Parts) -> Option<Node> {
 /// The category read again: `{ product_category }`, or `{}` when it is not there. Once the row is
 /// written the request cannot go to Medusa: a read the reader declines (it was checked on the same
 /// fields before, so it should not) is a 500.
-async fn answer(state: &Shared, id: &str, node: &Node) -> Answer {
+pub(super) async fn answer(state: &Shared, id: &str, node: &Node) -> Answer {
     let page = Page {
         limit: 1,
         offset: 0,

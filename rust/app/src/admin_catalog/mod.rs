@@ -16,6 +16,7 @@
 //! entity does not have is dropped (seen on Medusa: `fields=nonexistent` answers only `id`), as
 //! the generic reader does. A relation it does not know makes it decline.
 
+pub mod catalog_small;
 pub mod catalog_writes;
 pub mod categories;
 pub mod category_writes;

@@ -2830,3 +2830,95 @@ write("zzzzzzzz-admin-products.jsonl", [
      {"update": [{"product_option_id": "opt_missing", "add": ["x"]}]}),
     ("options batch no token", "POST", f"{pbp}/options/batch", {}, {"add": ["opt_missing"]}),
 ])
+
+# The small catalog writes of batch 6 (rust/app/src/admin_catalog/catalog_small.rs,
+# admin_pricing/{promotion_rules,pricing_batches}.rs, admin_inventory/level_batches.rs): products
+# of a category, buy rules, price list price deletions and inventory level batches. Named
+# zzzzzzzz- to record after every other file. Each write here leaves the fixture as it found it
+# (a product linked to a category and unlinked again, a level's incoming stock raised and set back
+# to 0), so no later case sees a change. A buy-get promotion, price lists with prices and new
+# levels have ids no input can name: scenarios/catalog-small.json chains them. Here also what Rust
+# leaves to Medusa that Medusa refuses (unknown lists and promotions, levels with stock or
+# reservations, several levels at once, unknown keys).
+CS_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+V.update({
+    "CS_WRAP": sql("select id from product where handle = 'gift-wrap'"),
+    "CS_PANTS": sql("select id from product where handle = 'sweatpants'"),
+    "CS_MERCH": first("product_category", "handle = 'merch'"),
+    "CS_PANTS_CAT": first("product_category", "handle = 'pants'"),
+    "CS_ITEM": first("inventory_item", "sku = 'SHIRT-S-BLACK'"),
+    "CS_ITEM_RESERVED": first("inventory_item", "sku = 'SWEATSHIRT-XL'"),
+    "CS_LOC": first("stock_location"),
+})
+V["CS_LEVEL"] = first("inventory_level", f"inventory_item_id = '{V['CS_ITEM']}'")
+V["CS_LEVEL_RESERVED"] = first("inventory_level", f"inventory_item_id = '{V['CS_ITEM_RESERVED']}'")
+cp = "/admin/product-categories/${CS_MERCH}/products"
+il = "/admin/inventory-items/${CS_ITEM}/location-levels/batch"
+gl = "/admin/inventory-items/location-levels/batch"
+write("zzzzzzzz-catalog-small.jsonl", [
+    # Products of a category
+    ("category link product", "POST", cp, CS_ADMIN, {"add": ["${CS_WRAP}"]}),
+    ("category products after link", "GET", "/admin/products/${CS_WRAP}?fields=id,categories.id", CS_ADMIN, None),
+    ("category link product already in", "POST", "/admin/product-categories/${CS_PANTS_CAT}/products", CS_ADMIN,
+     {"add": ["${CS_PANTS}"]}),
+    ("category unlink product fields", "POST", cp + "?fields=id,name,handle", CS_ADMIN,
+     {"remove": ["${CS_WRAP}"], "add": []}),
+    ("category unlink product not in", "POST", cp, CS_ADMIN, {"remove": ["${CS_WRAP}"]}),
+    ("category link unknown product", "POST", cp, CS_ADMIN, {"add": ["prod_missing"]}),
+    ("category link nothing", "POST", cp, CS_ADMIN, {}),
+    ("category link unknown key", "POST", cp, CS_ADMIN, {"add": ["${CS_WRAP}"], "x": 1}),
+    ("category link not a list", "POST", cp, CS_ADMIN, {"add": "${CS_WRAP}"}),
+    ("category link query", "POST", cp + "?limit=1", CS_ADMIN, {"add": []}),
+    ("category link unknown category", "POST", "/admin/product-categories/pcat_missing2/products", CS_ADMIN,
+     {"add": []}),
+    ("category link no token", "POST", cp, {}, {"add": ["${CS_WRAP}"]}),
+    ("category products after", "GET", "/admin/products/${CS_WRAP}?fields=id,categories.id", CS_ADMIN, None),
+    # Buy rules (a buy-get promotion is made in the scenario)
+    ("buy rules batch missing promotion", "POST", "/admin/promotions/promo_missing/buy-rules/batch", CS_ADMIN,
+     {"create": [{"attribute": "items.product.id", "operator": "in", "values": ["prod_x"]}]}),
+    ("buy rules batch update", "POST", "/admin/promotions/promo_missing/buy-rules/batch", CS_ADMIN,
+     {"update": [{"id": "prorul_missing", "values": ["x"]}]}),
+    ("buy rules batch no token", "POST", "/admin/promotions/promo_missing/buy-rules/batch", {},
+     {"create": [{"attribute": "items.product.id", "operator": "in", "values": ["prod_x"]}]}),
+    # Price list prices (lists with prices are made in the scenario)
+    ("price batch missing list", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN,
+     {"delete": ["price_missing"]}),
+    ("price batch missing list empty", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN, {}),
+    ("price batch create missing list", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN,
+     {"create": [{"variant_id": "variant_missing", "amount": 1, "currency_code": "eur"}]}),
+    ("price batch no token", "POST", "/admin/price-lists/plist_missing/prices/batch", {}, {"delete": []}),
+    ("price list products missing list", "POST", "/admin/price-lists/plist_missing/products", CS_ADMIN,
+     {"remove": ["${CS_WRAP}"]}),
+    ("price list products remove nothing", "POST", "/admin/price-lists/plist_missing/products", CS_ADMIN,
+     {"remove": []}),
+    ("price list products no remove", "POST", "/admin/price-lists/plist_missing/products", CS_ADMIN, {}),
+    # Inventory level batches on the fixture's levels
+    ("item levels batch update incoming", "POST", il, CS_ADMIN,
+     {"update": [{"location_id": "${CS_LOC}", "incoming_quantity": 4}]}),
+    ("item levels batch update same", "POST", il, CS_ADMIN,
+     {"update": [{"location_id": "${CS_LOC}", "incoming_quantity": 4}], "create": [], "delete": []}),
+    ("levels batch update back", "POST", gl, CS_ADMIN,
+     {"update": [{"inventory_item_id": "${CS_ITEM}", "location_id": "${CS_LOC}", "incoming_quantity": 0}]}),
+    ("item levels batch empty", "POST", il, CS_ADMIN, {}),
+    ("levels batch empty", "POST", gl, CS_ADMIN, {}),
+    ("levels batch delete missing", "POST", gl, CS_ADMIN, {"delete": ["ilev_missing"]}),
+    ("item levels batch delete missing forced", "POST", il, CS_ADMIN, {"delete": ["ilev_missing"], "force": True}),
+    ("item levels batch delete with stock", "POST", il, CS_ADMIN, {"delete": ["${CS_LEVEL}"]}),
+    ("levels batch delete reserved forced", "POST", gl, CS_ADMIN,
+     {"delete": ["${CS_LEVEL_RESERVED}"], "force": True}),
+    ("item levels batch update missing item", "POST", "/admin/inventory-items/iitem_missing/location-levels/batch",
+     CS_ADMIN, {"update": [{"location_id": "${CS_LOC}", "stocked_quantity": 1}]}),
+    ("item levels batch update with id", "POST", il, CS_ADMIN,
+     {"update": [{"id": "${CS_LEVEL}", "location_id": "${CS_LOC}", "incoming_quantity": 0}]}),
+    ("item levels batch create existing", "POST", il, CS_ADMIN, {"create": [{"location_id": "${CS_LOC}"}]}),
+    ("levels batch two updates", "POST", gl, CS_ADMIN,
+     {"update": [{"inventory_item_id": "${CS_ITEM}", "location_id": "${CS_LOC}", "incoming_quantity": 0},
+                 {"inventory_item_id": "${CS_ITEM_RESERVED}", "location_id": "${CS_LOC}", "incoming_quantity": 0}]}),
+    ("levels batch unknown key", "POST", gl, CS_ADMIN, {"delete": [], "x": 1}),
+    ("levels batch negative", "POST", gl, CS_ADMIN,
+     {"update": [{"inventory_item_id": "${CS_ITEM}", "location_id": "${CS_LOC}", "incoming_quantity": -1}]}),
+    ("levels batch query", "POST", gl + "?fields=id", CS_ADMIN, {}),
+    ("levels batch no token", "POST", gl, {}, {}),
+    ("item levels after", "GET", "/admin/inventory-items/${CS_ITEM}/location-levels?fields=id,stocked_quantity,"
+     "incoming_quantity,reserved_quantity", CS_ADMIN, None),
+])

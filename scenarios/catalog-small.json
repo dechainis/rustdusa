@@ -1,0 +1,795 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "gift wrap",
+      "method": "GET",
+      "path": "/admin/products?handle=gift-wrap&fields=id,variants.id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "capture": {
+        "wrap": "products.0.id",
+        "wrapv": "products.0.variants.0.id"
+      }
+    },
+    {
+      "name": "sweatpants",
+      "method": "GET",
+      "path": "/admin/products?handle=sweatpants&fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "capture": {
+        "pants": "products.0.id"
+      }
+    },
+    {
+      "name": "create category",
+      "method": "POST",
+      "path": "/admin/product-categories",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Small Lab"
+      },
+      "capture": {
+        "cat": "product_category.id"
+      }
+    },
+    {
+      "name": "link product to category",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "product categories after link",
+      "method": "GET",
+      "path": "/admin/products/${wrap}?fields=id,categories.id,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "link again",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "link product with categories",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products?fields=id,name,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${pants}"
+        ],
+        "remove": []
+      }
+    },
+    {
+      "name": "pants categories",
+      "method": "GET",
+      "path": "/admin/products/${pants}?fields=id,categories.id,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "unlink product",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "unlink again",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "link missing product",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "prod_missing"
+        ]
+      }
+    },
+    {
+      "name": "link empty",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {}
+    },
+    {
+      "name": "add and remove the same product",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${pants}"
+        ],
+        "remove": [
+          "${pants}"
+        ]
+      }
+    },
+    {
+      "name": "link two products",
+      "method": "POST",
+      "path": "/admin/product-categories/${cat}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${wrap}",
+          "prod_missing"
+        ]
+      }
+    },
+    {
+      "name": "category with products",
+      "method": "GET",
+      "path": "/admin/product-categories/${cat}?fields=id,products.id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "create buyget",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "code": "BUYGET-S",
+        "type": "buyget",
+        "application_method": {
+          "type": "percentage",
+          "target_type": "items",
+          "allocation": "each",
+          "value": 100,
+          "max_quantity": 1,
+          "apply_to_quantity": 1,
+          "buy_rules_min_quantity": 2,
+          "target_rules": [
+            {
+              "attribute": "items.product.id",
+              "operator": "in",
+              "values": [
+                "prod_target"
+              ]
+            }
+          ],
+          "buy_rules": [
+            {
+              "attribute": "items.product.id",
+              "operator": "in",
+              "values": [
+                "prod_buy"
+              ]
+            }
+          ]
+        }
+      },
+      "capture": {
+        "bg": "promotion.id"
+      }
+    },
+    {
+      "name": "add a buy rule",
+      "method": "POST",
+      "path": "/admin/promotions/${bg}/buy-rules/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "attribute": "items.product.collection_id",
+            "operator": "in",
+            "values": [
+              "pcol_b",
+              "pcol_a"
+            ],
+            "description": "Collections"
+          }
+        ]
+      }
+    },
+    {
+      "name": "add a second buy rule",
+      "method": "POST",
+      "path": "/admin/promotions/${bg}/buy-rules/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "attribute": "items.product.type_id",
+            "operator": "eq",
+            "values": "ptyp_x"
+          }
+        ],
+        "update": [],
+        "delete": []
+      }
+    },
+    {
+      "name": "buy rules",
+      "method": "GET",
+      "path": "/admin/promotions/${bg}/buy-rules",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "buy rule missing promotion",
+      "method": "POST",
+      "path": "/admin/promotions/promo_missing/buy-rules/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "attribute": "items.product.id",
+            "operator": "in",
+            "values": [
+              "p"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create price list",
+      "method": "POST",
+      "path": "/admin/price-lists",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Small Lab Sale",
+        "description": "d",
+        "prices": [
+          {
+            "variant_id": "${wrapv}",
+            "amount": 300,
+            "currency_code": "eur"
+          }
+        ]
+      },
+      "capture": {
+        "pl": "price_list.id"
+      }
+    },
+    {
+      "name": "price list prices",
+      "method": "GET",
+      "path": "/admin/price-lists/${pl}/prices",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "capture": {
+        "p1": "prices.0.id"
+      }
+    },
+    {
+      "name": "batch create price",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl}/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "variant_id": "${wrapv}",
+            "amount": 250,
+            "currency_code": "usd"
+          }
+        ]
+      },
+      "capture": {
+        "p2": "created.0.id"
+      }
+    },
+    {
+      "name": "batch update price",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl}/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "id": "${p2}",
+            "variant_id": "${wrapv}",
+            "amount": 260
+          }
+        ]
+      }
+    },
+    {
+      "name": "batch delete price",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl}/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "${p1}"
+        ]
+      }
+    },
+    {
+      "name": "batch delete missing",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl}/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "price_missing"
+        ],
+        "create": [],
+        "update": []
+      }
+    },
+    {
+      "name": "batch empty",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl}/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {}
+    },
+    {
+      "name": "batch missing list",
+      "method": "POST",
+      "path": "/admin/price-lists/plist_missing/prices/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "price_missing"
+        ]
+      }
+    },
+    {
+      "name": "prices after batches",
+      "method": "GET",
+      "path": "/admin/price-lists/${pl}/prices",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "create second price list",
+      "method": "POST",
+      "path": "/admin/price-lists",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Small Lab Two",
+        "description": "d2",
+        "prices": [
+          {
+            "variant_id": "${wrapv}",
+            "amount": 100,
+            "currency_code": "eur"
+          }
+        ]
+      },
+      "capture": {
+        "pl2": "price_list.id"
+      }
+    },
+    {
+      "name": "remove product prices",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl2}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "remove product prices again",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl2}/products?fields=id,title",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "remove nothing",
+      "method": "POST",
+      "path": "/admin/price-lists/${pl2}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": []
+      }
+    },
+    {
+      "name": "remove from missing list",
+      "method": "POST",
+      "path": "/admin/price-lists/plist_missing/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${wrap}"
+        ]
+      }
+    },
+    {
+      "name": "create location",
+      "method": "POST",
+      "path": "/admin/stock-locations",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Small Lab Store"
+      },
+      "capture": {
+        "loc": "stock_location.id"
+      }
+    },
+    {
+      "name": "create item",
+      "method": "POST",
+      "path": "/admin/inventory-items",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "sku": "SMALL-LAB-1"
+      },
+      "capture": {
+        "item": "inventory_item.id"
+      }
+    },
+    {
+      "name": "item batch create level",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "location_id": "${loc}",
+            "stocked_quantity": 5
+          }
+        ]
+      },
+      "capture": {
+        "lvl": "created.0.id"
+      }
+    },
+    {
+      "name": "item batch update level",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "location_id": "${loc}",
+            "stocked_quantity": 7,
+            "incoming_quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "item batch update same",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "location_id": "${loc}",
+            "stocked_quantity": 7
+          }
+        ]
+      }
+    },
+    {
+      "name": "item batch delete with stock",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "${lvl}"
+        ]
+      }
+    },
+    {
+      "name": "item batch update incoming 0",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "location_id": "${loc}",
+            "incoming_quantity": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "item batch delete forced",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "${lvl}"
+        ],
+        "force": true
+      }
+    },
+    {
+      "name": "item batch empty",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {}
+    },
+    {
+      "name": "global batch create",
+      "method": "POST",
+      "path": "/admin/inventory-items/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "create": [
+          {
+            "inventory_item_id": "${item}",
+            "location_id": "${loc}",
+            "incoming_quantity": 3
+          }
+        ]
+      },
+      "capture": {
+        "lvl2": "created.0.id"
+      }
+    },
+    {
+      "name": "global batch update",
+      "method": "POST",
+      "path": "/admin/inventory-items/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "inventory_item_id": "${item}",
+            "location_id": "${loc}",
+            "stocked_quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "global batch update same",
+      "method": "POST",
+      "path": "/admin/inventory-items/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "inventory_item_id": "${item}",
+            "location_id": "${loc}"
+          }
+        ],
+        "delete": []
+      }
+    },
+    {
+      "name": "global batch update incoming only",
+      "method": "POST",
+      "path": "/admin/inventory-items/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "update": [
+          {
+            "inventory_item_id": "${item}",
+            "location_id": "${loc}",
+            "stocked_quantity": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "item batch delete with incoming",
+      "method": "POST",
+      "path": "/admin/inventory-items/${item}/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "${lvl2}"
+        ]
+      }
+    },
+    {
+      "name": "global batch delete missing",
+      "method": "POST",
+      "path": "/admin/inventory-items/location-levels/batch",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "delete": [
+          "ilev_missing"
+        ]
+      }
+    },
+    {
+      "name": "item levels after",
+      "method": "GET",
+      "path": "/admin/inventory-items/${item}/location-levels",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    }
+  ]
+}
