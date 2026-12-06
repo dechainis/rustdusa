@@ -185,7 +185,7 @@ pub enum Mode {
 }
 
 /// The order row, when it exists and is not deleted.
-async fn order_row(db: &PgPool, id: &str) -> Result<Option<PgRow>, sqlx::Error> {
+pub(crate) async fn order_row(db: &PgPool, id: &str) -> Result<Option<PgRow>, sqlx::Error> {
     sqlx::query(
         "select id, status::text as status, display_id, custom_display_id, currency_code, \
            region_id, email, customer_id, sales_channel_id, metadata, created_at, updated_at, \
@@ -668,6 +668,24 @@ async fn load(
     totals: bool,
     digits: Option<u32>,
 ) -> Result<Option<Obj>, sqlx::Error> {
+    let Some(order) = raw_order(db, row).await? else {
+        return Ok(None);
+    };
+    let Some(mut formatted) = format_order(order, totals, digits) else {
+        return Ok(None);
+    };
+    // Read for the totals only: `previewOrderChange` does not select it.
+    formatted.shift_remove("currency_code");
+    Ok(Some(formatted))
+}
+
+/// The order of [`load`] before [`format_order`], as the module's repository serializes the
+/// entity (what an order change embeds as its `order`, see [`crate::order_changes`]): `summary`
+/// as its rows (`id`, `totals`), `items` as `order_item` rows with the line item under `item`
+/// after `order_id`, `shipping_methods` as `order_shipping` rows with `return`, `exchange` and
+/// `claim` (`null`) after their keys and the method under `shipping_method`, then
+/// `currency_code` (read for the totals, not part of the entity's answer).
+pub(crate) async fn raw_order(db: &PgPool, row: &PgRow) -> Result<Option<Obj>, sqlx::Error> {
     let id: String = row.get("id");
     let version: i32 = row.get("version");
     let Some(item_ids) = version_rows(db, "order_item", &id, version).await? else {
@@ -724,32 +742,66 @@ async fn load(
         let Some(line) = shaped(&r.get::<Value, _>("line"), &LINE_ITEM) else {
             return Ok(None);
         };
-        let Some(mut detail) = shaped(&r.get::<Value, _>("detail"), &ORDER_ITEM) else {
+        let Some(detail) = shaped(&r.get::<Value, _>("detail"), &ORDER_ITEM) else {
             return Ok(None);
         };
-        // Where the serializer puts `item` does not matter: `formatOrder` deletes it.
-        detail.insert("item".into(), Value::Object(line));
-        item_values.push(Value::Object(detail));
+        let mut with_item = Map::new();
+        for (k, v) in detail {
+            let after = k == "order_id";
+            with_item.insert(k, v);
+            if after {
+                with_item.insert("item".into(), Value::Object(line.clone()));
+            }
+        }
+        item_values.push(Value::Object(with_item));
     }
     let mut method_values = Vec::new();
     for r in &methods {
-        let (Some(method), Some(mut detail)) = (
+        let (Some(method), Some(detail)) = (
             shaped(&r.get::<Value, _>("method"), &SHIPPING_METHOD),
             shaped(&r.get::<Value, _>("detail"), &ORDER_SHIPPING),
         ) else {
             return Ok(None);
         };
-        detail.insert("shipping_method".into(), Value::Object(method));
-        method_values.push(Value::Object(detail));
+        let mut row = Map::new();
+        for (k, v) in detail {
+            let relation = match k.as_str() {
+                "return_id" => Some("return"),
+                "exchange_id" => Some("exchange"),
+                "claim_id" => Some("claim"),
+                _ => None,
+            };
+            if k == "created_at" {
+                row.insert("shipping_method".into(), Value::Object(method.clone()));
+            }
+            // `formatOrder` drops the relation; an order change's embedded order with one set
+            // is declined by its reader.
+            row.insert(k, v);
+            if let Some(name) = relation {
+                row.insert(name.into(), Value::Null);
+            }
+        }
+        method_values.push(Value::Object(row));
     }
-    let Some(summary) = stored_summary(db, &id, version).await? else {
+    let summary_rows = sqlx::query_as::<_, (String, sqlx::types::Json<Value>)>(
+        "select id, totals from order_summary \
+         where order_id = $1 and version = $2 and deleted_at is null",
+    )
+    .bind(&id)
+    .bind(version)
+    .fetch_all(db)
+    .await?;
+    let [(summary_id, summary)] = summary_rows.as_slice() else {
         return Ok(None);
     };
     let mut order = Map::new();
     order.insert("id".into(), Value::String(id.clone()));
     order.insert("version".into(), json!(version));
     order.insert("email".into(), json!(row.get::<Option<String>, _>("email")));
-    order.insert("summary".into(), json!([{ "totals": summary }]));
+    order.insert(
+        "summary".into(),
+        json!([{ "id": summary_id, "totals": summary.0 }]),
+    );
     order.insert("items".into(), Value::Array(item_values));
     order.insert("shipping_methods".into(), Value::Array(method_values));
     order.insert("transactions".into(), Value::Array(Vec::new()));
@@ -758,19 +810,18 @@ async fn load(
         "currency_code".into(),
         json!(row.get::<String, _>("currency_code")),
     );
-    let Some(mut formatted) = format_order(order, totals, digits) else {
-        return Ok(None);
-    };
-    // Read for the totals only: `previewOrderChange` does not select it.
-    formatted.shift_remove("currency_code");
-    Ok(Some(formatted))
+    Ok(Some(order))
 }
 
 /// `previewOrderChange` of an order with no change: `retrieveOrder` with `id`, `version`,
 /// `email`, `summary`, the transactions, credit lines, items and shipping methods, and its
 /// totals; no query field filter. `None` when the order has any change (applied in the
-/// preview, not ported), or anything [`load`] declines.
+/// preview, not ported), or anything [`load`] declines. An order with an active change is
+/// [`crate::order_changes::preview`]'s.
 pub async fn preview(db: &PgPool, id: &str) -> Result<Option<Obj>, sqlx::Error> {
+    if !crate::order_changes::active_changes(db, id).await?.is_empty() {
+        return crate::order_changes::preview(db, id).await;
+    }
     let changes: i64 = sqlx::query_scalar(
         "select count(*) from order_change where order_id = $1 and deleted_at is null",
     )

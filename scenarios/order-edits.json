@@ -1,0 +1,513 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts?fields=id",
+      "body": {
+        "region_id": "${region}",
+        "email": "edits@example.com"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}?fields=id",
+      "body": {
+        "shipping_address": {
+          "first_name": "Eva",
+          "last_name": "Lund",
+          "address_1": "Hauptstrasse 7",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Eva",
+          "last_name": "Lund",
+          "address_1": "Hauptstrasse 7",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "a shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "capture": {
+        "option": "shipping_options.0.id"
+      },
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "choose a method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods?fields=id",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id",
+      "body": {
+        "cart_id": "${cart}"
+      },
+      "capture": {
+        "collection": "payment_collection.id"
+      }
+    },
+    {
+      "name": "payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions?fields=id",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "complete",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete?fields=id",
+      "capture": {
+        "order": "order.id"
+      }
+    },
+    {
+      "name": "the order's item",
+      "path": "/admin/orders/${order}?fields=id,version,items.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "item_a": "order.items.0.id"
+      }
+    },
+    {
+      "name": "edit a missing order",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "order_missing"
+      }
+    },
+    {
+      "name": "edit without a token",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "body": {
+        "order_id": "${order}"
+      }
+    },
+    {
+      "name": "edit with an unknown key",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order}",
+        "nope": 1
+      }
+    },
+    {
+      "name": "begin an edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order}",
+        "description": "more",
+        "internal_note": "asked by phone"
+      },
+      "capture": {
+        "change": "order_change.id"
+      }
+    },
+    {
+      "name": "begin a second edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order}"
+      }
+    },
+    {
+      "name": "preview with an empty edit",
+      "path": "/admin/orders/${order}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "update the change",
+      "method": "POST",
+      "path": "/admin/order-changes/${change}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "internal_note": "call back"
+      }
+    },
+    {
+      "name": "update a missing change",
+      "method": "POST",
+      "path": "/admin/order-changes/ordch_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "internal_note": "x"
+      }
+    },
+    {
+      "name": "change an item's quantity",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items/item/${item_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 3
+      }
+    },
+    {
+      "name": "change it again",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items/item/${item_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1,
+        "internal_note": "less"
+      }
+    },
+    {
+      "name": "the changes",
+      "path": "/admin/orders/${order}/changes",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "preview with two quantity changes",
+      "path": "/admin/orders/${order}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "request the edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "request it again, without notification",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "no_notification": true
+      }
+    },
+    {
+      "name": "confirm the edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the order after",
+      "path": "/admin/orders/${order}?fields=id,version,total,items.id,items.quantity",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin another edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order}",
+        "metadata": {
+          "source": "phone"
+        }
+      }
+    },
+    {
+      "name": "clear the note of the confirmed change",
+      "method": "POST",
+      "path": "/admin/order-changes/${change}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "internal_note": null
+      }
+    },
+    {
+      "name": "cancel it",
+      "method": "DELETE",
+      "path": "/admin/order-edits/${order}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a third edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order}",
+        "internal_note": "third"
+      }
+    },
+    {
+      "name": "add an item",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "${variant_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "change a quantity beside an added item",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items/item/${item_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "request with an added item",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "cancel with actions",
+      "method": "DELETE",
+      "path": "/admin/order-edits/${order}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "cancel with no edit",
+      "method": "DELETE",
+      "path": "/admin/order-edits/${order}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "request with no edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "confirm with no edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "add items with no edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "${variant_b}",
+            "quantity": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "update an action with no edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "remove an action with no edit",
+      "method": "DELETE",
+      "path": "/admin/order-edits/${order}/items/ordchact_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "change a quantity with no edit",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items/item/${item_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "request a missing order",
+      "method": "POST",
+      "path": "/admin/order-edits/order_missing/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "cancel a missing order",
+      "method": "DELETE",
+      "path": "/admin/order-edits/order_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "confirm a missing order",
+      "method": "POST",
+      "path": "/admin/order-edits/order_missing/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "change a quantity of a missing order",
+      "method": "POST",
+      "path": "/admin/order-edits/order_missing/items/item/${item_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "add items with a bad body",
+      "method": "POST",
+      "path": "/admin/order-edits/${order}/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "variant_id": "${variant_b}"
+          }
+        ]
+      }
+    }
+  ]
+}

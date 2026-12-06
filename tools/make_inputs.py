@@ -1709,3 +1709,45 @@ write("a-orders.jsonl", [
     ("admin changes fields", "GET", ao + "/changes?fields=id,status", ORDERS_ADMIN, None),
     ("admin changes no token", "GET", ao + "/changes", {}, None),
 ])
+
+# Order edits and order changes (rust/app/src/admin/order_edits.rs on order_changes.rs), on the
+# fixture's order (two items, no tax line, promotion or fulfillment). Named zzzzzzz- so it records
+# after every other file (one reset for all): the refusals first (no active change, missing
+# order, bodies and credentials left to Medusa), then one edit: begun, refused a second time,
+# previewed, one quantity changed and requested in Rust, then a metadata change, a second
+# request and the cancellation left to Medusa, which leaves the order with no active change and
+# its version as it was. Edits on orders created during the run (several changes, confirmation,
+# a cancellation answered in Rust, added items) are checked by scenarios/order-edits.json.
+V["ORDER_ITEM"] = sql(
+    "select i.item_id from order_item i join \"order\" o on o.id = i.order_id and o.version = i.version "
+    f"where o.id = '{V['ORDER']}' and i.deleted_at is null order by i.item_id limit 1")
+oe = "/admin/order-edits/${ORDER}"
+write("zzzzzzz-order-edits.jsonl", [
+    ("begin missing order", "POST", "/admin/order-edits", ADMIN, {"order_id": "order_missing"}),
+    ("begin no token", "POST", "/admin/order-edits", {}, {"order_id": "${ORDER}"}),
+    ("begin unknown key", "POST", "/admin/order-edits", ADMIN, {"order_id": "${ORDER}", "nope": 1}),
+    ("begin with a query", "POST", "/admin/order-edits?fields=id", ADMIN, {"order_id": "order_missing"}),
+    ("cancel no edit", "DELETE", oe, ADMIN, None),
+    ("request no edit", "POST", oe + "/request", ADMIN, {}),
+    ("confirm no edit", "POST", oe + "/confirm", ADMIN, None),
+    ("add items no edit", "POST", oe + "/items", ADMIN, {"items": [{"variant_id": "${VARIANT}", "quantity": 1}]}),
+    ("update action no edit", "POST", oe + "/items/ordchact_missing", ADMIN, {"quantity": 2}),
+    ("remove action no edit", "DELETE", oe + "/items/ordchact_missing", ADMIN, None),
+    ("quantity no edit", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN, {"quantity": 2}),
+    ("request missing order", "POST", "/admin/order-edits/order_missing/request", ADMIN, {}),
+    ("cancel missing order", "DELETE", "/admin/order-edits/order_missing", ADMIN, None),
+    ("quantity missing order", "POST", "/admin/order-edits/order_missing/items/item/${ORDER_ITEM}", ADMIN,
+     {"quantity": 2}),
+    ("order change missing", "POST", "/admin/order-changes/ordch_missing", ADMIN, {"internal_note": "x"}),
+    ("order change carry over", "POST", "/admin/order-changes/ordch_missing", ADMIN,
+     {"carry_over_promotions": True}),
+    ("begin", "POST", "/admin/order-edits", ADMIN, {"order_id": "${ORDER}", "description": "phone call"}),
+    ("begin again", "POST", "/admin/order-edits", ADMIN, {"order_id": "${ORDER}"}),
+    ("preview with the edit", "GET", "/admin/orders/${ORDER}/preview", ADMIN, None),
+    ("quantity", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN, {"quantity": 3, "internal_note": "more"}),
+    ("request", "POST", oe + "/request", ADMIN, {}),
+    ("quantity with metadata", "POST", oe + "/items/item/${ORDER_ITEM}", ADMIN,
+     {"quantity": 3, "metadata": {"a": 1}}),
+    ("request with metadata", "POST", oe + "/request", ADMIN, {}),
+    ("cancel with actions", "DELETE", oe, ADMIN, None),
+])

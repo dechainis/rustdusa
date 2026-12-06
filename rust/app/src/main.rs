@@ -37,6 +37,7 @@ mod graph;
 mod locking;
 mod medusa_http;
 mod model;
+mod order_changes;
 mod order_totals;
 mod proxy;
 mod store;
@@ -748,6 +749,40 @@ fn router(state: Shared) -> Router {
             read(admin_customers::retrieve(
                 &admin_customers::SHIPPING_OPTIONS,
             )),
+        )
+        // order edits
+        .route(
+            "/admin/order-edits",
+            write("POST", admin::order_edits::begin),
+        )
+        .route(
+            "/admin/order-edits/{id}",
+            write("DELETE", admin::order_edits::cancel),
+        )
+        .route(
+            "/admin/order-edits/{id}/request",
+            write("POST", admin::order_edits::request),
+        )
+        .route(
+            "/admin/order-edits/{id}/confirm",
+            write("POST", admin::order_edits::confirm),
+        )
+        .route(
+            "/admin/order-edits/{id}/items",
+            write("POST", admin::order_edits::add_items),
+        )
+        // ported: POST, DELETE
+        .route(
+            "/admin/order-edits/{id}/items/{action_id}",
+            axum::routing::any(admin::order_edits::item_action),
+        )
+        .route(
+            "/admin/order-edits/{id}/items/item/{item_id}",
+            write("POST", admin::order_edits::update_item),
+        )
+        .route(
+            "/admin/order-changes/{id}",
+            write("POST", admin::order_edits::update_change),
         )
         .fallback(forward)
         .with_state(state)
