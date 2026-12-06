@@ -56,7 +56,12 @@ pub async fn promotion(
 ) -> Response {
     let method = req.method().clone();
     if method == Method::GET {
-        return crate::admin_customers::promotion(State(state), Path(id), req).await;
+        match multi_valued_rules(&state.db, &id).await {
+            Ok(false) => {
+                return crate::admin_customers::promotion(State(state), Path(id), req).await;
+            }
+            _ => return state.upstream.forward(req).await,
+        }
     }
     if method == Method::POST {
         return auth_routes::with_body(
@@ -77,6 +82,24 @@ pub async fn promotion(
         .await;
     }
     state.upstream.forward(req).await
+}
+
+/// Whether a target or buy rule of the promotion holds more than one value row. Medusa loads
+/// those rules with one joined statement and keeps its values in the order Postgres returns the
+/// rows (see `promotion_rules::joined_order`), which the generic reader does not follow: such a
+/// promotion is read, and updated, by Medusa.
+async fn multi_valued_rules(db: &sqlx::PgPool, id: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "select exists(select 1 from promotion_application_method m \
+           join (select application_method_id, promotion_rule_id from application_method_target_rules \
+                 union all select application_method_id, promotion_rule_id from application_method_buy_rules) r \
+             on r.application_method_id = m.id \
+           join promotion_rule_value v on v.promotion_rule_id = r.promotion_rule_id \
+           where m.promotion_id = $1 group by r.promotion_rule_id having count(*) > 1)",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
 }
 
 const STATUSES: [&str; 3] = ["draft", "active", "inactive"];
@@ -411,6 +434,9 @@ async fn update_promotion(
     ) else {
         return Ok(None);
     };
+    if multi_valued_rules(&state.db, id).await? {
+        return Ok(None);
+    }
 
     let mut tx = state.db.begin().await?;
     let found: Option<PromotionRow> = sqlx::query_as(
