@@ -23,7 +23,7 @@
 //! Answered when every part is one this reader has been checked against: the order not a draft
 //! (store), no fulfillment, at most one payment collection with nothing captured or refunded,
 //! the summary of its version in one row; with totals or relations, items and shipping methods
-//! of the order's version with no tax line or adjustment, no credit line, both addresses, live
+//! of the order's version with no tax line or adjustment, both addresses, live
 //! variants, rows whose physical order is their id order. Anything else goes to Medusa.
 
 use super::{answerable, or_forward, plain_query, reply, take_fields, take_page};
@@ -260,7 +260,7 @@ pub async fn read(
         let digits = row
             .get::<Option<i32>, _>("digits")
             .and_then(|d| u32::try_from(d).ok());
-        match load(db, &row, shape.totals, digits).await? {
+        match load(db, &row, shape.totals, digits, true).await? {
             Some(f) => Some(f),
             None => return Ok(None),
         }
@@ -610,6 +610,45 @@ const ADDRESS: [(&str, Kind); 16] = [
     ("deleted_at", Date),
 ];
 
+/// The keys of an order credit line as the module serializes it (the getter last). Seen on
+/// Medusa 2.23.1 (`*credit_lines` after `POST /admin/orders/:id/credit-lines`).
+const CREDIT_LINE: [(&str, Kind); 11] = [
+    ("id", Plain),
+    ("version", Plain),
+    ("reference", Plain),
+    ("reference_id", Plain),
+    ("raw_amount", Plain),
+    ("metadata", Plain),
+    ("order_id", Plain),
+    ("created_at", Date),
+    ("updated_at", Date),
+    ("deleted_at", Date),
+    ("amount", Getter),
+];
+
+/// The credit lines of the order's version (the repository filters them by version), in id
+/// order once [`version_rows`] has checked that Postgres stores them in that order too (Medusa
+/// reads them with no ORDER BY). `None` otherwise.
+async fn credit_line_rows(
+    db: &PgPool,
+    order_id: &str,
+    version: i32,
+) -> Result<Option<Vec<Value>>, sqlx::Error> {
+    let Some(ids) = version_rows(db, "order_credit_line", order_id, version).await? else {
+        return Ok(None);
+    };
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "select to_jsonb(c) from order_credit_line c where c.id = any($1) order by c.id",
+    )
+    .bind(&ids)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| shaped(r, &CREDIT_LINE).map(Value::Object))
+        .collect())
+}
+
 /// An `order_item` row read as `to_jsonb`, as `formatOrder` writes it under `detail` (the admin
 /// return's items carry it too, `admin::returns`).
 pub(crate) fn order_item_detail(row: &Value) -> Option<Obj> {
@@ -679,8 +718,9 @@ async fn load(
     row: &PgRow,
     totals: bool,
     digits: Option<u32>,
+    money: bool,
 ) -> Result<Option<Obj>, sqlx::Error> {
-    let Some(order) = raw_order(db, row).await? else {
+    let Some(order) = raw_order_with(db, row, money).await? else {
         return Ok(None);
     };
     let Some(mut formatted) = format_order(order, totals, digits) else {
@@ -698,6 +738,17 @@ async fn load(
 /// `claim` (`null`) after their keys and the method under `shipping_method`, then
 /// `currency_code` (read for the totals, not part of the entity's answer).
 pub(crate) async fn raw_order(db: &PgPool, row: &PgRow) -> Result<Option<Obj>, sqlx::Error> {
+    raw_order_with(db, row, false).await
+}
+
+/// [`raw_order`], and with `money` an order with transactions and credit lines too: the credit
+/// lines of its version ([`credit_line_rows`]). `transactions` stays
+/// empty: only the reader's answers, which never write it, take this.
+pub(crate) async fn raw_order_with(
+    db: &PgPool,
+    row: &PgRow,
+    money: bool,
+) -> Result<Option<Obj>, sqlx::Error> {
     let id: String = row.get("id");
     let version: i32 = row.get("version");
     let Some(item_ids) = version_rows(db, "order_item", &id, version).await? else {
@@ -719,16 +770,27 @@ pub(crate) async fn raw_order(db: &PgPool, row: &PgRow) -> Result<Option<Obj>, s
          + (select count(*) from order_shipping_method_adjustment a \
              join order_shipping s on s.shipping_method_id = a.shipping_method_id \
              where s.order_id = $1 and a.deleted_at is null) \
-         + (select count(*) from order_credit_line where order_id = $1 and deleted_at is null) \
-         + (select count(*) from order_transaction where order_id = $1 and deleted_at is null)",
+         + (select count(*) from order_credit_line where order_id = $1 and deleted_at is null \
+             and not $3) \
+         + (select count(*) from order_transaction where order_id = $1 and deleted_at is null \
+             and not $3)",
     )
     .bind(&id)
     .bind(version)
+    .bind(money)
     .fetch_one(db)
     .await?;
     if blockers > 0 {
         return Ok(None);
     }
+    let credit_lines = if money {
+        match credit_line_rows(db, &id, version).await? {
+            Some(lines) => lines,
+            None => return Ok(None),
+        }
+    } else {
+        Vec::new()
+    };
     let items = sqlx::query(
         "select to_jsonb(i) as detail, to_jsonb(l) as line \
          from order_item i join order_line_item l on l.id = i.item_id and l.deleted_at is null \
@@ -817,7 +879,7 @@ pub(crate) async fn raw_order(db: &PgPool, row: &PgRow) -> Result<Option<Obj>, s
     order.insert("items".into(), Value::Array(item_values));
     order.insert("shipping_methods".into(), Value::Array(method_values));
     order.insert("transactions".into(), Value::Array(Vec::new()));
-    order.insert("credit_lines".into(), Value::Array(Vec::new()));
+    order.insert("credit_lines".into(), Value::Array(credit_lines));
     order.insert(
         "currency_code".into(),
         json!(row.get::<String, _>("currency_code")),
@@ -849,7 +911,7 @@ pub async fn preview(db: &PgPool, id: &str) -> Result<Option<Obj>, sqlx::Error> 
     let digits = row
         .get::<Option<i32>, _>("digits")
         .and_then(|d| u32::try_from(d).ok());
-    load(db, &row, true, digits).await
+    load(db, &row, true, digits, false).await
 }
 
 /// An order address in full (`*shipping_address`). `None` without one.

@@ -3185,3 +3185,63 @@ write("zzzzzzzz-mfa-uploads.jsonl", [
     ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
     ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
 ])
+
+# --- Batch 7: money on orders ------------------------------------------------------------------
+# Credit lines, refunds, cancel and the refusals of the capture, the order's payment collections
+# and the session authorization (rust/app/src/admin/order_money.rs). Named zzzzzzzzz- to record
+# after every other file (one reset for all): the fixture's ORDER, PAYMENT and COLLECTION are read
+# in whatever state the files before leave them, so only what Medusa refuses before writing
+# whatever that state is: the validators' 400s, unknown query keys, missing ids. Every write Rust
+# answers is chained on orders made during the run in scenarios/order-money.json.
+MONEY_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+mp = "/admin/payments/${PAYMENT}"
+mc = "/admin/payment-collections/${COLLECTION}"
+write("zzzzzzzzz-order-money.jsonl", [
+    ("capture negative", "POST", mp + "/capture", MONEY_ADMIN, {"amount": -2}),
+    ("capture null", "POST", mp + "/capture", MONEY_ADMIN, {"amount": None}),
+    ("capture two issues", "POST", mp + "/capture?fields=id", MONEY_ADMIN, {"amount": "1", "x": 1}),
+    ("capture two unknown query keys", "POST", mp + "/capture?limit=1&offset=2", MONEY_ADMIN, {}),
+    ("capture missing payment", "POST", "/admin/payments/pay_missing/capture", MONEY_ADMIN, {"amount": 1}),
+    ("capture a list body", "POST", mp + "/capture", MONEY_ADMIN, [1]),
+    ("refund a string", "POST", mp + "/refund", MONEY_ADMIN, {"amount": "3"}),
+    ("refund a number note", "POST", mp + "/refund", MONEY_ADMIN, {"amount": 1, "note": 5}),
+    ("refund unknown query", "POST", mp + "/refund?order=id", MONEY_ADMIN, {"amount": 1}),
+    ("refund idempotency key", "POST", mp + "/refund", MONEY_ADMIN, {"amount": 1, "idempotency_key": ""}),
+    ("refund missing payment no amount", "POST", "/admin/payments/pay_missing/refund", MONEY_ADMIN, {}),
+    ("credit line null amount", "POST", "/admin/orders/${ORDER}/credit-lines", MONEY_ADMIN,
+     {"amount": None, "reference": "manual", "reference_id": "x"}),
+    ("credit line numbers as strings", "POST", "/admin/orders/${ORDER}/credit-lines", MONEY_ADMIN,
+     {"amount": 1, "reference": 1, "reference_id": 2}),
+    ("credit line unknown key", "POST", "/admin/orders/order_missing/credit-lines", MONEY_ADMIN,
+     {"amount": 1, "reference": "manual", "reference_id": "x", "note": "x"}),
+    ("credit line list metadata", "POST", "/admin/orders/order_missing/credit-lines", MONEY_ADMIN,
+     {"amount": 1, "reference": "manual", "reference_id": "x", "metadata": [1]}),
+    ("credit line missing order with fields", "POST", "/admin/orders/order_missing/credit-lines?fields=id",
+     MONEY_ADMIN, {"amount": 1, "reference": "manual", "reference_id": "x", "metadata": {"a": 1}}),
+    ("credit line unknown query", "POST", "/admin/orders/order_missing/credit-lines?limit=1", MONEY_ADMIN,
+     {"amount": 1, "reference": "manual", "reference_id": "x"}),
+    ("cancel a missing order with an empty body", "POST", "/admin/orders/order_missing/cancel", MONEY_ADMIN, {}),
+    ("collection empty body", "POST", "/admin/payment-collections", MONEY_ADMIN, {}),
+    ("collection string amount", "POST", "/admin/payment-collections", MONEY_ADMIN,
+     {"order_id": "${ORDER}", "amount": "3"}),
+    ("collection missing order with fields", "POST", "/admin/payment-collections?fields=id", MONEY_ADMIN,
+     {"order_id": "order_missing", "amount": 3}),
+    ("session no provider", "POST", mc + "/payment-sessions", MONEY_ADMIN, {}),
+    ("session list data", "POST", mc + "/payment-sessions", MONEY_ADMIN,
+     {"provider_id": "pp_system_default", "data": [1]}),
+    ("session unknown key", "POST", "/admin/payment-collections/pay_col_missing/payment-sessions",
+     MONEY_ADMIN, {"provider_id": "pp_system_default", "x": 1}),
+    ("mark missing collection", "POST", "/admin/payment-collections/pay_col_missing/mark-as-paid",
+     MONEY_ADMIN, {"order_id": "${ORDER}"}),
+    ("mark unknown key", "POST", mc + "/mark-as-paid", MONEY_ADMIN, {"order_id": "${ORDER}", "x": 1}),
+    ("mark number provider", "POST", mc + "/mark-as-paid", MONEY_ADMIN,
+     {"order_id": "${ORDER}", "provider_id": 1}),
+    ("delete collection with a query", "DELETE", "/admin/payment-collections/pay_col_missing?fields=id",
+     MONEY_ADMIN, None),
+    ("authorize unknown key", "POST", "/admin/orders/${ORDER}/payment-sessions/authorize", MONEY_ADMIN,
+     {"payment_session_id": "payses_missing", "x": 1}),
+    ("authorize number session", "POST", "/admin/orders/${ORDER}/payment-sessions/authorize", MONEY_ADMIN,
+     {"payment_session_id": 1}),
+    ("authorize unknown query", "POST", "/admin/orders/${ORDER}/payment-sessions/authorize?limit=1",
+     MONEY_ADMIN, {"payment_session_id": "payses_missing"}),
+])
