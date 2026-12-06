@@ -644,11 +644,12 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/products/{id}/variants",
-            read(admin_catalog::products::product_variants),
+            // ported: GET, POST
+            axum::routing::any(admin_catalog::variant_writes::variants),
         )
         .route(
             "/admin/products/{id}/variants/{variant_id}",
-            // ported: GET, POST
+            // ported: GET, POST, DELETE
             axum::routing::any(admin_catalog::product_writes::variant),
         )
         .route(
@@ -890,6 +891,35 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/campaigns/{id}/promotions",
             write("POST", admin::campaign_promotions::promotions),
+        )
+        // admin products and product options (batch 5)
+        // ported: GET, POST
+        .route(
+            "/admin/product-options",
+            axum::routing::any(admin_catalog::product_options::options),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/product-options/{id}",
+            axum::routing::any(admin_catalog::product_options::option),
+        )
+        .route(
+            "/admin/product-options/{id}/values",
+            axum::routing::any(admin_catalog::product_options::values),
+        )
+        // ported: GET, POST, DELETE
+        .route(
+            "/admin/product-options/{id}/values/{value_id}",
+            axum::routing::any(admin_catalog::product_options::value),
+        )
+        .route(
+            "/admin/products/{id}/options",
+            read(admin_catalog::product_options::product_options),
+        )
+        // ported: POST
+        .route(
+            "/admin/products/{id}/variants/{variant_id}/inventory-items",
+            axum::routing::any(admin_catalog::variant_writes::link_inventory_item),
         )
         .fallback(forward)
         .with_state(state)

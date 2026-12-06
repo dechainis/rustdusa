@@ -21,8 +21,10 @@ pub mod categories;
 pub mod category_writes;
 pub mod inventory;
 pub mod price_lists;
+pub mod product_options;
 pub mod product_writes;
 pub mod products;
+pub mod variant_writes;
 
 use crate::store::{or_forward, plain_query, reply, take_fields, take_page};
 use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, model};

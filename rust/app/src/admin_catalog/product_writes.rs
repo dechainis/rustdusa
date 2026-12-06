@@ -44,8 +44,9 @@
 //! the workflow raises (a handle or SKU taken, no options, a variant missing an option or naming
 //! an unknown value, two variants with the same values); a product without variants; repeated
 //! option titles, values, currencies or sales channels; an update that changes nothing, or of a
-//! product or variant that is not live. Deleting products and variants, adding variants, the
-//! option routes and the categories stay Medusa's. This assumes the plain workflows: no hook
+//! product or variant that is not live. Adding and deleting variants and the option routes are in
+//! [`super::variant_writes`] and [`super::product_options`]; deleting products and the categories
+//! stay Medusa's. This assumes the plain workflows: no hook
 //! handlers (`productsCreated`, `productVariantsCreated`...).
 
 use super::catalog_writes::{Published, now, nullable, object_body, prelude, string};
@@ -123,7 +124,8 @@ pub async fn product(
 }
 
 /// `/admin/products/:id/variants/:variant_id`: the read in
-/// [`super::products::product_variant`], the update here, the delete forwarded.
+/// [`super::products::product_variant`], the update here, the delete in
+/// [`super::variant_writes::delete`].
 pub async fn variant(
     State(state): State<Shared>,
     Path((product, id)): Path<(String, String)>,
@@ -132,6 +134,9 @@ pub async fn variant(
     let method = req.method().clone();
     if method == Method::GET {
         return super::products::product_variant(State(state), Path((product, id)), req).await;
+    }
+    if method == Method::DELETE {
+        return super::variant_writes::delete(state, product, id, req).await;
     }
     if method == Method::POST {
         return auth_routes::with_body(
@@ -150,18 +155,18 @@ pub async fn variant(
 // ---------------------------------------------------------------------------------------------
 // The body of a creation
 
-struct NewOption {
-    title: String,
-    values: Vec<String>,
+pub(super) struct NewOption {
+    pub(super) title: String,
+    pub(super) values: Vec<String>,
 }
 
-struct NewVariant {
+pub(super) struct NewVariant {
     title: String,
-    sku: Option<String>,
-    manage_inventory: bool,
+    pub(super) sku: Option<String>,
+    pub(super) manage_inventory: bool,
     allow_backorder: bool,
     /// The index of its value in each option, in the options' order.
-    values: Vec<usize>,
+    pub(super) values: Vec<usize>,
     /// `(currency_code, amount as JavaScript prints it)`.
     prices: Vec<(String, String)>,
 }
@@ -261,7 +266,7 @@ fn price(v: &Value) -> Option<(String, String)> {
     Some((code, amount_text(m.get("amount")?)?))
 }
 
-fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVariant> {
+pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVariant> {
     let Value::Object(m) = v else { return None };
     let mut out = NewVariant {
         title: String::new(),
@@ -392,13 +397,17 @@ fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
 // Writing
 
 /// The answer's tree, when the query holds only `fields` the product read answers.
-fn answer_node(parts: &Parts) -> Option<Node> {
+pub(super) fn answer_node(parts: &Parts) -> Option<Node> {
     parse_one(parts.uri.query(), PRODUCT, product_tree)
 }
 
 /// The product shaped by `node` once it is written: the request cannot be forwarded any more,
 /// so a read the reader declines (it was checked on the same fields before) is a 500.
-async fn answer(state: &Shared, id: &str, node: &Node) -> Result<Option<Response>, sqlx::Error> {
+pub(super) async fn answer(
+    state: &Shared,
+    id: &str,
+    node: &Node,
+) -> Result<Option<Response>, sqlx::Error> {
     let found = products(&state.db, &[id.to_owned()], node).await?;
     Ok(Some(
         found
@@ -598,11 +607,43 @@ async fn create_product(
         link_event(&mut published, SHIPPING_PROFILE_LINK, &[link]);
     }
 
-    // createProductVariantsWorkflow: the variants, their inventory items and links, their price
-    // sets and links.
+    let chosen: Vec<Vec<String>> = p
+        .variants
+        .iter()
+        .map(|v| {
+            v.values
+                .iter()
+                .enumerate()
+                .map(|(o, &i)| value_ids[o][i].clone())
+                .collect()
+        })
+        .collect();
+    let variant_ids =
+        write_variants(&mut tx, &mut published, &product_id, &p.variants, &chosen).await?;
+    tx.commit().await?;
+    for variant_id in &variant_ids {
+        published.workflow("product-variant.created", variant_id);
+    }
+    published.workflow("product.created", &product_id);
+    published.emit(events, "product created").await;
+    answer(state, &product_id, &node).await
+}
+
+/// `createProductVariantsWorkflow` for variants of one product, inside the caller's transaction:
+/// each variant (`variant_rank` 0) and its option values (`chosen`, value ids), a default
+/// inventory item and its link for each variant that manages inventory, a price set with its
+/// prices and its link; the module and link events. The workflow's `product-variant.created`
+/// is the caller's, after the commit. Returns the variants' ids.
+pub(super) async fn write_variants(
+    tx: &mut sqlx::PgConnection,
+    published: &mut Published,
+    product_id: &str,
+    variants: &[NewVariant],
+    chosen: &[Vec<String>],
+) -> Result<Vec<String>, sqlx::Error> {
     let variant_at = now();
     let mut variant_ids = Vec::new();
-    for v in &p.variants {
+    for (v, values) in variants.iter().zip(chosen) {
         let variant_id = new_id("variant");
         sqlx::query(
             "insert into product_variant (id, title, sku, allow_backorder, manage_inventory, \
@@ -614,16 +655,16 @@ async fn create_product(
         .bind(&v.sku)
         .bind(v.allow_backorder)
         .bind(v.manage_inventory)
-        .bind(&product_id)
+        .bind(product_id)
         .bind(variant_at)
         .execute(&mut *tx)
         .await?;
-        for (o, &i) in v.values.iter().enumerate() {
+        for value_id in values {
             sqlx::query(
                 "insert into product_variant_option (variant_id, option_value_id) values ($1, $2)",
             )
             .bind(&variant_id)
-            .bind(&value_ids[o][i])
+            .bind(value_id)
             .execute(&mut *tx)
             .await?;
         }
@@ -638,7 +679,7 @@ async fn create_product(
     }
     let item_at = now();
     let mut item_links = Vec::new();
-    for (v, variant_id) in p.variants.iter().zip(&variant_ids) {
+    for (v, variant_id) in variants.iter().zip(&variant_ids) {
         if !v.manage_inventory {
             continue;
         }
@@ -680,11 +721,11 @@ async fn create_product(
         .await?;
         links.push(link);
     }
-    link_event(&mut published, INVENTORY_LINK, &links);
+    link_event(published, INVENTORY_LINK, &links);
     let price_at = now();
     let mut sets = Vec::new();
     let mut price_events = Vec::new();
-    for v in &p.variants {
+    for v in variants {
         let set_id = new_id("pset");
         sqlx::query("insert into price_set (id, created_at, updated_at) values ($1, $2, $2)")
             .bind(&set_id)
@@ -742,14 +783,8 @@ async fn create_product(
         .await?;
         links.push(link);
     }
-    link_event(&mut published, PRICE_SET_LINK, &links);
-    tx.commit().await?;
-    for variant_id in &variant_ids {
-        published.workflow("product-variant.created", variant_id);
-    }
-    published.workflow("product.created", &product_id);
-    published.emit(events, "product created").await;
-    answer(state, &product_id, &node).await
+    link_event(published, PRICE_SET_LINK, &links);
+    Ok(variant_ids)
 }
 
 /// The link module's event for the links one step created.

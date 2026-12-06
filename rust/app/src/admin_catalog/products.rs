@@ -49,7 +49,7 @@ const DEFAULT_LIMIT: i64 = 50;
 const PRODUCTS: &str = "admin/products#listProductQueryConfig";
 pub(super) const PRODUCT: &str = "admin/products#retrieveProductQueryConfig";
 const PRODUCT_VARIANTS: &str = "admin/products#listVariantConfig";
-const PRODUCT_VARIANT: &str = "admin/products#retrieveVariantConfig";
+pub(super) const PRODUCT_VARIANT: &str = "admin/products#retrieveVariantConfig";
 const VARIANTS: &str = "admin/product-variants#listProductVariantQueryConfig";
 
 /// The keys of a price as `remapVariantResponse` writes them, in its order, before `rules`.
@@ -310,7 +310,7 @@ pub(super) fn product_tree(requested: Option<&str>, config: &str) -> Option<Node
 }
 
 /// The variant tree of the variant routes, or `None` when it asks for something left to Medusa.
-fn variant_tree(requested: Option<&str>, config: &str) -> Option<Node> {
+pub(super) fn variant_tree(requested: Option<&str>, config: &str) -> Option<Node> {
     let list = fields::select(requested, model::route(config));
     // prepareInventoryQuantityFields, then wrapVariantsWithTotalInventoryQuantity: not ported.
     if list.iter().any(|f| f == "inventory_quantity") {
@@ -457,7 +457,7 @@ pub(super) async fn products(
 }
 
 /// The variants with these ids, in this order, or `None` when one holds a case left to Medusa.
-async fn variants(
+pub(super) async fn variants(
     db: &PgPool,
     ids: &[String],
     node: &Node,
