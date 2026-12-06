@@ -24,6 +24,11 @@ pub fn text(status: StatusCode, body: &str) -> Response {
     )
 }
 
+/// A string answer as Express's `res.send` sends it (`text/html`).
+pub fn html(status: StatusCode, body: &str) -> Response {
+    answer(status, body.as_bytes().to_vec(), "text/html; charset=utf-8")
+}
+
 fn answer(status: StatusCode, body: Vec<u8>, content_type: &'static str) -> Response {
     let mut res = Response::new(Body::from(body.clone()));
     *res.status_mut() = status;

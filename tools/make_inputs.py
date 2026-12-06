@@ -3073,3 +3073,115 @@ write("zzzzzzzz-admin-settings.jsonl", [
     ("search indexes", "GET", "/admin/search-indexes", SR_ADMIN, None),
     ("search index delete", "DELETE", "/admin/search-indexes/product", SR_ADMIN, None),
 ])
+
+# MFA, cloud auth, files, imports, exports and the payment webhook (rust/app/src/auth_mfa.rs,
+# admin/files_exports.rs). Named zzzzzzzz- to record after every other file. Nothing here writes:
+# the plain Medusa has no MFA encryption key, so no factor can be enrolled, and the uploads,
+# exports and webhooks that would write (a file named by Date.now(), a background workflow, a
+# delayed event with the request's headers) are left out: their answers differ between runs.
+MFA = {"authorization": "Bearer " + jwt(admin_claims)}
+MFA_PENDING = {"authorization": "Bearer " + jwt({**admin_claims, "mfa_enabled": True})}
+MFA_DONE = {"authorization": "Bearer " + jwt({**admin_claims, "mfa_enabled": True,
+                                                "mfa_challenge_completed_at": "2026-12-01T00:00:00.000Z"})}
+MFA_CUSTOMER = {"authorization": f"Bearer {V['TOKEN']}"}
+MFA_ACTORLESS = {"authorization": "Bearer " + jwt({**admin_claims, "actor_id": ""})}
+MFA_EMAIL = {"authorization": "Bearer " + jwt({**admin_claims, "actor_id": "",
+                                                 "user_metadata": {"email": "admin@example.com"}})}
+MFA_NO_IDENTITY = {"authorization": "Bearer " + jwt({**admin_claims, "auth_identity_id": "authid_missing"})}
+rc = "/auth/mfa/recovery-codes"
+fa = "/auth/mfa/factors"
+ch = "/auth/mfa/challenges/authmfachal_missing/verify"
+write("zzzzzzzz-mfa-uploads.jsonl", [
+    # Recovery codes
+    ("recovery codes no token", "POST", rc, {}, {}),
+    ("recovery codes no factor", "POST", rc, MFA, {}),
+    ("recovery codes count", "POST", rc, MFA, {"count": 5}),
+    ("recovery codes count zero", "POST", rc, MFA, {"count": 0}),
+    ("recovery codes count string", "POST", rc, MFA, {"count": "x"}),
+    ("recovery codes count fraction", "POST", rc, MFA, {"count": 1.5}),
+    ("recovery codes count too big", "POST", rc, MFA, {"count": 51}),
+    ("recovery codes count null", "POST", rc, MFA, {"count": None}),
+    ("recovery codes count small fraction", "POST", rc, MFA, {"count": 0.5}),
+    ("recovery codes unknown key", "POST", rc, MFA, {"x": 1}),
+    ("recovery codes unknown key and bad count", "POST", rc, MFA, {"x": 1, "count": 0}),
+    ("recovery codes no body", "POST", rc, MFA, None),
+    ("recovery codes mfa pending", "POST", rc, MFA_PENDING, {}),
+    ("recovery codes mfa done", "POST", rc, MFA_DONE, {}),
+    ("recovery codes customer", "POST", rc, MFA_CUSTOMER, {}),
+    ("recovery codes actorless", "POST", rc, MFA_ACTORLESS, {}),
+    ("recovery codes bad token", "POST", rc, {"authorization": "Bearer nope"}, {}),
+    ("recovery codes query", "POST", rc + "?x=1", MFA, {}),
+    # Verifying and disabling a factor
+    ("factor verify unknown", "POST", fa + "/mfa_missing/verify", MFA, {"code": "123456"}),
+    ("factor verify no code", "POST", fa + "/mfa_missing/verify", MFA, {}),
+    ("factor verify empty code", "POST", fa + "/mfa_missing/verify", MFA, {"code": ""}),
+    ("factor verify number code", "POST", fa + "/mfa_missing/verify", MFA, {"code": 123}),
+    ("factor verify bool code", "POST", fa + "/mfa_missing/verify", MFA, {"code": True}),
+    ("factor verify object code", "POST", fa + "/mfa_missing/verify", MFA, {"code": {}}),
+    ("factor verify no token", "POST", fa + "/mfa_missing/verify", {}, {"code": "1"}),
+    ("factor verify mfa pending", "POST", fa + "/mfa_missing/verify", MFA_PENDING, {"code": "1"}),
+    ("factor verify escaped id", "POST", fa + "/mfa%20x/verify", MFA, {"code": "1"}),
+    ("factor disable unknown", "DELETE", fa + "/mfa_missing", MFA, {}),
+    ("factor disable no body", "DELETE", fa + "/mfa_missing", MFA, None),
+    ("factor disable code", "DELETE", fa + "/mfa_missing", MFA, {"method": "totp", "code": "123456"}),
+    ("factor disable empty method and code", "DELETE", fa + "/mfa_missing", MFA, {"method": "", "code": ""}),
+    ("factor disable no token", "DELETE", fa + "/mfa_missing", {}, None),
+    # Challenges
+    ("challenge verify unknown", "POST", ch, MFA, {"method": "totp", "code": "123456"}),
+    ("challenge verify no fields", "POST", ch, MFA, {}),
+    ("challenge verify mfa pending", "POST", ch, MFA_PENDING, {"method": "totp", "code": "1"}),
+    ("challenge verify customer", "POST", ch, MFA_CUSTOMER, {"method": "recovery_code", "code": "1"}),
+    ("challenge verify no token", "POST", ch, {}, {"method": "totp", "code": "1"}),
+    # Enrolling a factor
+    ("factor create totp", "POST", fa, MFA, {"provider": "totp", "label": "Laptop"}),
+    ("factor create totp issuer", "POST", fa, MFA, {"provider": "totp", "issuer": "Shop", "metadata": {"a": 1}}),
+    ("factor create recovery code", "POST", fa, MFA, {"provider": "recovery_code"}),
+    ("factor create unknown provider", "POST", fa, MFA, {"provider": "sms"}),
+    ("factor create no provider", "POST", fa, MFA, {}),
+    ("factor create label number", "POST", fa, MFA, {"provider": "totp", "label": 1}),
+    ("factor create unknown identity", "POST", fa, MFA_NO_IDENTITY, {"provider": "totp"}),
+    ("factor create customer", "POST", fa, MFA_CUSTOMER, {"provider": "totp"}),
+    ("factor create mfa pending", "POST", fa, MFA_PENDING, {"provider": "totp"}),
+    ("factors after", "GET", fa, MFA, None),
+    # Medusa Cloud auth
+    ("cloud auth", "GET", "/cloud/auth", {}, None),
+    ("cloud auth query", "GET", "/cloud/auth?x=1", {}, None),
+    ("cloud users registered", "POST", "/cloud/auth/users", MFA, None),
+    ("cloud users no email", "POST", "/cloud/auth/users", MFA_ACTORLESS, None),
+    ("cloud users not cloud", "POST", "/cloud/auth/users", MFA_EMAIL, {}),
+    ("cloud users no token", "POST", "/cloud/auth/users", {}, None),
+    ("cloud users customer", "POST", "/cloud/auth/users", MFA_CUSTOMER, None),
+    ("cloud users mfa pending", "POST", "/cloud/auth/users", MFA_PENDING, None),
+    # Uploads and imports without a file
+    ("upload json", "POST", "/admin/uploads", MFA, {}),
+    ("upload no body", "POST", "/admin/uploads", MFA, None),
+    ("upload no token", "POST", "/admin/uploads", {}, {}),
+    ("upload query", "POST", "/admin/uploads?fields=id", MFA, {}),
+    ("presigned bad type", "POST", "/admin/uploads/presigned-urls", MFA,
+     {"originalname": "a.png", "mime_type": "png", "size": 10}),
+    ("presigned no fields", "POST", "/admin/uploads/presigned-urls", MFA, {}),
+    ("presigned size string", "POST", "/admin/uploads/presigned-urls", MFA,
+     {"originalname": "a.png", "mime_type": "image/png", "size": "10"}),
+    ("presigned bad access", "POST", "/admin/uploads/presigned-urls", MFA,
+     {"originalname": "a.png", "mime_type": "image/png", "size": 10, "access": "secret"}),
+    ("presigned bad type private", "POST", "/admin/uploads/presigned-urls", MFA,
+     {"originalname": "a", "mime_type": "nope", "size": 1, "access": "private"}),
+    ("product import json", "POST", "/admin/products/import", MFA, {}),
+    ("product import no body", "POST", "/admin/products/import", MFA, None),
+    ("product imports no fields", "POST", "/admin/products/imports", MFA, {}),
+    ("product imports types", "POST", "/admin/products/imports", MFA,
+     {"file_key": 1, "originalname": "p.csv", "extension": "csv", "size": "1", "mime_type": "text/csv"}),
+    ("product imports confirm unknown", "POST", "/admin/products/imports/tx_missing/confirm", MFA, None),
+    ("product import confirm unknown", "POST", "/admin/products/import/tx_missing/confirm", MFA, None),
+    # Exports: only refusals (a started export answers a new transaction id)
+    ("customer export bad format", "POST", "/admin/customers/export", MFA, {"format": "xml"}),
+    ("customer export unknown key", "POST", "/admin/customers/export", MFA, {"x": 1}),
+    ("customer export no token", "POST", "/admin/customers/export", {}, {}),
+    ("product export bad limit", "POST", "/admin/products/export?limit=x", MFA, None),
+    ("order export bad limit", "POST", "/admin/orders/export?limit=x", MFA, None),
+    ("inventory export bad limit", "POST", "/admin/inventory-items/export?limit=x", MFA, None),
+    # The payment webhook for providers that are not configured
+    ("payment hook unknown provider", "POST", "/hooks/payment/stripe", {}, {"type": "payment_intent.succeeded"}),
+    ("payment hook unknown prefixed", "POST", "/hooks/payment/pp_stripe_stripe", {}, None),
+    ("payment hook escaped provider", "POST", "/hooks/payment/pp%20x", {}, {}),
+])

@@ -27,6 +27,7 @@ mod admin_customers;
 mod admin_inventory;
 mod admin_pricing;
 mod auth;
+mod auth_mfa;
 mod auth_reset;
 mod auth_routes;
 mod auth_session;
@@ -169,7 +170,33 @@ fn router(state: Shared) -> Router {
             "/auth/verification/confirm",
             write("POST", auth_verification::confirm),
         )
-        .route("/auth/mfa/factors", read(auth_verification::mfa_factors))
+        .route(
+            "/auth/mfa/factors",
+            read_write(
+                auth_verification::mfa_factors,
+                "POST",
+                auth_mfa::create_factor,
+            ),
+        )
+        // auth mfa and cloud auth
+        .route(
+            "/auth/mfa/factors/{id}/verify",
+            write("POST", auth_mfa::verify_factor),
+        )
+        .route(
+            "/auth/mfa/factors/{id}",
+            write("DELETE", auth_mfa::disable_factor),
+        )
+        .route(
+            "/auth/mfa/challenges/{id}/verify",
+            write("POST", auth_mfa::verify_challenge),
+        )
+        .route(
+            "/auth/mfa/recovery-codes",
+            write("POST", auth_mfa::recovery_codes),
+        )
+        .route("/cloud/auth", read(auth_mfa::cloud_auth))
+        .route("/cloud/auth/users", write("POST", auth_mfa::cloud_users))
         .route("/admin/orders", read(admin::orders::list))
         // ported: GET, POST
         .route(
@@ -1456,6 +1483,36 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/users/{id}/roles/{role_id}",
             axum::routing::any(rbac::route("users/role")),
+        )
+        // files, imports, exports, payment webhook
+        .route(
+            "/admin/uploads",
+            write("POST", admin::files_exports::upload),
+        )
+        .route(
+            "/admin/uploads/presigned-urls",
+            write("POST", admin::files_exports::presigned_urls),
+        )
+        .route(
+            "/admin/products/import",
+            write("POST", admin::files_exports::product_import),
+        )
+        .route(
+            "/admin/products/imports",
+            write("POST", admin::files_exports::product_imports),
+        )
+        .route(
+            "/admin/customers/export",
+            write("POST", admin::files_exports::customer_export),
+        )
+        // Exports Medusa runs as background workflows: these paths must not reach the
+        // `/admin/<entity>/{id}` handlers above.
+        .route("/admin/products/export", axum::routing::any(forward))
+        .route("/admin/orders/export", axum::routing::any(forward))
+        .route("/admin/inventory-items/export", axum::routing::any(forward))
+        .route(
+            "/hooks/payment/{provider}",
+            write("POST", admin::files_exports::payment_hook),
         )
         .fallback(forward)
         .with_state(state)

@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/hooks/payment/pp_stripe_stripe"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-security-policy = "frame-ancestors 'self'"
+content-type = "text/html; charset=utf-8"
+etag = "[..]"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"
