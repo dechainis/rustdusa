@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 const DEFAULT_LIMIT: i64 = 50;
 const LIST_CONFIG: &str = "admin/product-categories#listProductCategoryConfig";
-const RETRIEVE_CONFIG: &str = "admin/product-categories#retrieveProductCategoryConfig";
+pub(super) const RETRIEVE_CONFIG: &str = "admin/product-categories#retrieveProductCategoryConfig";
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     let parsed = plain_query(req.uri().query()).and_then(|mut q| {
@@ -79,7 +79,7 @@ pub async fn retrieve(
 }
 
 /// The page of categories and the total count, or `None` when the reader declines.
-async fn fetch(
+pub(super) async fn fetch(
     db: &sqlx::PgPool,
     id: Option<&str>,
     page: &Page,

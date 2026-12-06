@@ -561,11 +561,16 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/product-categories",
-            read(admin_catalog::categories::list),
+            read_write(
+                admin_catalog::categories::list,
+                "POST",
+                admin_catalog::category_writes::create,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/product-categories/{id}",
-            read(admin_catalog::categories::retrieve),
+            axum::routing::any(admin_catalog::category_writes::one),
         )
         .route(
             "/admin/inventory-items",
@@ -710,19 +715,29 @@ fn router(state: Shared) -> Router {
         )
         .route(
             "/admin/return-reasons",
-            read(admin_customers::list(&admin_customers::RETURN_REASONS)),
+            read_write(
+                admin_customers::list(&admin_customers::RETURN_REASONS),
+                "POST",
+                admin::reason_writes::create_return_reason,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/return-reasons/{id}",
-            read(admin_customers::retrieve(&admin_customers::RETURN_REASONS)),
+            axum::routing::any(admin::reason_writes::return_reason),
         )
         .route(
             "/admin/refund-reasons",
-            read(admin_customers::list(&admin_customers::REFUND_REASONS)),
+            read_write(
+                admin_customers::list(&admin_customers::REFUND_REASONS),
+                "POST",
+                admin::reason_writes::create_refund_reason,
+            ),
         )
+        // ported: GET, POST, DELETE
         .route(
             "/admin/refund-reasons/{id}",
-            read(admin_customers::retrieve(&admin_customers::REFUND_REASONS)),
+            axum::routing::any(admin::reason_writes::refund_reason),
         )
         .route("/admin/notifications", read(admin_customers::notifications))
         .route(
@@ -748,6 +763,18 @@ fn router(state: Shared) -> Router {
             read(admin_customers::retrieve(
                 &admin_customers::SHIPPING_OPTIONS,
             )),
+        )
+        // admin small writes (the reasons' and categories' routes above are theirs too)
+        .route(
+            "/admin/collections/{id}/products",
+            write(
+                "POST",
+                admin_catalog::catalog_writes::collection_products,
+            ),
+        )
+        .route(
+            "/admin/campaigns/{id}/promotions",
+            write("POST", admin::campaign_promotions::promotions),
         )
         .fallback(forward)
         .with_state(state)

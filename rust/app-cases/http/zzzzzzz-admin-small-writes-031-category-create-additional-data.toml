@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/admin/product-categories"
+body = '{"name": "Extra", "additional_data": {"a": 1}}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4iLCJhY3Rvcl90eXBlIjoidXNlciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFBRE1JTkZJWFRVUkUwMDAwMDAwMCIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnsidXNlcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4ifSwidXNlcl9tZXRhZGF0YSI6e30sImlhdCI6MTc5NjQwMDAwMCwiZXhwIjo0MTAyNDQ0ODAwfQ.mqsvR4bA3NgvAH3ZhlbJFV0paUMAGbakdi6EOxAfUsM"
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

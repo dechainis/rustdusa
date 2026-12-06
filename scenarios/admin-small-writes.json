@@ -1,0 +1,656 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "product to link",
+      "method": "GET",
+      "path": "/admin/products?handle=gift-wrap&fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "capture": {
+        "product": "products.0.id"
+      }
+    },
+    {
+      "name": "create return reason",
+      "method": "POST",
+      "path": "/admin/return-reasons",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_parent",
+        "label": "Parent"
+      },
+      "capture": {
+        "rr1": "return_reason.id"
+      }
+    },
+    {
+      "name": "create child return reason",
+      "method": "POST",
+      "path": "/admin/return-reasons",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child",
+        "label": "Child",
+        "parent_return_reason_id": "${rr1}"
+      },
+      "capture": {
+        "rr2": "return_reason.id"
+      }
+    },
+    {
+      "name": "read the parent with its child",
+      "method": "GET",
+      "path": "/admin/return-reasons/${rr1}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "update child reason",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child2",
+        "label": "Child 2",
+        "description": "Second"
+      }
+    },
+    {
+      "name": "update child reason metadata",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}?fields=id,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child2",
+        "label": "Child 2",
+        "metadata": {
+          "a": 1,
+          "b": "x"
+        }
+      }
+    },
+    {
+      "name": "merge child reason metadata",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}?fields=id,metadata,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child2",
+        "label": "Child 2",
+        "metadata": {
+          "c": 2,
+          "a": ""
+        }
+      }
+    },
+    {
+      "name": "update child reason with the same values",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}?fields=id,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child2",
+        "label": "Child 2"
+      }
+    },
+    {
+      "name": "update child reason without label",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "scen_child3"
+      }
+    },
+    {
+      "name": "delete parent reason with a child",
+      "method": "DELETE",
+      "path": "/admin/return-reasons/${rr1}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "delete child reason",
+      "method": "DELETE",
+      "path": "/admin/return-reasons/${rr2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "delete child reason again",
+      "method": "DELETE",
+      "path": "/admin/return-reasons/${rr2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "update deleted reason",
+      "method": "POST",
+      "path": "/admin/return-reasons/${rr2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "y",
+        "label": "Y"
+      }
+    },
+    {
+      "name": "return reasons after",
+      "method": "GET",
+      "path": "/admin/return-reasons?fields=id,value,label,description,metadata,deleted_at,parent_return_reason_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "create refund reason",
+      "method": "POST",
+      "path": "/admin/refund-reasons",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "label": "Scenario",
+        "code": "scenario",
+        "description": "From the scenario"
+      },
+      "capture": {
+        "rf": "refund_reason.id"
+      }
+    },
+    {
+      "name": "update refund reason code",
+      "method": "POST",
+      "path": "/admin/refund-reasons/${rf}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "code": "scenario_2"
+      }
+    },
+    {
+      "name": "update refund reason description null",
+      "method": "POST",
+      "path": "/admin/refund-reasons/${rf}?fields=id,description,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "description": null
+      }
+    },
+    {
+      "name": "delete refund reason",
+      "method": "DELETE",
+      "path": "/admin/refund-reasons/${rf}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "delete refund reason again",
+      "method": "DELETE",
+      "path": "/admin/refund-reasons/${rf}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "update deleted refund reason",
+      "method": "POST",
+      "path": "/admin/refund-reasons/${rf}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "label": "Z"
+      }
+    },
+    {
+      "name": "create root category",
+      "method": "POST",
+      "path": "/admin/product-categories",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen Root",
+        "description": "Root",
+        "is_active": true
+      },
+      "capture": {
+        "c1": "product_category.id"
+      }
+    },
+    {
+      "name": "create first child",
+      "method": "POST",
+      "path": "/admin/product-categories",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen B",
+        "parent_category_id": "${c1}"
+      },
+      "capture": {
+        "c2": "product_category.id"
+      }
+    },
+    {
+      "name": "create second child",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath,*parent_category",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen C",
+        "handle": "scen-c",
+        "parent_category_id": "${c1}",
+        "rank": 1
+      },
+      "capture": {
+        "c3": "product_category.id"
+      }
+    },
+    {
+      "name": "create child ranked first",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen D",
+        "parent_category_id": "${c1}",
+        "rank": 0
+      },
+      "capture": {
+        "c4": "product_category.id"
+      }
+    },
+    {
+      "name": "update child name and metadata",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen C2",
+        "metadata": {
+          "a": 1,
+          "b": 2
+        }
+      }
+    },
+    {
+      "name": "update child metadata again",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}?fields=id,metadata,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "metadata": {
+          "c": 3
+        }
+      }
+    },
+    {
+      "name": "update child same parent and active",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "parent_category_id": "${c1}",
+        "is_active": true,
+        "external_id": null
+      }
+    },
+    {
+      "name": "update child same values",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}?fields=id,name,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen C2"
+      }
+    },
+    {
+      "name": "update child rank",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}?fields=id,rank",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "rank": 0
+      }
+    },
+    {
+      "name": "delete first child",
+      "method": "DELETE",
+      "path": "/admin/product-categories/${c2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "create child after a delete",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen E",
+        "parent_category_id": "${c1}"
+      },
+      "capture": {
+        "c5": "product_category.id"
+      }
+    },
+    {
+      "name": "root with its children",
+      "method": "GET",
+      "path": "/admin/product-categories/${c1}?fields=id,name,*category_children",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "children ranks",
+      "method": "GET",
+      "path": "/admin/product-categories?parent_category_id=${c1}&fields=id,name,rank,deleted_at,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "link product to category",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}/products?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${product}"
+        ]
+      }
+    },
+    {
+      "name": "product categories after link",
+      "method": "GET",
+      "path": "/admin/products/${product}?fields=id,categories.id,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "unlink product from category",
+      "method": "POST",
+      "path": "/admin/product-categories/${c3}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${product}"
+        ]
+      }
+    },
+    {
+      "name": "delete root with children",
+      "method": "DELETE",
+      "path": "/admin/product-categories/${c1}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "delete deleted child",
+      "method": "DELETE",
+      "path": "/admin/product-categories/${c2}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "create collection",
+      "method": "POST",
+      "path": "/admin/collections",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Scen Collection"
+      },
+      "capture": {
+        "col": "collection.id"
+      }
+    },
+    {
+      "name": "add product to collection",
+      "method": "POST",
+      "path": "/admin/collections/${col}/products?fields=id,title,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${product}"
+        ]
+      }
+    },
+    {
+      "name": "add product to collection again",
+      "method": "POST",
+      "path": "/admin/collections/${col}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${product}"
+        ]
+      }
+    },
+    {
+      "name": "collection with its products",
+      "method": "GET",
+      "path": "/admin/collections/${col}?fields=id,products.id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "product collection after add",
+      "method": "GET",
+      "path": "/admin/products/${product}?fields=id,collection_id,updated_at",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "remove product from collection",
+      "method": "POST",
+      "path": "/admin/collections/${col}/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${product}"
+        ]
+      }
+    },
+    {
+      "name": "create campaign",
+      "method": "POST",
+      "path": "/admin/campaigns",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Scen camp",
+        "campaign_identifier": "SCEN-CAMP"
+      },
+      "capture": {
+        "camp": "campaign.id"
+      }
+    },
+    {
+      "name": "create promotion",
+      "method": "POST",
+      "path": "/admin/promotions",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "code": "SCENCAMP",
+        "type": "standard",
+        "application_method": {
+          "type": "percentage",
+          "target_type": "items",
+          "allocation": "across",
+          "value": 5
+        }
+      },
+      "capture": {
+        "promo": "promotion.id"
+      }
+    },
+    {
+      "name": "add promotion to campaign",
+      "method": "POST",
+      "path": "/admin/campaigns/${camp}/promotions",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${promo}"
+        ]
+      }
+    },
+    {
+      "name": "add promotion to campaign again",
+      "method": "POST",
+      "path": "/admin/campaigns/${camp}/promotions",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "${promo}"
+        ]
+      }
+    },
+    {
+      "name": "remove promotion from campaign",
+      "method": "POST",
+      "path": "/admin/campaigns/${camp}/promotions?fields=id,promotions.id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "remove": [
+          "${promo}"
+        ]
+      }
+    }
+  ]
+}

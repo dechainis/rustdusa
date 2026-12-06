@@ -18,11 +18,13 @@
 
 pub mod api_key_writes;
 pub mod api_keys;
+pub mod campaign_promotions;
 pub mod currencies;
 pub mod layouts;
 pub mod locales;
 pub mod orders;
 pub mod payments;
+pub mod reason_writes;
 pub mod region_writes;
 pub mod regions;
 pub mod sales_channels;

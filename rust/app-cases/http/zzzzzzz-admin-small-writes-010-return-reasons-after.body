@@ -1,0 +1,1 @@
+{"return_reasons":[{"id":"rr_[..]","value":"too_big","label":"Too big","description":null,"metadata":null},{"id":"rr_[..]","value":"too_small","label":"Too small","description":"Smaller than expected","metadata":null},{"id":"rr_[..]","value":"damaged","label":"Damaged","description":null,"metadata":{"n":1,"source":"admin"}}],"count":3,"offset":0,"limit":20}
