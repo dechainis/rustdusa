@@ -1,0 +1,19 @@
+[request]
+method = "POST"
+path = "/auth/emailpass/user"
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6IiIsImFjdG9yX3R5cGUiOiJ1c2VyIiwiYXV0aF9pZGVudGl0eV9pZCI6ImF1dGhpZF8wMU05MUU4WjM4MDlXMFEyV0oyS0I4Q043RyIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnt9LCJ1c2VyX21ldGFkYXRhIjp7fSwiaWF0IjoxNzk2NDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9._KoFFW-OPkf-nHy3OObU_71RzRLDpsT5BrrOyL7CC2g"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

@@ -1,0 +1,1 @@
+{"verification":{"auth_identity_id":"authid_01M91E1KDH7DJFNG253CP65RMH","entity_id":"ana2@example.com","entity_type":"email","code_provider":"token","verified_at":null,"requested_at":"[..]","provider_metadata":{"token_hash":"[..]"},"metadata":{},"created_at":"[..]","updated_at":"[..]","deleted_at":null,"id":"authver_[..]"}}
