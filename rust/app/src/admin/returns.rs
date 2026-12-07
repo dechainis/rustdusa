@@ -512,6 +512,14 @@ pub(super) async fn servable(state: &Shared, parts: &Parts) -> bool {
         && admin_user(state, &parts.headers).await.is_some()
 }
 
+/// [`servable`] for the refusals only: a query string the route's query schema accepts and
+/// that does not change them ([`order_changes::refusal_query`]) is allowed.
+pub(super) async fn servable_refusals(state: &Shared, parts: &Parts) -> bool {
+    !parts.headers.contains_key(header::COOKIE)
+        && order_changes::refusal_query(parts.uri.query(), &crate::validation::schemas::Q_RETURN)
+        && admin_user(state, &parts.headers).await.is_some()
+}
+
 async fn guarded(
     state: Shared,
     req: Request<Body>,
@@ -538,7 +546,7 @@ pub(super) async fn refuse(
     schema: Schema,
     guard: Guard,
 ) -> Answer {
-    if !is_id(id) || schema.body(parts, body).is_none() || !servable(state, parts).await {
+    if !is_id(id) || schema.body(parts, body).is_none() || !servable_refusals(state, parts).await {
         return Ok(None);
     }
     let found = checked(&state.db, id, guard).await?;
@@ -595,7 +603,7 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
         let Some(order_id) = body.get("order_id").and_then(Value::as_str) else {
             return Ok(None);
         };
-        if !is_id(order_id) || !servable(&s, &p).await {
+        if !is_id(order_id) || !servable_refusals(&s, &p).await {
             return Ok(None);
         }
         let status: Option<String> = sqlx::query_scalar(
@@ -608,7 +616,7 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
             None => Some(not_found("Order", order_id)),
             Some("canceled") => invalid(format!("Order with id {order_id} has been canceled.")),
             // An order with a change in progress is refused only after the return was written
-            // (its display id is spent): left to Medusa by `begin_answered`.
+            // (its display id is spent): `begin_refused`.
             Some(_) => {
                 let Some(user) = admin_user(&s, &p.headers).await else {
                     return Ok(None);
@@ -624,8 +632,12 @@ pub async fn begin(State(state): State<Shared>, req: Request<Body>) -> Response 
                     description: text("description"),
                     internal_note: text("internal_note"),
                 };
+                if order_changes::has_query(&p) {
+                    return order_changes::begin_refused(&s.db, &new).await;
+                }
                 match order_changes::begin_answered(&s, &new).await? {
                     order_changes::Begun::Forward => None,
+                    order_changes::Begun::Refused(answer) => Some(answer),
                     order_changes::Begun::Done(return_id, order) => {
                         let node = orders::defaults(RETRIEVE_CONFIG);
                         let ret = fetch_return(&s.db, &return_id, order_id, &node).await?;
@@ -727,7 +739,18 @@ pub async fn request(
     req: Request<Body>,
 ) -> Response {
     if req.method() == Method::POST {
-        return guarded(state, req, id, Schema::NoNotification, Guard::None).await;
+        return crate::auth_routes::with_body(
+            state,
+            req,
+            "admin confirm return request",
+            |s, p, b| async move {
+                match confirm_request(&s, &p, &b, &id).await? {
+                    Some(answer) => Ok(Some(answer)),
+                    None => refuse(&s, &p, &b, &id, Schema::NoNotification, Guard::Change).await,
+                }
+            },
+        )
+        .await;
     }
     if req.method() != Method::DELETE {
         return state.upstream.forward(req).await;
@@ -739,6 +762,59 @@ pub async fn request(
         |s, p, b| async move { cancel_request(&s, &p, &b, &id).await },
     )
     .await
+}
+
+/// `POST /admin/returns/:id/request` (`confirmReturnRequestWorkflow`) past its refusals:
+/// [`order_changes::confirm_return_request`], then `{ order_preview, return }`, the return read
+/// with the route's default fields. Answered with no query string, for a return of its own
+/// (no claim, exchange or refund amount: what [`fetch_return`] reads) whose order has that one
+/// active change (the return's items are read with no `ORDER BY`, as Medusa reads them: both
+/// insert them in one transaction in the actions' `ordering`); the body's `no_notification` is validated and not used (the route passes only
+/// the return and the user). Anything else (`None`) goes to the refusals, then to Medusa.
+async fn confirm_request(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    if !is_id(id)
+        || state.events.is_none()
+        || Schema::NoNotification.body(parts, body).is_none()
+        || !servable(state, parts).await
+    {
+        return Ok(None);
+    }
+    let Some(user) = admin_user(state, &parts.headers).await else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let order_id = match checked(db, id, Guard::Change).await? {
+        Checked::Active(order_id) if !order_id.is_empty() => order_id,
+        _ => return Ok(None),
+    };
+    let unchecked: bool = sqlx::query_scalar(UNCHECKED).bind([id]).fetch_one(db).await?;
+    let existing: i64 =
+        sqlx::query_scalar("select count(*) from return_item where return_id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+    if unchecked || existing > 0 {
+        return Ok(None);
+    }
+    let all = order_changes::active_changes(db, &order_id).await?;
+    let [change] = all.as_slice() else {
+        return Ok(None);
+    };
+    let Some(preview) =
+        order_changes::confirm_return_request(state, id, &order_id, &change.id, &user.actor_id)
+            .await?
+    else {
+        return Ok(None);
+    };
+    let node = orders::defaults(RETRIEVE_CONFIG);
+    let ret = fetch_checked_return(db, id, &order_id, &node).await?;
+    Ok(Some(
+        ret.and_then(|r| reply(StatusCode::OK, json!({ "order_preview": preview, "return": r })))
+            .unwrap_or_else(|| {
+                eprintln!("rustdusa: return {id} requested, but its answer was declined");
+                error(500, "unknown_error", "An unknown error occurred.".into())
+            }),
+    ))
 }
 
 /// `cancelReturnRequestWorkflow`: the return, its order and its active change are read, checked

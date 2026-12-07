@@ -4379,3 +4379,105 @@ write("zzzzzzzzzz-inventory.jsonl", [
     ("zone of a missing set", "POST", "/admin/fulfillment-sets/fuset_none/service-zones/serzo_none",
      INV_ADMIN, {"name": "x"}),
 ])
+
+# --- Batch 8: order change confirmations (rust/app/src/order_changes.rs and the claims,
+# exchanges, returns and order edit routes) -----------------------------------------------------
+# The zod 400s of the order change writes (bodies and the AdminGetOrdersOrderParams query), the
+# refusals with a plain `fields` query (Medusa validates it, then refuses before it reads it; the
+# order edit routes read no query at all), the begin of a claim, an exchange or a return on the
+# fixture's order while the claim zzzzzzzzz-order-core leaves open is still active (Medusa writes
+# the owner, refuses, and its compensation deletes the row: only the display_id sequence value is
+# spent), and the admin preview's query 400 and 404. Named zzzzzzzzzz- (ten z) to record after
+# every other file. Nothing here writes a row.
+CA = {"authorization": "Bearer " + jwt(admin_claims)}
+cm = "/admin/claims/claim_missing"
+xm = "/admin/exchanges/oexc_missing"
+rm = "/admin/returns/ret_missing"
+em = "/admin/order-edits/order_missing"
+write("zzzzzzzzzz-confirm.jsonl", [
+    # claims
+    ("claim begin metadata list", "POST", "/admin/claims", CA,
+     {"type": "refund", "order_id": "order_missing", "metadata": [1]}),
+    ("claim begin reason number", "POST", "/admin/claims", CA,
+     {"type": "replace", "order_id": "order_missing", "reason_id": 4}),
+    ("claim begin unknown query", "POST", "/admin/claims?limit=1", CA, {"type": "refund", "order_id": "order_missing"}),
+    ("claim items quantity string", "POST", cm + "/claim-items", CA, {"items": [{"id": "ordli_1", "quantity": "1"}]}),
+    ("claim item action unknown key", "POST", cm + "/claim-items/ordchact_missing", CA, {"reason": "other"}),
+    ("claim inbound item action unknown key", "POST", cm + "/inbound/items/ordchact_missing", CA, {"location_id": "x"}),
+    ("claim inbound shipping missing option", "POST", cm + "/inbound/shipping-method", CA, {"description": "d"}),
+    ("claim inbound shipping action amount string", "POST", cm + "/inbound/shipping-method/ordchact_missing", CA,
+     {"custom_amount": "5"}),
+    ("claim outbound items unit price string", "POST", cm + "/outbound/items", CA,
+     {"items": [{"variant_id": "variant_1", "quantity": 1, "unit_price": "2"}]}),
+    ("claim outbound item action unknown key", "POST", cm + "/outbound/items/ordchact_missing", CA, {"unit_price": 1}),
+    ("claim outbound shipping action metadata list", "POST", cm + "/outbound/shipping-method/ordchact_missing", CA,
+     {"metadata": [1]}),
+    ("claim cancel unknown key", "POST", cm + "/cancel", CA, {"reason": "x"}),
+    ("claim cancel unknown query", "POST", cm + "/cancel?limit=1&offset=0", CA, {}),
+    ("claim cancel missing with fields", "POST", cm + "/cancel?fields=id,status", CA, {}),
+    ("claim items missing with fields", "POST", cm + "/claim-items?fields=id", CA,
+     {"items": [{"id": "ordli_1", "quantity": 1}]}),
+    ("claim begin with a change in progress", "POST", "/admin/claims", CA,
+     {"type": "refund", "order_id": "${ORDER}", "description": "again"}),
+    ("claim begin fields with a change in progress", "POST", "/admin/claims?fields=id,type", CA,
+     {"type": "replace", "order_id": "${ORDER}"}),
+    ("claim begin missing order with fields", "POST", "/admin/claims?fields=id", CA,
+     {"type": "replace", "order_id": "order_missing", "metadata": None}),
+    # exchanges
+    ("exchange begin metadata list", "POST", "/admin/exchanges", CA, {"order_id": "order_missing", "metadata": ["a"]}),
+    ("exchange begin order number", "POST", "/admin/exchanges", CA, {"order_id": 5}),
+    ("exchange inbound item action unknown key", "POST", xm + "/inbound/items/ordchact_missing", CA,
+     {"description": "x"}),
+    ("exchange inbound shipping missing option", "POST", xm + "/inbound/shipping-method", CA, {}),
+    ("exchange inbound shipping action note number", "POST", xm + "/inbound/shipping-method/ordchact_missing", CA,
+     {"internal_note": 1}),
+    ("exchange outbound items not a list", "POST", xm + "/outbound/items", CA, {"items": "x"}),
+    ("exchange cancel unknown key", "POST", xm + "/cancel", CA, {"note": "x"}),
+    ("exchange inbound items missing with fields", "POST", xm + "/inbound/items?fields=id", CA,
+     {"items": [{"id": "ordli_1", "quantity": 1}]}),
+    ("exchange begin with a change in progress", "POST", "/admin/exchanges", CA,
+     {"order_id": "${ORDER}", "internal_note": "again"}),
+    ("exchange begin fields with a change in progress", "POST", "/admin/exchanges?fields=id", CA,
+     {"order_id": "${ORDER}"}),
+    # returns
+    ("return begin location number", "POST", "/admin/returns", CA, {"order_id": "order_missing", "location_id": 1}),
+    ("return update metadata string", "POST", rm, CA, {"metadata": "m"}),
+    ("return request item action unknown key", "POST", rm + "/request-items/ordchact_missing", CA, {"x": 1}),
+    ("return shipping action amount string", "POST", rm + "/shipping-method/ordchact_missing", CA,
+     {"custom_amount": "1"}),
+    ("return confirm notification string", "POST", rm + "/request", CA, {"no_notification": "no"}),
+    ("return cancel unknown key", "POST", rm + "/cancel", CA, {"reason": "x"}),
+    ("return receive unknown key", "POST", rm + "/receive", CA, {"items": []}),
+    ("return receive confirm notification number", "POST", rm + "/receive/confirm", CA, {"no_notification": 1}),
+    ("return receive items not a list", "POST", rm + "/receive-items", CA, {"items": {}}),
+    ("return receive item action quantity string", "POST", rm + "/receive-items/ordchact_missing", CA,
+     {"quantity": "2"}),
+    ("return dismiss items quantity zero", "POST", rm + "/dismiss-items", CA, {"items": [{"id": "ordli_1", "quantity": 0}]}),
+    ("return dismiss item action unknown key", "POST", rm + "/dismiss-items/ordchact_missing", CA, {"reason_id": "x"}),
+    ("return request items missing with fields", "POST", rm + "/request-items?fields=id", CA,
+     {"items": [{"id": "ordli_1", "quantity": 1}]}),
+    ("return begin missing order with fields", "POST", "/admin/returns?fields=id,status", CA, {"order_id": "order_missing"}),
+    ("return begin fields with a change in progress", "POST", "/admin/returns?fields=id", CA,
+     {"order_id": "${ORDER}", "description": "again"}),
+    ("return begin with a change in progress", "POST", "/admin/returns", CA, {"order_id": "${ORDER}"}),
+    # order edits (no query validator: any query string is ignored)
+    ("order edit begin missing order id", "POST", "/admin/order-edits", CA, {"description": "d"}),
+    ("order edit begin metadata list", "POST", "/admin/order-edits", CA, {"order_id": "order_missing", "metadata": [1]}),
+    ("order edit add items without variant", "POST", em + "/items", CA, {"items": [{"quantity": 1}]}),
+    ("order edit item action unknown key", "POST", em + "/items/ordchact_missing", CA, {"metadata": {}}),
+    ("order edit item quantity missing", "POST", em + "/items/item/ordli_1", CA, {}),
+    ("order edit shipping missing option", "POST", em + "/shipping-method", CA, {"custom_amount": 1}),
+    ("order edit shipping action amount string", "POST", em + "/shipping-method/ordchact_missing", CA,
+     {"custom_amount": "1"}),
+    ("order edit request unknown key", "POST", em + "/request", CA, {"notify": True}),
+    ("order edit request missing order with a query", "POST", em + "/request?x=1", CA, {}),
+    ("order edit confirm missing order with fields", "POST", em + "/confirm?fields=id", CA, None),
+    ("order edit begin with a change in progress and a query", "POST", "/admin/order-edits?fields=id", CA,
+     {"order_id": "${ORDER}"}),
+    ("order change carry over missing", "POST", "/admin/order-changes/ordch_missing", CA,
+     {"carry_over_promotions": False, "internal_note": "x"}),
+    # the admin preview
+    ("preview missing order with fields", "GET", "/admin/orders/order_missing/preview?fields=id", CA, None),
+    ("preview two unknown query keys", "GET", "/admin/orders/${ORDER}/preview?limit=1&offset=0", CA, None),
+    ("preview missing order version", "GET", "/admin/orders/order_missing/preview?version=1", CA, None),
+])
