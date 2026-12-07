@@ -2164,7 +2164,7 @@ async fn plan_collection(
 /// `decorateCartTotals`' pending difference of an order as a preview writes it: the total less
 /// the items' requested return totals (no transaction here), with its text; `None` unless whole
 /// (within the currency's epsilon it would be `0`: not checked).
-fn pending_of(preview: &Obj) -> Option<(Dec, String)> {
+pub(crate) fn pending_of(preview: &Obj) -> Option<(Dec, String)> {
     let mut pending = preview.get("raw_total").and_then(raw_value)?;
     for item in preview.get("items").and_then(Value::as_array).into_iter().flatten() {
         pending = pending.sub(&item.get("raw_return_requested_total").and_then(raw_value)?);
@@ -2392,7 +2392,7 @@ async fn write_version(
 
 /// A `RETURN_ITEM` action of the return's request as the confirmation reads it: the order item
 /// (line item id), the quantity, the reason, the metadata and the action's note.
-struct ReturnAction {
+pub(crate) struct ReturnAction {
     item_id: String,
     quantity: i64,
     reason_id: Option<String>,
@@ -2400,7 +2400,7 @@ struct ReturnAction {
     note: Option<String>,
 }
 
-fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAction> {
+pub(crate) fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAction> {
     if row.get("action")?.as_str()? != "RETURN_ITEM"
         || row.get("return_id")?.as_str()? != return_id
         || row.get("applied")?.as_bool()?
@@ -2442,7 +2442,7 @@ fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAct
 
 /// A `WRITE_OFF_ITEM` action of a claim as `createOrderClaimItemsFromActionsStep` reads it: the
 /// order item (line item id), the quantity, the claim reason, the metadata and the action's note.
-struct WriteOff {
+pub(crate) struct WriteOff {
     item_id: String,
     quantity: i64,
     reason: Option<String>,
@@ -2453,7 +2453,7 @@ struct WriteOff {
 /// The values of the claim item's `reason` enum (`ClaimReason`).
 const CLAIM_REASONS: [&str; 4] = ["missing_item", "wrong_item", "production_failure", "other"];
 
-fn write_off_action(row: &Value, claim_id: &str, version: i32) -> Option<WriteOff> {
+pub(crate) fn write_off_action(row: &Value, claim_id: &str, version: i32) -> Option<WriteOff> {
     if row.get("action")?.as_str()? != "WRITE_OFF_ITEM"
         || row.get("claim_id")?.as_str()? != claim_id
         || row.get("applied")?.as_bool()?
@@ -2494,15 +2494,15 @@ fn write_off_action(row: &Value, claim_id: &str, version: i32) -> Option<WriteOf
 }
 
 /// What a confirmation creates from its change's actions, besides the new order version.
-struct Owned<'a> {
+pub(crate) struct Owned<'a> {
     /// The claim of the claim items (`claimItems[0].claim_id`).
-    claim_id: &'a str,
+    pub(crate) claim_id: &'a str,
     /// The return of the return items, updated to `requested` when it has some.
-    return_id: Option<&'a str>,
-    write_offs: Vec<WriteOff>,
-    returns: Vec<ReturnAction>,
+    pub(crate) return_id: Option<&'a str>,
+    pub(crate) write_offs: Vec<WriteOff>,
+    pub(crate) returns: Vec<ReturnAction>,
     /// The workflow's own event (`order.return_requested`, `order.claim_created`).
-    event: (&'static str, Value),
+    pub(crate) event: (&'static str, Value),
 }
 
 /// The common part of `confirmReturnRequestWorkflow` and `confirmClaimRequestWorkflow` past
@@ -2519,7 +2519,7 @@ struct Owned<'a> {
 /// written; `None` (nothing written) for anything not ported: a preview or a version the core
 /// does not build ([`preview_with`], [`versioned_with`]), a payment collection branch not
 /// checked.
-async fn confirm_owned(
+pub(crate) async fn confirm_owned(
     state: &Shared,
     order_id: &str,
     change: &Change,
