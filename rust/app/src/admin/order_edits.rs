@@ -146,7 +146,7 @@ async fn guard(state: &Shared, order_id: &str) -> Result<Result<Change, Option<R
 /// answer is Medusa's generic 500.
 async fn preview_answer(state: &Shared, order_id: &str) -> Answer {
     Ok(Some(
-        match order_changes::preview(&state.db, order_id)
+        match super::order_edit_confirm::preview(&state.db, order_id)
             .await?
             .and_then(|p| reply(StatusCode::OK, json!({ "order_preview": p })))
         {
@@ -271,17 +271,33 @@ async fn cancel_edit(state: &Shared, parts: &Parts, body: &[u8], order_id: &str)
         let Some(actions) = order_changes::actions(&state.db, &change.id).await? else {
             return Ok(None);
         };
-        // The cascade to actions and the shipping methods of `SHIPPING_ADD` stay Medusa's.
-        if !actions.is_empty() {
+        // The shipping methods of `SHIPPING_ADD` (deleted with the change) stay Medusa's; the
+        // other actions go with the change (`softDeleteOrderChanges` cascades to them).
+        if actions
+            .iter()
+            .any(|a| a.get("action").and_then(Value::as_str) != Some("ITEM_UPDATE"))
+        {
             return Ok(None);
         }
+        let Some(event_actions) = order_changes::actions_for_event(&actions) else {
+            return Ok(None);
+        };
+        let at = now();
         let mut tx = state.db.begin().await?;
-        order_changes::soft_delete(&mut tx, &change.id, now()).await?;
+        order_changes::soft_delete(&mut tx, &change.id, at).await?;
+        let action_ids: Vec<String> = sqlx::query_scalar(
+            "update order_change_action set deleted_at = $2, updated_at = $2 \
+             where order_change_id = $1 and deleted_at is null returning id",
+        )
+        .bind(&change.id)
+        .bind(at)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         let mut group = Group::default();
         group.workflow(
             "order-edit.canceled",
-            json!({ "order_id": order_id, "actions": [] }),
+            json!({ "order_id": order_id, "actions": event_actions }),
         );
         group.module(
             "order.order-change.deleted",
@@ -289,6 +305,14 @@ async fn cancel_edit(state: &Shared, parts: &Parts, body: &[u8], order_id: &str)
             "deleted",
             &change.id,
         );
+        for id in &action_ids {
+            group.module(
+                "order.order-change-action.deleted",
+                order_changes::ACTION_EVENT,
+                "deleted",
+                id,
+            );
+        }
         if let Err(e) = events.emit(group.events).await {
             eprintln!("rustdusa: order edit of {order_id} canceled, but its events were not published: {e}");
         }
@@ -327,7 +351,7 @@ async fn request_edit(state: &Shared, parts: &Parts, body: &[u8], order_id: &str
             Ok(change) => change,
             Err(answer) => return Ok(answer),
         };
-        if order_changes::previewable(&state.db, order_id).await?.is_none() {
+        if super::order_edit_confirm::previewable(&state.db, order_id).await?.is_none() {
             return Ok(None);
         }
         let Some(actions) = order_changes::actions(&state.db, &change.id).await? else {
@@ -421,7 +445,7 @@ async fn update_item_quantity(
             Ok(change) => change,
             Err(answer) => return Ok(answer),
         };
-        if order_changes::previewable(&state.db, order_id).await?.is_none() {
+        if super::order_edit_confirm::previewable(&state.db, order_id).await?.is_none() {
             return Ok(None);
         }
         // The item of the order's version (`items.*` of `fieldsToRefreshOrderEdit`); a missing
@@ -478,7 +502,26 @@ pub async fn confirm(
     req: Request<Body>,
 ) -> Response {
     with_body(state, req, "confirm order edit", |s, p, b| async move {
-        refuse(&s, &p, &b, &id, Schema::None).await
+        confirm_edit(&s, &p, &b, &id).await
+    })
+    .await
+}
+
+/// The refusals, then the confirmation of [`super::order_edit_confirm::confirm`] under the
+/// order's lock.
+async fn confirm_edit(state: &Shared, parts: &Parts, body: &Bytes, order_id: &str) -> Answer {
+    if body_object(parts, body).is_none() {
+        return Ok(None);
+    }
+    let Some(actor) = prelude(state, parts).await else {
+        return Ok(None);
+    };
+    locking::hold(&state.locking, order_id, locking::CART, async {
+        let change = match guard(state, order_id).await? {
+            Ok(change) => change,
+            Err(answer) => return Ok(answer),
+        };
+        super::order_edit_confirm::confirm(state, order_id, &change, &actor).await
     })
     .await
 }

@@ -163,7 +163,7 @@ pub async fn preview(
             if !valid {
                 return Ok(None);
             }
-            orders::preview(&state.db, &id)
+            super::order_edit_confirm::preview(&state.db, &id)
                 .await
                 .map(|found| found.and_then(|order| reply(StatusCode::OK, json!({ "order": order }))))
         }

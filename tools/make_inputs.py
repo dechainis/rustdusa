@@ -4576,3 +4576,27 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
     ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
 ])
+
+# --- Batch 9: order edits past their requests (rust/app/src/admin/order_edit_confirm.rs) --------
+# The `version` of GET and POST /admin/orders/:id and of the preview (validated, then read only
+# by the detail), on an order nobody has; the GET of /admin/orders/export (Medusa's detail route
+# with the id `export`). The confirmations and the previews with payments are checked by
+# scenarios/order-edit-confirm.json: their orders are created there (the fixture's only order
+# carries the changes of earlier files). Named zzzzzzzzzzz- (eleven z) to record after every
+# other file. Nothing here writes a row.
+ED = {"authorization": "Bearer " + jwt(admin_claims)}
+write("zzzzzzzzzzz-edits.jsonl", [
+    ("order missing version two", "GET", "/admin/orders/order_ed_missing?version=2", ED, None),
+    ("order missing version and fields", "GET", "/admin/orders/order_ed_missing?fields=id,version&version=7", ED, None),
+    ("order missing version zero", "GET", "/admin/orders/order_ed_missing?version=0", ED, None),
+    ("order missing version not a number", "GET", "/admin/orders/order_ed_missing?version=x", ED, None),
+    ("order missing version twice", "GET", "/admin/orders/order_ed_missing?version=1&version=2", ED, None),
+    ("order update missing version", "POST", "/admin/orders/order_ed_missing?version=3", ED,
+     {"email": "ed-1@example.com"}),
+    ("order update missing version and fields", "POST", "/admin/orders/order_ed_missing?version=1&fields=id", ED,
+     {"metadata": {"a": 1}}),
+    ("preview missing version and fields", "GET", "/admin/orders/order_ed_missing/preview?version=4&fields=id", ED, None),
+    ("preview missing version", "GET", "/admin/orders/order_ed_missing/preview?version=9", ED, None),
+    ("order export get with fields", "GET", "/admin/orders/export?fields=id", ED, None),
+    ("order edit confirm missing order", "POST", "/admin/order-edits/order_ed_missing/confirm", ED, {}),
+])

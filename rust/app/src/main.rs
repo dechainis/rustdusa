@@ -218,12 +218,15 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/orders/{id}",
             read_write(
-                admin::orders::retrieve,
+                admin::order_edit_confirm::retrieve,
                 "POST",
-                admin::order_lifecycle::update,
+                admin::order_edit_confirm::update,
             ),
         )
-        .route("/admin/orders/{id}/preview", read(admin::orders::preview))
+        .route(
+            "/admin/orders/{id}/preview",
+            read(admin::order_edit_confirm::order_preview),
+        )
         .route("/admin/orders/{id}/changes", read(admin::orders::changes))
         .route(
             "/admin/users/me",
@@ -1536,7 +1539,11 @@ fn router(state: Shared) -> Router {
             "/admin/products/export",
             write("POST", admin::exports::products),
         )
-        .route("/admin/orders/export", write("POST", admin::exports::orders))
+        // ported: GET, POST
+        .route(
+            "/admin/orders/export",
+            read_write(admin::orders::retrieve, "POST", admin::exports::orders),
+        )
         .route(
             "/admin/inventory-items/export",
             write("POST", admin::exports::inventory_items),

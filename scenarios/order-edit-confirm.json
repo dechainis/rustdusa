@@ -1,0 +1,514 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "a shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "a: cart",
+      "method": "POST",
+      "path": "/store/carts?fields=id",
+      "body": {
+        "region_id": "${region}",
+        "email": "confirm-a@example.com"
+      },
+      "capture": {
+        "cart_a": "cart.id"
+      }
+    },
+    {
+      "name": "a: item variant_a",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "a: item variant_b",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "a: addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}?fields=id",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ida",
+          "last_name": "Berg",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Ida",
+          "last_name": "Berg",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "a: method",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/shipping-methods?fields=id",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "a: collection",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id",
+      "body": {
+        "cart_id": "${cart_a}"
+      },
+      "capture": {
+        "pc_a": "payment_collection.id"
+      }
+    },
+    {
+      "name": "a: session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_a}/payment-sessions?fields=id",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "a: complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_a}/complete?fields=id",
+      "capture": {
+        "order_a": "order.id"
+      }
+    },
+    {
+      "name": "a: items",
+      "path": "/admin/orders/${order_a}?fields=id,items.id,payment_collections.payments.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "a_item1": "order.items.0.id",
+        "a_item2": "order.items.1.id",
+        "pay_a": "order.payment_collections.0.payments.0.id"
+      }
+    },
+    {
+      "name": "a: begin",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "description": "one more"
+      },
+      "capture": {
+        "change_a": "order_change.id"
+      }
+    },
+    {
+      "name": "a: raise a quantity",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/items/item/${a_item1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 3
+      }
+    },
+    {
+      "name": "a: request",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "a: confirm",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: preview after",
+      "path": "/admin/orders/${order_a}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: order after",
+      "path": "/admin/orders/${order_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: collections after",
+      "path": "/admin/orders/${order_a}?fields=id,version,summary,payment_collections.id,payment_collections.status,payment_collections.amount",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: second edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}"
+      }
+    },
+    {
+      "name": "a: lower a quantity",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/items/item/${a_item2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1,
+        "internal_note": "same"
+      }
+    },
+    {
+      "name": "a: lower the other",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/items/item/${a_item1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1
+      }
+    },
+    {
+      "name": "a: confirm without request",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: preview at the end",
+      "path": "/admin/orders/${order_a}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: version 1",
+      "path": "/admin/orders/${order_a}?version=1",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: version 2 fields",
+      "path": "/admin/orders/${order_a}?version=2&fields=id,version,total,items.quantity",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: summary fields",
+      "path": "/admin/orders/${order_a}?fields=id,summary,payment_status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: third edit",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_a}",
+        "internal_note": "third"
+      }
+    },
+    {
+      "name": "a: raise again",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/items/item/${a_item1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2
+      }
+    },
+    {
+      "name": "a: raise the other",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_a}/items/item/${a_item2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 2,
+        "internal_note": "more"
+      }
+    },
+    {
+      "name": "a: cancel with actions",
+      "method": "DELETE",
+      "path": "/admin/order-edits/${order_a}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "a: preview after the cancel",
+      "path": "/admin/orders/${order_a}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: cart",
+      "method": "POST",
+      "path": "/store/carts?fields=id",
+      "body": {
+        "region_id": "${region}",
+        "email": "confirm-b@example.com"
+      },
+      "capture": {
+        "cart_b": "cart.id"
+      }
+    },
+    {
+      "name": "b: item variant_b",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "b: item variant_a",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/line-items?fields=id",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "b: addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}?fields=id",
+      "body": {
+        "shipping_address": {
+          "first_name": "Ida",
+          "last_name": "Berg",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        },
+        "billing_address": {
+          "first_name": "Ida",
+          "last_name": "Berg",
+          "address_1": "Ringstrasse 9",
+          "city": "Berlin",
+          "postal_code": "10117",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "b: method",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/shipping-methods?fields=id",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "b: collection",
+      "method": "POST",
+      "path": "/store/payment-collections?fields=id",
+      "body": {
+        "cart_id": "${cart_b}"
+      },
+      "capture": {
+        "pc_b": "payment_collection.id"
+      }
+    },
+    {
+      "name": "b: session",
+      "method": "POST",
+      "path": "/store/payment-collections/${pc_b}/payment-sessions?fields=id",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "b: complete",
+      "method": "POST",
+      "path": "/store/carts/${cart_b}/complete?fields=id",
+      "capture": {
+        "order_b": "order.id"
+      }
+    },
+    {
+      "name": "b: items",
+      "path": "/admin/orders/${order_b}?fields=id,items.id,payment_collections.payments.id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "b_item1": "order.items.0.id",
+        "b_item2": "order.items.1.id",
+        "pay_b": "order.payment_collections.0.payments.0.id"
+      }
+    },
+    {
+      "name": "b: capture",
+      "method": "POST",
+      "path": "/admin/payments/${pay_b}/capture",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "b: preview with transactions",
+      "path": "/admin/orders/${order_b}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: begin",
+      "method": "POST",
+      "path": "/admin/order-edits",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "order_id": "${order_b}"
+      }
+    },
+    {
+      "name": "b: preview with an empty edit",
+      "path": "/admin/orders/${order_b}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: raise",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_b}/items/item/${b_item1}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 4
+      }
+    },
+    {
+      "name": "b: preview with a change",
+      "path": "/admin/orders/${order_b}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: request",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_b}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "no_notification": true
+      }
+    },
+    {
+      "name": "b: confirm",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_b}/confirm",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: preview after",
+      "path": "/admin/orders/${order_b}/preview",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: summary after",
+      "path": "/admin/orders/${order_b}?fields=id,summary,payment_status,payment_collections.status,payment_collections.amount",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
