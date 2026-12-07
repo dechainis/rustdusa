@@ -922,6 +922,62 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             &PAYMENT_CAPTURE,
             Some(&Q_PAYMENT),
         ),
+        // customers and inventory depth (batch 8)
+        (
+            "POST /admin/customer-groups",
+            &CUSTOMER_GROUP_CREATE,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/customer-groups/:id",
+            &CUSTOMER_GROUP_UPDATE,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/customer-groups/:id/customers",
+            &LINK,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/refund-reasons",
+            &REFUND_REASON_CREATE,
+            Some(&Q_REFUND_REASONS),
+        ),
+        (
+            "POST /admin/refund-reasons/:id",
+            &REFUND_REASON_UPDATE,
+            Some(&Q_REFUND_REASON),
+        ),
+        (
+            "POST /admin/reservations",
+            &RESERVATION_CREATE,
+            Some(&Q_RESERVATION),
+        ),
+        (
+            "POST /admin/reservations/:id",
+            &RESERVATION_UPDATE,
+            Some(&Q_RESERVATION),
+        ),
+        (
+            "POST /admin/tax-regions",
+            &TAX_REGION_CREATE,
+            Some(&Q_TAX_REGIONS),
+        ),
+        (
+            "POST /admin/tax-regions/:id",
+            &TAX_REGION_UPDATE,
+            Some(&Q_TAX_REGIONS),
+        ),
+        (
+            "POST /admin/shipping-profiles",
+            &SHIPPING_PROFILE_CREATE,
+            Some(&Q_SHIPPING_PROFILES),
+        ),
+        (
+            "POST /admin/shipping-profiles/:id",
+            &SHIPPING_PROFILE_UPDATE,
+            Some(&Q_SHIPPING_PROFILE),
+        ),
     ]
 };
 
@@ -1078,6 +1134,11 @@ pub(crate) mod refines {
     /// Automatic promotions cannot have a limit.
     pub fn automatic_limit(v: &Value) -> bool {
         !(truthy(v.get("is_automatic")) && !matches!(v.get("limit"), None | Some(Value::Null)))
+    }
+
+    /// `AdminCreateTaxRegion`: `data.parent_id || data.provider_id`.
+    pub fn parent_or_provider(v: &Value) -> bool {
+        truthy(v.get("parent_id")) || truthy(v.get("provider_id"))
     }
 }
 

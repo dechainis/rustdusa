@@ -569,10 +569,8 @@ async fn create_profile(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     };
     let id = new_id("sp");
     let mut tx = state.db.begin().await?;
-    if profile_name_taken(&mut tx, &name, &id).await? {
-        return Ok(None);
-    }
-    sqlx::query(
+    // A taken name is the unique index's violation, as `dbErrorMapper` writes it (rolled back).
+    let inserted = sqlx::query(
         "insert into shipping_profile (id, name, type, metadata, created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $5)",
     )
@@ -582,7 +580,13 @@ async fn create_profile(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     .bind(metadata.flatten().map(Value::Object))
     .bind(writes::now())
     .execute(&mut *tx)
-    .await?;
+    .await;
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
     tx.commit().await?;
 
     let mut events = Published::new();

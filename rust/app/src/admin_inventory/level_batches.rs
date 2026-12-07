@@ -28,8 +28,14 @@
 //! an update of an item's live level without `id`, and a deletion the workflow allows. Left to
 //! Medusa: several levels in one request (the branches run in parallel), a create the module
 //! would make on a deleted or unknown item or location, an update with `id` or of a level that is
-//! not there, a deletion the workflow refuses, any query string, unknown keys, a cookie or a
-//! credential other than an admin bearer token.
+//! not there, any query string, unknown keys, a cookie or a credential other than an admin bearer
+//! token.
+//!
+//! Errors answered (nothing written): a create of a level the item already has there, or for an
+//! item with no row (the unique index or the foreign key, as `dbErrorMapper` writes them, the
+//! insert rolled back); an update of a level that is not there (`ensureInventoryLevels`' `404 Item
+//! <item> is not stocked at location <location>`); a deletion the workflow refuses (`400
+//! not_allowed`: reservations, then stock without `force`).
 
 use super::levels::{LevelBody, insert, level_body, location_live, stored_level};
 use super::{Published, object_body, raw};
@@ -213,6 +219,20 @@ async fn run(state: &Shared, parts: &Parts, body: &[u8], item: Option<&str>) -> 
     match &op {
         Op::Nothing => {}
         Op::Create(owner, level) => {
+            let exists = stored_level(&mut tx, owner, &level.location_id)
+                .await?
+                .is_some();
+            let item_row: bool =
+                sqlx::query_scalar("select exists(select 1 from inventory_item where id = $1)")
+                    .bind(owner)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if exists || !item_row {
+                let attempt = insert(&mut tx, owner, level).await;
+                return Ok(attempt
+                    .err()
+                    .and_then(|err| crate::inventory_depth::db_error(&err)));
+            }
             if !item_live(&mut tx, owner).await?
                 || !location_live(&mut tx, &level.location_id).await?
             {
@@ -237,12 +257,17 @@ async fn run(state: &Shared, parts: &Parts, body: &[u8], item: Option<&str>) -> 
             published.workflow("inventory-level.created", &id);
         }
         Op::Update(owner, new) => {
+            let stored = stored_level(&mut tx, owner, &new.location_id).await?;
+            if stored.is_none() {
+                return Ok(Some(crate::medusa_http::not_found(format!(
+                    "Item {owner} is not stocked at location {}",
+                    new.location_id
+                ))));
+            }
             if !item_live(&mut tx, owner).await? {
                 return Ok(None);
             }
-            let Some(Some((id, stocked, reserved, incoming))) =
-                stored_level(&mut tx, owner, &new.location_id).await?
-            else {
+            let Some(Some((id, stocked, reserved, incoming))) = stored else {
                 return Ok(None);
             };
             let stocked_new = new.stocked.unwrap_or(stocked);
@@ -292,6 +317,33 @@ async fn run(state: &Shared, parts: &Parts, body: &[u8], item: Option<&str>) -> 
             .fetch_optional(&mut *tx)
             .await?;
             if let Some((owner, location)) = found {
+                // `validateInventoryLevelsDelete` reads `stocked_quantity` and
+                // `reserved_quantity` (not `incoming_quantity`).
+                let (has_reserved, has_stock): (bool, bool) = sqlx::query_as(
+                    "select reserved_quantity > 0, stocked_quantity > 0 from inventory_level \
+                     where id = $1",
+                )
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+                let not_allowed = |message: String| {
+                    Ok(Some(crate::medusa_http::json(
+                        axum::http::StatusCode::BAD_REQUEST,
+                        &serde_json::json!({ "type": "not_allowed", "message": message }),
+                    )))
+                };
+                if has_reserved {
+                    return not_allowed(format!(
+                        "Cannot remove Inventory Levels for {location} because there are reserved \
+                         or incoming items at the locations"
+                    ));
+                }
+                if has_stock && !force {
+                    return not_allowed(format!(
+                        "Cannot remove Inventory Levels for {location} because there are stocked \
+                         items at the locations. Use force flag to delete anyway."
+                    ));
+                }
                 let Some(Some((level, stocked, reserved, _))) =
                     stored_level(&mut tx, &owner, &location).await?
                 else {

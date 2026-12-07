@@ -79,6 +79,20 @@ pub fn admin_actor(state: &Shared, headers: &HeaderMap) -> Option<auth::AuthCont
         .filter(|_| crate::admin::rbac_absent())
 }
 
+/// [`admin_actor`] for a read, also taking a request whose session cookie is not signed with
+/// Medusa's secret ([`crate::auth_session::unsigned_session_cookie`]): Medusa answers it by the
+/// bearer token and stores nothing. Writes keep refusing every cookie.
+pub fn admin_reader(state: &Shared, headers: &HeaderMap) -> Option<auth::AuthContext> {
+    if headers.contains_key(axum::http::header::COOKIE)
+        && crate::auth_session::unsigned_session_cookie(headers)
+    {
+        let mut plain = headers.clone();
+        plain.remove(axum::http::header::COOKIE);
+        return admin_actor(state, &plain);
+    }
+    admin_actor(state, headers)
+}
+
 /// `order` as the route would apply it: a plain column of the entity (`created_at`), ascending
 /// or descending with a leading `-`. `None` for anything else (a relation, a computed field, a
 /// `json` column), which goes to Medusa.
@@ -100,14 +114,15 @@ fn order_by(entity: &model::Entity, order: &str) -> Option<String> {
 }
 
 /// Column types an `order` is taken on: ordered the same way by Postgres whoever sends the
-/// statement. `jsonb`, arrays and big numbers are left to Medusa.
-const ORDERABLE: [&str; 6] = [
+/// statement (`real`: a tax rate's `rate`). `jsonb`, arrays and big numbers are left to Medusa.
+const ORDERABLE: [&str; 7] = [
     "text",
     "timestamptz",
     "integer",
     "boolean",
     "character varying",
     "varchar",
+    "real",
 ];
 
 /// The query of a list: page, order and fields, or `None` when it holds anything else.
@@ -145,7 +160,8 @@ fn list_query_from(
         Some(o) => order_by(entity, &o)?,
         None => format!("\"{}\" asc", entity.pk()),
     };
-    let node = take_fields(&mut q, res.list_config);
+    let mut node = take_fields(&mut q, res.list_config);
+    query_filters::drop_bare_star(&mut node);
     q.is_empty()
         .then_some((page, order, node, query_filters::Where::default()))
 }
@@ -153,7 +169,8 @@ fn list_query_from(
 /// The fields of a retrieve, or `None` when the query holds anything else.
 fn one_query(raw: Option<&str>, res: &Resource) -> Option<Node> {
     let mut q = plain_query(raw)?;
-    let node = take_fields(&mut q, res.one_config);
+    let mut node = take_fields(&mut q, res.one_config);
+    query_filters::drop_bare_star(&mut node);
     q.is_empty().then_some(node)
 }
 
@@ -365,7 +382,7 @@ async fn list_route(
     res: &'static Resource,
     scope: impl FnOnce(&auth::AuthContext) -> Option<Scope>,
 ) -> Response {
-    let actor = admin_actor(&state, req.headers());
+    let actor = admin_reader(&state, req.headers());
     let answer = match actor {
         Some(actor) => {
             let scope = scope(&actor);
@@ -374,7 +391,11 @@ async fn list_route(
                 Some((p, order, node, filters)) => {
                     page(&state.db, res, p, &order, scope, filters, &node).await
                 }
-                None => Ok(None),
+                None => Ok(crate::inventory_depth::invalid_list_query(
+                    req.uri().query(),
+                    res.list_config,
+                    |rest| list_query_from(rest, res, first).is_some(),
+                )),
             }
         }
         None => Ok(None),

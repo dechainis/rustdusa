@@ -5,16 +5,20 @@
 //!   (`validateInventoryLocationsStep`, else 404); the level is created with `stocked_quantity`
 //!   and `incoming_quantity` (default 0) and `reserved_quantity` 0
 //!   (`inventory.inventory-level.created`, `inventory-level.created`). Medusa creates a level on a
-//!   deleted item too and answers `{}`: forwarded, as is a level the item already has there
-//!   (the unique index's 400) and an unknown item (its 404).
+//!   deleted item too and answers `{}`: forwarded. A level the item already has there is the
+//!   unique index's 400 and an item with no row the foreign key's 404, both as `dbErrorMapper`
+//!   writes them (the insert is tried and rolled back).
 //! - `POST .../location-levels/:location_id`: `updateInventoryLevelsWorkflow` on the item's live
-//!   level there (none: `Item ... is not stocked at location ...`, forwarded). The quantities that
+//!   level there (none, whatever the item: `ensureInventoryLevels`' 404 `Item <item> is not
+//!   stocked at location <location>`). The quantities that
 //!   change are written, raw values and `updated_at` with them
 //!   (`inventory.inventory-level.updated`); with no change nothing is written and only
 //!   `inventory-level.updated` is published.
-//! - `DELETE .../location-levels/:location_id`: the route refuses a level with reservations, and
-//!   `deleteInventoryLevelsWorkflow` one with stock (the route never passes `force`); both are
-//!   forwarded. Medusa reads the level without its `incoming_quantity`, so incoming stock does
+//! - `DELETE .../location-levels/:location_id`: the route answers `404 Inventory Level for Item
+//!   <item> at Location <location> not found` when there is no live level and refuses one with
+//!   reservations (`400 not_allowed`), and `deleteInventoryLevelsWorkflow` one with stock (the
+//!   route never passes `force`), whatever the item. Medusa reads the level without its
+//!   `incoming_quantity`, so incoming stock does
 //!   not stop the deletion. The level is soft deleted (`inventory.inventory-level.deleted`,
 //!   `inventory-level.deleted`) and the answer is `{ id: <level>, object: "inventory-level",
 //!   deleted: true, parent: <item> }`.
@@ -194,9 +198,18 @@ async fn create_level(
     };
 
     let mut tx = state.db.begin().await?;
-    if !item_live(&mut tx, item).await? || !location_live(&mut tx, &level.location_id).await? {
-        return Ok(None);
+    // `validateInventoryLocationsStep` runs before the insert.
+    if !location_live(&mut tx, &level.location_id).await? {
+        return Ok(Some(crate::medusa_http::not_found(format!(
+            "Stock locations with ids: {} was not found",
+            level.location_id
+        ))));
     }
+    let item_row: bool =
+        sqlx::query_scalar("select exists(select 1 from inventory_item where id = $1)")
+            .bind(item)
+            .fetch_one(&mut *tx)
+            .await?;
     let exists: bool = sqlx::query_scalar(
         "select exists(select 1 from inventory_level where inventory_item_id = $1 \
            and location_id = $2 and deleted_at is null)",
@@ -205,7 +218,15 @@ async fn create_level(
     .bind(&level.location_id)
     .fetch_one(&mut *tx)
     .await?;
-    if exists {
+    if exists || !item_row {
+        // The unique index or the foreign key refuses the insert: Postgres' error as
+        // `dbErrorMapper` writes it, rolled back.
+        let attempt = insert(&mut tx, item, &level).await;
+        return Ok(attempt
+            .err()
+            .and_then(|err| crate::inventory_depth::db_error(&err)));
+    }
+    if !item_live(&mut tx, item).await? {
         return Ok(None);
     }
     let id = insert(&mut tx, item, &level).await?;
@@ -281,11 +302,16 @@ async fn update_level(
     };
 
     let mut tx = state.db.begin().await?;
+    let level = stored_level(&mut tx, item, location).await?;
+    if level.is_none() {
+        return Ok(Some(crate::medusa_http::not_found(format!(
+            "Item {item} is not stocked at location {location}"
+        ))));
+    }
     if !item_live(&mut tx, item).await? {
         return Ok(None);
     }
-    let Some(Some((id, stocked, _, incoming))) = stored_level(&mut tx, item, location).await?
-    else {
+    let Some(Some((id, stocked, _, incoming))) = level else {
         return Ok(None);
     };
     let mut sets = Vec::new();
@@ -352,10 +378,45 @@ async fn delete_level(
     }
 
     let mut tx = state.db.begin().await?;
+    // No level: the route's 404. Reservations: the route's 400. Stock: the workflow's 400.
+    // None of them looks at the item.
+    let found: Option<(bool, bool)> = sqlx::query_as(
+        "select reserved_quantity > 0, stocked_quantity > 0 from inventory_level \
+         where inventory_item_id = $1 and location_id = $2 and deleted_at is null",
+    )
+    .bind(item)
+    .bind(location)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let not_allowed = |message: String| {
+        Some(crate::medusa_http::json(
+            axum::http::StatusCode::BAD_REQUEST,
+            &json!({ "type": "not_allowed", "message": message }),
+        ))
+    };
+    match found {
+        None => {
+            return Ok(Some(crate::medusa_http::not_found(format!(
+                "Inventory Level for Item {item} at Location {location} not found"
+            ))));
+        }
+        Some((true, _)) => {
+            return Ok(not_allowed(format!(
+                "Cannot remove Inventory Level {item} at Location {location} because there are \
+                 reservations at location"
+            )));
+        }
+        Some((false, true)) => {
+            return Ok(not_allowed(format!(
+                "Cannot remove Inventory Levels for {location} because there are stocked items \
+                 at the locations. Use force flag to delete anyway."
+            )));
+        }
+        Some((false, false)) => {}
+    }
     if !item_live(&mut tx, item).await? {
         return Ok(None);
     }
-    // No level: the route's 404. Reservations: the route's 400. Stock: the workflow's 400.
     let Some(Some((id, stocked, reserved, _))) = stored_level(&mut tx, item, location).await?
     else {
         return Ok(None);

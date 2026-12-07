@@ -183,7 +183,21 @@ async fn create_reservation(state: &Shared, parts: &Parts, body: &[u8]) -> Answe
     if !checked(&node) {
         return Ok(None);
     }
-    let Some(new) = object_body(parts, body).and_then(|b| create_body(&b)) else {
+    let Some(map) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let Some(new) = create_body(&map) else {
+        // A quantity this port does not reserve (a decimal): `ensureInventoryLevels` still
+        // refuses an item with no level at the location before it looks at the quantity.
+        let ids = (map.get("inventory_item_id"), map.get("location_id"));
+        if let (Some(Value::String(item)), Some(Value::String(location))) = ids
+            && matches!(map.get("quantity"), Some(Value::Number(_)))
+        {
+            let mut tx = state.db.begin().await?;
+            if stored_level(&mut tx, item, location).await?.is_none() {
+                return Ok(Some(not_stocked(item, location)));
+            }
+        }
         return Ok(None);
     };
     let (item, location) = (&new.inventory_item_id, &new.location_id);

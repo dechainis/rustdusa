@@ -204,6 +204,9 @@ struct CustomerBody {
     email: Option<Option<String>>,
     text: Vec<(&'static str, Option<String>)>,
     metadata: Option<Map<String, Value>>,
+    /// `metadata: {}` on an update: merged into stored metadata that is a non-empty object, it
+    /// changes nothing (anything else is left to Medusa).
+    empty_metadata: bool,
 }
 
 /// On creation: strings (an email zod and Medusa accept alike) and a metadata object, no `null`.
@@ -219,8 +222,14 @@ fn customer_body(body: &Map<String, Value>, update: bool) -> Option<CustomerBody
                     v => Some(cart_update::plain_email(v.as_str()?)?.to_owned()),
                 });
             }
+            "metadata" if update && value.as_object().is_some_and(Map::is_empty) => {
+                out.empty_metadata = true;
+            }
             "metadata" if update => out.metadata = Some(update_metadata(value)?),
             "metadata" => out.metadata = Some(metadata(value)?),
+            // `additional_data` goes to the workflow's hook, which a plain Medusa leaves empty
+            // (its shape was validated by `validation::layer`).
+            "additional_data" => {}
             k => {
                 let column = CUSTOMER_TEXT.into_iter().find(|c| *c == k)?;
                 let v = text(value)?;
@@ -317,12 +326,8 @@ async fn create_customer(
 
     let mut tx = state.db.begin().await?;
     // The unique index on (email, has_account) of live rows: another guest with this email is
-    // the module's error, left to Medusa.
-    if let Some(Some(email)) = &new.email
-        && email_taken(&mut tx, email, false, None).await?
-    {
-        return Ok(None);
-    }
+    // the module's error, Postgres' violation as `dbErrorMapper` writes it (the transaction is
+    // rolled back).
     let id = new_id("cus");
     let now = now();
     let column = |name: &str| {
@@ -331,7 +336,7 @@ async fn create_customer(
             .find(|(c, _)| *c == name)
             .and_then(|(_, v)| v.clone())
     };
-    sqlx::query(
+    let inserted = sqlx::query(
         "insert into customer (id, company_name, first_name, last_name, email, phone, \
            has_account, metadata, created_by, created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $6, false, $7, $8, $9, $9)",
@@ -346,7 +351,13 @@ async fn create_customer(
     .bind(&admin.actor)
     .bind(now)
     .execute(&mut *tx)
-    .await?;
+    .await;
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
     tx.commit().await?;
 
     let mut published = Published::new();
@@ -356,24 +367,6 @@ async fn create_customer(
         .emit(admin.events, &format!("customer {id} created"))
         .await;
     customer_answer(state, parts, &id, &admin.node, |c| json!({ "customer": c })).await
-}
-
-/// Whether a live customer other than `except` has this email and `has_account`.
-async fn email_taken(
-    tx: &mut Transaction<'_, Postgres>,
-    email: &str,
-    has_account: bool,
-    except: Option<&str>,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists(select 1 from customer where email = $1 and has_account = $2 \
-           and deleted_at is null and id is distinct from $3)",
-    )
-    .bind(email)
-    .bind(has_account)
-    .bind(except)
-    .fetch_one(&mut **tx)
-    .await
 }
 
 async fn update_customer(
@@ -431,15 +424,15 @@ async fn update_customer(
     if let Some(new) = update.email
         && new != email
     {
-        if let Some(e) = &new
-            && email_taken(&mut tx, e, has_account, Some(id)).await?
-        {
-            return Ok(None);
-        }
+        // A taken email is Postgres' unique violation, mapped below.
+        let _ = has_account;
         changed = true;
         email = new;
     }
     let mut meta = stored.clone();
+    if update.empty_metadata && !stored.as_ref().is_some_and(|m| !m.is_empty()) {
+        return Ok(None);
+    }
     if let Some(new) = &update.metadata {
         let m = merged(&stored, new);
         changed |= stored.as_ref() != Some(&m);
@@ -453,7 +446,7 @@ async fn update_customer(
                 .find(|(c, _)| *c == name)
                 .and_then(|(_, v)| v.clone())
         };
-        sqlx::query(
+        let updated = sqlx::query(
             "update customer set company_name = $2, first_name = $3, last_name = $4, phone = $5, \
                email = $6, metadata = $7, updated_at = $8 where id = $1",
         )
@@ -466,7 +459,13 @@ async fn update_customer(
         .bind(meta.map(Value::Object))
         .bind(now())
         .execute(&mut *tx)
-        .await?;
+        .await;
+        if let Err(err) = &updated
+            && let Some(answer) = crate::inventory_depth::db_error(err)
+        {
+            return Ok(Some(answer));
+        }
+        updated?;
         published.module("customer.customer.updated", "customer", "updated", id);
     }
     tx.commit().await?;
@@ -497,8 +496,22 @@ async fn delete_customer(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    // A missing customer, or one with an account (its auth identity is removed or changed too),
-    // is left to Medusa.
+    // A customer that is not there (missing or already deleted): `useQueryGraphStep` finds
+    // nothing, `deleteCustomersStep` deletes nothing, no auth identity is looked for; only the
+    // workflow's `customer.deleted` is published.
+    if has_account.is_none() {
+        drop(tx);
+        let mut published = Published::new();
+        published.workflow("customer.deleted", id);
+        published
+            .emit(admin.events, &format!("customer {id} deleted"))
+            .await;
+        return Ok(reply(
+            StatusCode::OK,
+            json!({ "id": id, "object": "customer", "deleted": true }),
+        ));
+    }
+    // One with an account (its auth identity is removed or changed too) is left to Medusa.
     if has_account != Some(false) {
         return Ok(None);
     }
@@ -644,10 +657,21 @@ async fn create_address(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    // `createCustomerAddressesWorkflow` does not look the customer up: a missing one is the
-    // database's error, left to Medusa.
+    // `createCustomerAddressesWorkflow` does not look the customer up: a customer with no row at
+    // all is the foreign key's error (the unset steps find no address of it), mapped as
+    // `dbErrorMapper` does; the transaction is rolled back. A soft-deleted one is left to Medusa.
     if !lock_customer(state, &mut tx, customer, &admin.node).await? {
-        return Ok(None);
+        let exists: bool = sqlx::query_scalar("select exists(select 1 from customer where id = $1)")
+            .bind(customer)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists {
+            return Ok(None);
+        }
+        let attempt = insert_address(&mut tx, customer, &body, now()).await;
+        return Ok(attempt
+            .err()
+            .and_then(|err| crate::inventory_depth::db_error(&err)));
     }
     let now = now();
     let mut published = Published::new();
@@ -699,9 +723,22 @@ async fn update_address(
     let now = now();
     let mut published = Published::new();
     // The admin route has no `validateCustomerAddress`: an address that is not the customer's
-    // updates nothing and answers the customer. Left to Medusa.
+    // (or none at all) matches no row of the selector `{ id, customer_id }`, so the unset steps
+    // find no customer and the update writes nothing; the customer is answered, nothing
+    // published.
     match write_address_update(&mut tx, customer, id, &body, &mut published, now).await? {
-        None | Some(AddressUpdate::Missing) => return Ok(None),
+        None => return Ok(None),
+        Some(AddressUpdate::Missing) => {
+            drop(tx);
+            return customer_answer(
+                state,
+                parts,
+                customer,
+                &admin.node,
+                |c| json!({ "customer": c }),
+            )
+            .await;
+        }
         Some(AddressUpdate::Unchanged) => {}
         Some(AddressUpdate::Written) => {
             published.module(
@@ -753,7 +790,22 @@ async fn delete_address(
     .execute(&mut *tx)
     .await?;
     if deleted.rows_affected() != 1 {
-        return Ok(None);
+        // An id no address has (not even a deleted one): `deleteCustomerAddresses` deletes
+        // nothing and publishes nothing; the customer is answered as the parent.
+        let exists: bool =
+            sqlx::query_scalar("select exists(select 1 from customer_address where id = $1)")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if exists {
+            return Ok(None);
+        }
+        drop(tx);
+        let address = id.to_owned();
+        return customer_answer(state, parts, customer, &admin.node, move |c| {
+            json!({ "id": address, "object": "customer_address", "deleted": true, "parent": c })
+        })
+        .await;
     }
     tx.commit().await?;
 
@@ -814,7 +866,10 @@ pub async fn customer_groups(
                 return Ok(None);
             };
             if !link(&state, &admin, &id, &group, add).await? {
-                return Ok(None);
+                return match add {
+                    true => link_missing(&state, &id, &group).await,
+                    false => Ok(None),
+                };
             }
             customer_answer(
                 &state,
@@ -852,7 +907,10 @@ pub async fn group_customers(
                 return Ok(None);
             };
             if !link(&state, &admin, &customer, &id, add).await? {
-                return Ok(None);
+                return match add {
+                    true => link_missing(&state, &customer, &id).await,
+                    false => Ok(None),
+                };
             }
             group_answer(&state, &parts, &id, &admin.node).await
         },
@@ -944,6 +1002,42 @@ async fn link(
         )
         .await;
     Ok(true)
+}
+
+/// `addCustomerToGroup` (the step inserts without looking either row up) for a pair where the
+/// customer or the group has no row at all: the foreign key's error, as `dbErrorMapper` writes
+/// it, the transaction rolled back. `None` for anything else (a soft-deleted row satisfies the
+/// key: left to Medusa).
+async fn link_missing(
+    state: &Shared,
+    customer: &str,
+    group: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    let rows: (bool, bool) = sqlx::query_as(
+        "select exists(select 1 from customer where id = $1), \
+           exists(select 1 from customer_group where id = $2)",
+    )
+    .bind(customer)
+    .bind(group)
+    .fetch_one(&mut *tx)
+    .await?;
+    if rows == (true, true) {
+        return Ok(None);
+    }
+    let attempt = sqlx::query(
+        "insert into customer_group_customer (id, customer_id, customer_group_id, \
+           created_at, updated_at) values ($1, $2, $3, $4, $4)",
+    )
+    .bind(new_id("cusgc"))
+    .bind(customer)
+    .bind(group)
+    .bind(now())
+    .execute(&mut *tx)
+    .await;
+    Ok(attempt
+        .err()
+        .and_then(|err| crate::inventory_depth::db_error(&err)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1046,22 +1140,6 @@ pub async fn group(
     state.upstream.forward(req).await
 }
 
-/// Whether a live group other than `except` has this name (the unique index of live rows).
-async fn name_taken(
-    tx: &mut Transaction<'_, Postgres>,
-    name: &str,
-    except: Option<&str>,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "select exists(select 1 from customer_group where name = $1 and deleted_at is null \
-           and id is distinct from $2)",
-    )
-    .bind(name)
-    .bind(except)
-    .fetch_one(&mut **tx)
-    .await
-}
-
 async fn create_group(
     state: &Shared,
     parts: &Parts,
@@ -1078,11 +1156,9 @@ async fn create_group(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
-    if name_taken(&mut tx, &name, None).await? {
-        return Ok(None);
-    }
+    // A taken name is the unique index's violation, mapped as `dbErrorMapper` does.
     let id = new_id("cusgroup");
-    sqlx::query(
+    let inserted = sqlx::query(
         "insert into customer_group (id, name, metadata, created_by, created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $5)",
     )
@@ -1092,7 +1168,13 @@ async fn create_group(
     .bind(&admin.actor)
     .bind(now())
     .execute(&mut *tx)
-    .await?;
+    .await;
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
     tx.commit().await?;
 
     let mut published = Published::new();
@@ -1149,9 +1231,7 @@ async fn update_group(
     if let Some(new) = update.name
         && new != name
     {
-        if name_taken(&mut tx, &new, Some(id)).await? {
-            return Ok(None);
-        }
+        // A taken name is the unique index's violation, mapped below.
         changed = true;
         name = new;
     }
@@ -1163,7 +1243,7 @@ async fn update_group(
     }
     let mut published = Published::new();
     if changed {
-        sqlx::query(
+        let updated = sqlx::query(
             "update customer_group set name = $2, metadata = $3, updated_at = $4 where id = $1",
         )
         .bind(id)
@@ -1171,7 +1251,13 @@ async fn update_group(
         .bind(meta.map(Value::Object))
         .bind(now())
         .execute(&mut *tx)
-        .await?;
+        .await;
+        if let Err(err) = &updated
+            && let Some(answer) = crate::inventory_depth::db_error(err)
+        {
+            return Ok(Some(answer));
+        }
+        updated?;
         published.module(
             "customer.customer-group.updated",
             "customer_group",
@@ -1200,7 +1286,8 @@ async fn delete_group(
     };
     let mut tx = state.db.begin().await?;
     // `softDeleteCustomerGroups`; the memberships are not touched (`detach` does nothing on a
-    // soft delete). A missing group is left to Medusa.
+    // soft delete). A group that is not live is not found by the soft delete: nothing written or
+    // published, the same answer.
     let deleted = sqlx::query(
         "update customer_group set deleted_at = $2, updated_at = $2 \
          where id = $1 and deleted_at is null",
@@ -1210,7 +1297,11 @@ async fn delete_group(
     .execute(&mut *tx)
     .await?;
     if deleted.rows_affected() != 1 {
-        return Ok(None);
+        drop(tx);
+        return Ok(reply(
+            StatusCode::OK,
+            json!({ "id": id, "object": "customer_group", "deleted": true }),
+        ));
     }
     tx.commit().await?;
     let mut published = Published::new();
@@ -1246,7 +1337,6 @@ mod tests {
             r#"{"first_name":null}"#,
             r#"{"email":null}"#,
             r#"{"email":"nope"}"#,
-            r#"{"additional_data":{}}"#,
             r#"{"has_account":true}"#,
             r#"{"metadata":null}"#,
         ] {
@@ -1254,9 +1344,9 @@ mod tests {
         }
         let u = customer_body(&body(r#"{"email":null,"phone":null}"#), true).unwrap();
         assert_eq!(u.email, Some(None));
-        for bad in [r#"{"metadata":{}}"#, r#"{"metadata":null}"#] {
-            assert!(customer_body(&body(bad), true).is_none(), "{bad}");
-        }
+        assert!(customer_body(&body(r#"{"metadata":{}}"#), true).unwrap().empty_metadata);
+        assert!(customer_body(&body(r#"{"additional_data":{}}"#), false).is_some());
+        assert!(customer_body(&body(r#"{"metadata":null}"#), true).is_none());
     }
 
     #[test]

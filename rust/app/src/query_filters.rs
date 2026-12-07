@@ -5,13 +5,14 @@
 //! What it copies from Medusa 2.23:
 //! - the query string is parsed by `qs.parse(query, { arrayLimit: Infinity })`
 //!   (`@medusajs/medusa/dist/loaders/api.js`): a repeated key or `key[]` is an array, and
-//!   `key[$op]` an operator map. Only those shapes are taken here; indexes (`key[0]`), nested
-//!   objects and anything else make the route forward;
+//!   `key[$op]` an operator map, and indexes (`key[0]`, `key[1]`...) an array in index order.
+//!   Only those shapes are taken here; nested objects and anything else make the route forward;
 //! - `createFindParams` (`api/utils/validators.js`): `limit` and `offset` are numbers (a `0`
 //!   limit answers no rows and the count), `order` a string, `with_deleted` a boolean string;
 //! - each filter key is validated by its route's zod shape ([`Shape`]): a string, a string or
 //!   an array of strings, `createOperatorMap()` (`$eq`, `$ne`, `$in`, `$nin`, `$like`, `$ilike`,
-//!   `$gt`, `$gte`, `$lt`, `$lte`; `$re` and `$contains` are left to Medusa), or
+//!   `$gt`, `$gte`, `$lt`, `$lte`, and `$re` on a text column, which MikroORM writes as Postgres'
+//!   `~`; `$contains` is left to Medusa), or
 //!   `booleanString()`. A value of another shape is a 400 Medusa writes: forwarded;
 //! - MikroORM's SQL for each: a string is `=`, an array `in (...)`, the operators their SQL
 //!   counterparts, every key joined with `and`;
@@ -33,6 +34,8 @@ pub fn parse(raw: Option<&str>) -> Option<Query> {
     let mut out: Query = Vec::new();
     // Whether each key was given as `key[]` (always an array) or plain (an array once repeated).
     let mut bracketed: Vec<(String, bool)> = Vec::new();
+    // Keys given as `key[<index>]`: their values by index, made an array once parsed.
+    let mut indexed: Vec<(String, Vec<(u32, String)>)> = Vec::new();
     for (k, v) in form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
         if k.contains('\u{FFFD}') || v.contains('\u{FFFD}') || k.is_empty() {
             return None;
@@ -46,6 +49,36 @@ pub fn parse(raw: Option<&str>) -> Option<Query> {
         }
         let v = v.into_owned();
         let existing = out.iter().position(|(n, _)| n == name);
+        // `key[0]`: an index (plain digits, no leading zero but `0` itself). Mixed with another
+        // shape of the same key, or one index twice, it is not taken.
+        if let Some(index) = path
+            .strip_prefix('[')
+            .and_then(|p| p.strip_suffix(']'))
+            .filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+        {
+            if index.len() > 1 && index.starts_with('0') {
+                return None;
+            }
+            let index: u32 = index.parse().ok()?;
+            match indexed.iter_mut().find(|(n, _)| n == name) {
+                Some((_, values)) => {
+                    if values.iter().any(|(i, _)| *i == index) {
+                        return None;
+                    }
+                    values.push((index, v));
+                }
+                None if existing.is_none() => {
+                    out.push((name.to_owned(), Value::Null));
+                    bracketed.push((name.to_owned(), true));
+                    indexed.push((name.to_owned(), vec![(index, v)]));
+                }
+                None => return None,
+            }
+            continue;
+        }
+        if indexed.iter().any(|(n, _)| n == name) {
+            return None;
+        }
         match path {
             "" | "[]" => {
                 let array = path == "[]";
@@ -105,6 +138,23 @@ pub fn parse(raw: Option<&str>) -> Option<Query> {
             }
         }
     }
+    // `qs` compacts an indexed array (`arrayLimit: Infinity`): its values in index order.
+    for (name, mut values) in indexed {
+        values.sort_by_key(|(i, _)| *i);
+        let slot = out.iter_mut().find(|(n, _)| *n == name)?;
+        slot.1 = Value::Array(values.into_iter().map(|(_, v)| Value::String(v)).collect());
+    }
+    // `normalizeQuery` (`framework/dist/http/utils/validate-query.js`): an array of one string is
+    // that string split on commas (`key[]=a,b` is `["a", "b"]`).
+    for (_, value) in &mut out {
+        if let Value::Array(list) = value
+            && let [Value::String(one)] = list.as_slice()
+            && one.contains(',')
+        {
+            let parts = one.split(',').map(|p| Value::String(p.to_owned())).collect();
+            *list = parts;
+        }
+    }
     Some(out)
 }
 
@@ -152,14 +202,18 @@ pub fn take_fields(q: &mut Query, config: &str) -> Option<crate::fields::Node> {
         fields.as_deref(),
         model::route(config),
     ));
-    // A bare `*` becomes `.*`: an expand named "" that Medusa's query planner keeps on the
-    // root's own service (`compile.js`, `parseProperties`) and that adds nothing to the answer
-    // (seen on `fields=*` of the customer, user, product tag, locale and product option lists:
-    // the root keeps its own fields). Dropped here, on the lists of this module only.
+    drop_bare_star(&mut node);
+    Some(node)
+}
+
+/// A bare `*` becomes `.*`: an expand named "" that Medusa's query planner keeps on the root's
+/// own service (`compile.js`, `parseProperties`) and that adds nothing to the answer (seen on
+/// `fields=*` of the customer, user, product tag, locale and product option lists, and of the
+/// customer, address and refund reason retrieves: the root keeps its own fields). Dropped.
+pub fn drop_bare_star(node: &mut crate::fields::Node) {
     node.children.retain(|(name, child)| {
         !(name.is_empty() && child.fields == ["*"] && child.children.is_empty())
     });
-    Some(node)
 }
 
 /// How a route's validator takes a filter key.
@@ -229,6 +283,24 @@ pub fn searchable(module: &str, entity: &str) -> Option<&'static [&'static str]>
         ("translation", "Locale") => &["code", "name"],
         // region/dist/models/region.js
         ("region", "Region") => &["name", "currency_code"],
+        // customer/dist/models/customer-group.js, address.js
+        ("customer", "CustomerGroup") => &["name"],
+        ("customer", "CustomerAddress") => &[
+            "address_name",
+            "company",
+            "first_name",
+            "last_name",
+            "address_1",
+            "address_2",
+            "city",
+            "province",
+            "postal_code",
+        ],
+        // order/dist/models/return-reason.js, payment/dist/models/refund-reason.js
+        ("order", "ReturnReason") => &["value", "label"],
+        ("payment", "RefundReason") => &["label", "code", "description"],
+        // tax/dist/models/tax-region.js
+        ("tax", "TaxRegion") => &["country_code", "province_code"],
         _ => return None,
     })
 }
@@ -420,7 +492,101 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         q: false,
         ignores_with_deleted: false,
     };
+    // Customers and inventory depth (batch 8): the routes pass `req.filterableFields` and only
+    // the pagination to `remoteQuery`. `customers` (customer groups), the operator maps of
+    // `deleted_at` and `$and`/`$or` are left to Medusa.
+    // admin/customer-groups/validators.js `AdminGetCustomerGroupsParamsFields`.
+    static CUSTOMER_GROUPS: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("name", TextOrList),
+            f("created_by", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/customers/validators.js `AdminCustomerAddressesParams` (the route adds
+    // `customer_id`).
+    static CUSTOMER_ADDRESSES: Spec<'static> = Spec {
+        filters: &[
+            f("company", TextOrList),
+            f("city", TextOrList),
+            f("country_code", TextOrList),
+            f("province", TextOrList),
+            f("postal_code", TextOrList),
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/return-reasons/validators.js `AdminGetReturnReasonsParamsFields`.
+    static RETURN_REASONS: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("value", TextOrList),
+            f("label", TextOrList),
+            f("description", TextOrList),
+            f("parent_return_reason_id", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/refund-reasons/validators.js `AdminGetRefundReasonsParams`.
+    static REFUND_REASONS: Spec<'static> = Spec {
+        filters: &[f("id", TextOrList), DATES[0], DATES[1]],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/regions/validators.js `AdminGetRegionsParamsFields`.
+    static REGIONS: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("currency_code", TextOrList),
+            f("name", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/tax-regions/validators.js `AdminGetTaxRegionsParamsFields`.
+    static TAX_REGIONS: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("country_code", Operators),
+            f("province_code", Operators),
+            f("parent_id", Operators),
+            f("created_by", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/shipping-profiles/validators.js `AdminGetShippingProfilesParamsFields` (`q` has no
+    // searchable column: left to Medusa).
+    static SHIPPING_PROFILES: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("type", Text),
+            f("name", Text),
+            DATES[0],
+            DATES[1],
+        ],
+        q: false,
+        ignores_with_deleted: true,
+    };
     Some(match config {
+        "admin/customer-groups#listTransformQueryConfig" => &CUSTOMER_GROUPS,
+        "admin/customers#listAddressesTransformQueryConfig" => &CUSTOMER_ADDRESSES,
+        "admin/return-reasons#listTransformQueryConfig" => &RETURN_REASONS,
+        "admin/refund-reasons#listTransformQueryConfig" => &REFUND_REASONS,
+        "admin/regions#listTransformQueryConfig" => &REGIONS,
+        "admin/tax-regions#listTransformQueryConfig" => &TAX_REGIONS,
+        "admin/shipping-profiles#listTransformQueryConfig" => &SHIPPING_PROFILES,
         "admin/products#listProductQueryConfig" => &ADMIN_PRODUCTS,
         "store/product-variants#listProductVariantConfig" => &STORE_VARIANTS,
         "admin/payments#listTransformQueryConfig" => &PAYMENTS,
@@ -657,8 +823,11 @@ pub fn filters(
             ))
         };
         match (f.shape, &value) {
-            (Shape::Bool, Value::String(s)) if s == "true" || s == "false" => {
-                let p = bind(&mut out, s, ty);
+            // `booleanString()` compares in lower case.
+            (Shape::Bool, Value::String(s))
+                if s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("false") =>
+            {
+                let p = bind(&mut out, &s.to_ascii_lowercase(), ty);
                 out.sql.push(format!("{c} = {p}"));
             }
             (Shape::Bool | Shape::List | Shape::ListOf(_), Value::String(_)) => return None,
@@ -693,6 +862,10 @@ pub fn filters(
                         ("$ilike", Value::String(s)) if ty.is_empty() => {
                             format!("{c} ilike {}", bind(&mut out, s, ty))
                         }
+                        // MikroORM's `getRegExpOperator` on Postgres (no `$flags`).
+                        ("$re", Value::String(s)) if ty.is_empty() => {
+                            format!("{c} ~ {}", bind(&mut out, s, ty))
+                        }
                         ("$gt", Value::String(s)) => format!("{c} > {}", bind(&mut out, s, ty)),
                         ("$gte", Value::String(s)) => format!("{c} >= {}", bind(&mut out, s, ty)),
                         ("$lt", Value::String(s)) => format!("{c} < {}", bind(&mut out, s, ty)),
@@ -724,7 +897,18 @@ mod tests {
             json!({"a": "1", "b": ["x", "y"], "c": ["1", "2"],
                    "d": {"$in": ["p"], "$ne": "z"}, "q": "hello world"})
         );
-        assert!(parse(Some("a[0]=1")).is_none());
+        assert_eq!(
+            Value::Object(parse(Some("a[1]=y&a[0]=x")).unwrap().into_iter().collect()),
+            json!({"a": ["x", "y"]})
+        );
+        assert!(parse(Some("a[0]=1&a[0]=2")).is_none());
+        assert!(parse(Some("a[0]=1&a=2")).is_none());
+        assert!(parse(Some("a=1&a[0]=2")).is_none());
+        assert!(parse(Some("a[01]=1")).is_none());
+        assert_eq!(
+            Value::Object(parse(Some("a[]=x,y&b=x,y")).unwrap().into_iter().collect()),
+            json!({"a": ["x", "y"], "b": "x,y"})
+        );
         assert!(parse(Some("a[b][c]=1")).is_none());
         assert!(parse(Some("a=1&a[]=2")).is_none());
         assert!(parse(Some("a[$in]=1&a[$in][]=2")).is_none());

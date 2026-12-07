@@ -14,11 +14,17 @@
 //! - `/admin/refund-reasons`: the same three on the payment module (`payment.refund-reason.*`);
 //!   the update names any of `label`, `code`, `description`.
 //!
+//! Answered too: a parent return reason with no row (the foreign key's 404, as `dbErrorMapper`
+//! writes it); an update of an id that is not live (a return reason: the workflow updates
+//! nothing and the route reads `result[0].id`, a 500; a refund reason: the module's `404
+//! RefundReason with id "<id>" not found`); a delete that finds nothing (nothing written or
+//! published, the same answer); a refund reason update that changes nothing (the ORM writes and
+//! publishes nothing; the row is answered).
+//!
 //! Left to Medusa: a session cookie or any credential other than an admin bearer token; a query
 //! other than `fields` (none at all on a delete, and no body there); a body with a key or value
 //! these routes do not take as is (unknown keys, non-strings, NUL, `{}` as an update's metadata);
-//! a parent return reason that is not live; an id that is not live (an update's 404 or 500, a
-//! delete that finds nothing); an update that changes nothing (the ORM writes nothing then); a
+//! a parent return reason that is soft deleted; a return reason update that changes nothing; a
 //! return reason with live children (deleting it leaves them pointing at a deleted row: not
 //! checked).
 
@@ -217,6 +223,8 @@ async fn insert(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind) -> Answ
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
+    // A parent with no row at all: the insert's foreign key refuses it (mapped below).
+    let mut fk_parent = false;
     for (k, c) in &cols {
         if k == "parent_return_reason_id"
             && let Col::Text(Some(parent)) = c
@@ -228,7 +236,16 @@ async fn insert(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind) -> Answ
             .fetch_one(&mut *tx)
             .await?;
             if !live {
-                return Ok(None);
+                let any: bool = sqlx::query_scalar(
+                    "select exists(select 1 from return_reason where id = $1)",
+                )
+                .bind(parent)
+                .fetch_one(&mut *tx)
+                .await?;
+                if any {
+                    return Ok(None);
+                }
+                fk_parent = true;
             }
         }
     }
@@ -242,7 +259,16 @@ async fn insert(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind) -> Answ
         marks.join(", ")
     );
     let q = sqlx::query(&sql).bind(&id).bind(super::writes::now());
-    bind_cols(q, &cols).execute(&mut *tx).await?;
+    let inserted = bind_cols(q, &cols).execute(&mut *tx).await;
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
+    if fk_parent {
+        return Ok(None);
+    }
     tx.commit().await?;
     let mut published = Published::new();
     published.module(
@@ -288,7 +314,13 @@ async fn update(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind, id: &st
     .fetch_optional(&mut *tx)
     .await?;
     let Some(Value::Object(row)) = row else {
-        return Ok(None);
+        return Ok(match kind.table {
+            "return_reason" => Some(crate::inventory_depth::unknown_error()),
+            _ if row.is_none() => Some(crate::medusa_http::not_found(format!(
+                "RefundReason with id \"{id}\" not found"
+            ))),
+            _ => None,
+        });
     };
     let mut changed = false;
     for (k, c) in cols.iter_mut() {
@@ -312,7 +344,11 @@ async fn update(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind, id: &st
         }
     }
     if !changed {
-        return Ok(None);
+        if kind.table == "return_reason" {
+            return Ok(None);
+        }
+        drop(tx);
+        return Ok(Some(answer(state, parts, kind.read, kind.path, id, &node).await));
     }
     let sets: Vec<String> = cols
         .iter()
@@ -351,7 +387,8 @@ async fn delete(state: &Shared, parts: &Parts, body: &[u8], kind: &Kind, id: &st
     .fetch_one(&mut *tx)
     .await?;
     if !live {
-        return Ok(None);
+        // The soft delete finds nothing: nothing written or published.
+        return Ok(Some(deleted(id, kind.object)));
     }
     if kind.table == "return_reason" {
         let children: bool = sqlx::query_scalar(

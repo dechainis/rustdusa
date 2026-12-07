@@ -77,6 +77,20 @@ async fn bare_prelude<'a>(state: &'a Shared, parts: &Parts, body: &[u8]) -> Opti
     Some(events)
 }
 
+/// [`bare_prelude`] for a deletion whose route has no query validator: any query is ignored.
+async fn bare_prelude_any_query<'a>(
+    state: &'a Shared,
+    parts: &Parts,
+    body: &[u8],
+) -> Option<&'a Events> {
+    let events = state.events.as_ref()?;
+    if parts.headers.contains_key(header::COOKIE) || !body.is_empty() {
+        return None;
+    }
+    crate::admin::admin_user(state, &parts.headers).await?;
+    Some(events)
+}
+
 /// A JSON object body, when the request says it is JSON.
 fn object_body(parts: &Parts, body: &[u8]) -> Option<Map<String, Value>> {
     if !crate::auth_routes::is_json(&parts.headers) {

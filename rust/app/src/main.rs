@@ -42,6 +42,7 @@ mod decimal;
 mod events;
 mod fields;
 mod graph;
+mod inventory_depth;
 mod locking;
 mod medusa_http;
 mod model;
