@@ -49,9 +49,12 @@
 //! in [`super::product_batches`]; the categories stay Medusa's. This assumes the plain workflows:
 //! no hook handlers (`productsCreated`, `productVariantsCreated`...).
 
-use super::catalog_writes::{Published, now, nullable, object_body, prelude, string};
+use super::catalog_writes::{
+    Published, already_exists, now, nullable, object_body, prelude, string, validated,
+};
 use super::products::{PRODUCT, parse_one, product_tree, products};
 use crate::store::{is_id, new_id, reply};
+use crate::validation::schemas::{PRODUCT_CREATE, PRODUCT_UPDATE, Q_PRODUCT};
 use crate::{Shared, auth_routes, fields::Node, medusa_http};
 use axum::{
     body::Body,
@@ -426,6 +429,104 @@ pub(super) async fn answer(
     ))
 }
 
+/// The 400s `createProductsWorkflow` raises before it writes, for a body its validators let
+/// through, in its order: `validateProductInputStep` (no options), then the product module's
+/// `createProducts_` (an invalid handle given, a variant missing an option, a variant naming a
+/// value its option does not have). `Some(None)` when the body raises none of them; `None` for
+/// what this port does not judge (options linked by id or with other keys, option keys
+/// JavaScript would order differently, a variant naming an option the product does not have,
+/// which Medusa answers with a `TypeError`).
+fn create_refusal(body: &Map<String, Value>) -> Option<Option<Response>> {
+    let title = body.get("title")?.as_str()?;
+    let options: &[Value] = match body.get("options") {
+        None => &[],
+        Some(Value::Array(a)) => a,
+        Some(_) => return None,
+    };
+    if options.is_empty() {
+        return Some(Some(crate::validation::invalid(&format!(
+            "Product options are not provided for: [{title}]."
+        ))));
+    }
+    // `validateProductPayload`: `isValidHandle` reads ASCII as `valid_handle` does.
+    if let Some(Value::String(h)) = body.get("handle")
+        && !h.is_empty()
+        && h.is_ascii()
+        && !valid_handle(h)
+    {
+        return Some(Some(crate::validation::invalid(&format!(
+            "Invalid product handle '{h}'. It must contain URL safe characters"
+        ))));
+    }
+    let mut parsed: Vec<(&str, Vec<&str>)> = Vec::new();
+    for o in options {
+        let Value::Object(m) = o else { return None };
+        if m.len() != 2 {
+            return None;
+        }
+        let t = m.get("title")?.as_str()?;
+        let values = m
+            .get("values")?
+            .as_array()?
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()?;
+        parsed.push((t, values));
+    }
+    let variants: &[Value] = match body.get("variants") {
+        None => &[],
+        Some(Value::Array(a)) => a,
+        Some(_) => return None,
+    };
+    // `validateProductCreatePayload`: every variant names a value (a non-empty string) for every
+    // option.
+    let mut missing: Vec<&str> = Vec::new();
+    for v in variants {
+        let Value::Object(v) = v else { return None };
+        let chosen = match v.get("options") {
+            None => None,
+            Some(Value::Object(o)) => Some(o),
+            Some(_) => return None,
+        };
+        for (t, _) in &parsed {
+            let given = chosen.and_then(|c| c.get(*t));
+            let truthy = match given {
+                None | Some(Value::Null) => false,
+                Some(Value::String(s)) => !s.is_empty(),
+                Some(_) => return None,
+            };
+            if !truthy {
+                missing.push(v.get("title")?.as_str()?);
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Some(Some(crate::validation::invalid(&format!(
+            "Product \"{title}\" has variants with missing options: [{}]",
+            missing.join(", ")
+        ))));
+    }
+    // Each variant's options in `Object.entries` order: a value its option does not have.
+    for v in variants {
+        let Some(Value::Object(chosen)) = v.get("options") else {
+            continue;
+        };
+        for (key, value) in chosen {
+            if !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let (_, values) = parsed.iter().find(|(t, _)| t == key)?;
+            let value = value.as_str()?;
+            if !values.contains(&value) {
+                return Some(Some(crate::validation::invalid(&format!(
+                    "Option value {value} does not exist for option {key}"
+                ))));
+            }
+        }
+    }
+    Some(None)
+}
+
 async fn create_product(
     state: &Shared,
     parts: &Parts,
@@ -434,12 +535,46 @@ async fn create_product(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let valid = validated(parts, &object, &PRODUCT_CREATE, &Q_PRODUCT);
+    if valid {
+        match create_refusal(&object) {
+            Some(Some(refusal)) => return Ok(Some(refusal)),
+            Some(None) => {}
+            None => return Ok(None),
+        }
+    }
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(p) = object_body(parts, body).and_then(|b| product_input(&b)) else {
+    let Some(p) = product_input(&object) else {
         return Ok(None);
     };
+    if valid {
+        // The unique indexes, at the flush: the product's handle first, then its variants' SKUs
+        // (only when exactly one is taken: the first refused row is Postgres's choice).
+        let handle_taken: bool = sqlx::query_scalar(
+            "select exists(select 1 from product where deleted_at is null and handle = $1)",
+        )
+        .bind(&p.handle)
+        .fetch_one(&state.db)
+        .await?;
+        if handle_taken {
+            return Ok(already_exists("product", "handle", &p.handle));
+        }
+        let skus: Vec<String> = p.variants.iter().filter_map(|v| v.sku.clone()).collect();
+        let taken: Vec<String> = sqlx::query_scalar(
+            "select sku from product_variant where deleted_at is null and sku = any($1)",
+        )
+        .bind(&skus)
+        .fetch_all(&state.db)
+        .await?;
+        if let [sku] = taken.as_slice() {
+            return Ok(already_exists("product_variant", "sku", sku));
+        }
+    }
     let Some(product_id) = write_product(state, events, &p).await? else {
         return Ok(None);
     };
@@ -847,10 +982,27 @@ async fn update_product(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    // The route's `refetchEntity(id)` before the workflow.
+    if validated(parts, &object, &PRODUCT_UPDATE, &Q_PRODUCT) {
+        let live: bool = sqlx::query_scalar(
+            "select exists(select 1 from product where id = $1 and deleted_at is null)",
+        )
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !live {
+            return Ok(Some(medusa_http::not_found(format!(
+                "Product with id \"{id}\" not found"
+            ))));
+        }
+    }
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(u) = object_body(parts, body).and_then(|b| product_update(&b)) else {
+    let Some(u) = product_update(&object) else {
         return Ok(None);
     };
     if !update_product_row(state, id, &u).await? {

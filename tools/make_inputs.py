@@ -3942,3 +3942,94 @@ write("zzzzzzzzz-files.jsonl", [
      MFA, {"format": "xml"}),
     ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
 ])
+
+
+# --- Batch 8: the admin catalog in depth (rust/app/src/admin_catalog) ---------------------------
+# What the catalog routes forwarded before: Medusa's own refusals (a value, title, handle or SKU a
+# live row has, an id that is not live, a rank naming no value, a product without options, an
+# invalid handle, a variant missing an option or naming an unknown value, an option or value in
+# use), the creates with metadata, a collection title in Latin letters, `fields=*products` on a
+# new tag, list filters on collections, types and categories, and the category read that writes
+# (`fields` replacing the defaults with the parent and the children in full: the page's
+# `updated_at`). Named zzzzzzzzzz- to record after every other file; its rows are its own
+# (`zcat-...`), the categories' tree moves are chained in scenarios/admin-catalog-depth.json.
+CA = ORDERS_ADMIN
+ZP = {"options": [{"title": "Size", "values": ["One", "Two"]}],
+      "variants": [{"title": "One", "sku": "ZCAT-ONE", "options": {"Size": "One"},
+                    "prices": [{"currency_code": "eur", "amount": 10}]}]}
+write("zzzzzzzzzz-catalog.jsonl", [
+    # tags, types, collections
+    ("tag with metadata", "POST", "/admin/product-tags", CA,
+     {"value": "zcat-tag", "metadata": {"k": "v", "n": 2, "nested": {"a": [1, "b"]}}}),
+    ("tag value taken", "POST", "/admin/product-tags", CA, {"value": "zcat-tag"}),
+    ("tag with products", "POST", "/admin/product-tags?fields=id,value,*products", CA, {"value": "zcat-tag-2"}),
+    ("tag update missing", "POST", "/admin/product-tags/ptag_zcat_missing", CA, {"value": "x"}),
+    ("tag delete missing", "DELETE", "/admin/product-tags/ptag_zcat_missing", CA, None),
+    ("tags by value", "GET", "/admin/product-tags?value=zcat-tag&fields=id,value,metadata", CA, None),
+    ("type with metadata", "POST", "/admin/product-types?fields=id,value,metadata", CA,
+     {"value": "zcat-type", "metadata": {"z": 1, "a": "b"}}),
+    ("type value taken", "POST", "/admin/product-types", CA, {"value": "zcat-type"}),
+    ("type update missing", "POST", "/admin/product-types/ptyp_zcat_missing", CA, {"value": "x"}),
+    ("type delete missing", "DELETE", "/admin/product-types/ptyp_zcat_missing", CA, None),
+    ("types by value", "GET", "/admin/product-types?value=zcat-type&fields=id,value,metadata", CA, None),
+    ("collection Latin title", "POST", "/admin/collections?fields=id,title,handle", CA,
+     {"title": "Zcat Été Ñandú", "metadata": {"x": True}, "additional_data": {"y": 1}}),
+    ("collection handle taken", "POST", "/admin/collections", CA,
+     {"title": "Other", "handle": "zcat-été-ñandú"}),
+    ("collection update missing", "POST", "/admin/collections/pcol_zcat_missing", CA, {"title": "x"}),
+    ("collection delete missing", "DELETE", "/admin/collections/pcol_zcat_missing", CA, None),
+    ("collection products missing", "POST", "/admin/collections/pcol_zcat_missing/products", CA,
+     {"add": ["prod_zcat_missing"]}),
+    ("collections by handle", "GET", "/admin/collections?handle=zcat-été-ñandú&fields=id,title,metadata",
+     CA, None),
+    # categories
+    ("category root with additional data", "POST", "/admin/product-categories?fields=id,name,handle", CA,
+     {"name": "Zcat Root", "additional_data": {"a": 1}}),
+    ("category handle taken", "POST", "/admin/product-categories", CA,
+     {"name": "Again", "handle": "zcat-root"}),
+    ("category parent missing", "POST", "/admin/product-categories", CA,
+     {"name": "Orphan", "parent_category_id": "pcat_zcat_missing"}),
+    ("category update missing", "POST", "/admin/product-categories/pcat_zcat_missing", CA, {"name": "x"}),
+    ("category delete missing", "DELETE", "/admin/product-categories/pcat_zcat_missing", CA, None),
+    ("category products missing", "POST", "/admin/product-categories/pcat_zcat_missing/products", CA,
+     {"add": ["prod_zcat_missing"]}),
+    ("categories by handle", "GET", "/admin/product-categories?handle=zcat-root&fields=id,name", CA, None),
+    ("categories internal", "GET", "/admin/product-categories?is_internal=true&fields=id,name", CA, None),
+    ("categories inactive", "GET",
+     "/admin/product-categories?is_active=false&is_internal=false&fields=id,handle&limit=3", CA, None),
+    ("categories bad flag", "GET", "/admin/product-categories?is_active=yes", CA, None),
+    ("admin categories read that writes", "GET",
+     "/admin/product-categories?handle=zcat-root&fields=name,*parent_category,*category_children", CA, None),
+    ("store categories read that writes", "GET",
+     "/store/product-categories?handle=shirts&fields=name,*parent_category,*category_children", KEY, None),
+    # options
+    ("option with metadata", "POST", "/admin/product-options", CA,
+     {"title": "Zcat Meta", "values": ["A", "B"], "metadata": {"a": 1}}),
+    ("option title taken", "POST", "/admin/product-options", CA, {"title": "Zcat Meta", "values": ["C"]}),
+    ("option rank of unknown value", "POST", "/admin/product-options", CA,
+     {"title": "Zcat Ranked", "values": ["A"], "ranks": {"A": 0, "B": 1}}),
+    ("option update missing", "POST", "/admin/product-options/opt_zcat_missing", CA, {"title": "x"}),
+    ("option delete missing", "DELETE", "/admin/product-options/opt_zcat_missing", CA, None),
+    ("option value update missing", "POST", "/admin/product-options/opt_zcat_missing/values/optval_zcat", CA,
+     {"value": "x"}),
+    ("option value delete missing", "DELETE", "/admin/product-options/opt_zcat_missing/values/optval_zcat",
+     CA, None),
+    # products and variants
+    ("product", "POST", "/admin/products?fields=id,handle,title", CA, {"title": "Zcat Mug", **ZP}),
+    ("product no options", "POST", "/admin/products?fields=id", CA, {"title": "Zcat None", "options": []}),
+    ("product bad handle", "POST", "/admin/products?fields=id", CA,
+     {"title": "Zcat Bad", "handle": "zcat--bad", **ZP}),
+    ("product variant missing an option", "POST", "/admin/products?fields=id", CA,
+     {"title": "Zcat Missing", "options": ZP["options"],
+      "variants": [{"title": "Lone", "options": {"Size": ""}, "prices": [{"currency_code": "eur", "amount": 1}]},
+                   {"title": "Other", "prices": [{"currency_code": "eur", "amount": 1}]}]}),
+    ("product unknown value", "POST", "/admin/products?fields=id", CA,
+     {"title": "Zcat Unknown", "options": ZP["options"],
+      "variants": [{"title": "X", "options": {"Size": "Three"}, "prices": [{"currency_code": "eur", "amount": 1}]}]}),
+    ("product handle taken", "POST", "/admin/products?fields=id", CA, {"title": "Zcat Mug", **ZP}),
+    ("product sku taken", "POST", "/admin/products?fields=id", CA, {"title": "Zcat Cup", **ZP}),
+    ("product update missing", "POST", "/admin/products/prod_zcat_missing?fields=id", CA, {"title": "x"}),
+    ("variant of a missing product", "POST", "/admin/products/prod_zcat_missing/variants?fields=id", CA,
+     {"title": "X", "options": {"Size": "One", "Color": "Red"},
+      "prices": [{"currency_code": "eur", "amount": 1}]}),
+])

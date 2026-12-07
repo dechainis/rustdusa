@@ -763,6 +763,23 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
         ),
         ("POST /admin/product-tags", &TAG_CREATE, Some(&Q_TAG)),
         ("POST /admin/product-tags/:id", &TAG_UPDATE, Some(&Q_TAG)),
+        ("POST /admin/product-types", &TYPE_CREATE, Some(&Q_TYPE)),
+        ("POST /admin/product-types/:id", &TYPE_UPDATE, Some(&Q_TYPE)),
+        (
+            "POST /admin/collections",
+            &COLLECTION_CREATE,
+            Some(&Q_COLLECTION),
+        ),
+        (
+            "POST /admin/collections/:id",
+            &COLLECTION_UPDATE,
+            Some(&Q_COLLECTION),
+        ),
+        (
+            "POST /admin/collections/:id/products",
+            &LINK,
+            Some(&Q_COLLECTION),
+        ),
         (
             "POST /admin/product-categories",
             &CATEGORY_CREATE,

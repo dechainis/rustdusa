@@ -1,0 +1,867 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 3,
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "store categories read that writes",
+      "method": "GET",
+      "path": "/store/product-categories?fields=name,*parent_category,*parent_category.parent_category,*category_children"
+    },
+    {
+      "name": "store category read that writes, a page of two",
+      "method": "GET",
+      "path": "/store/product-categories?fields=name,updated_at,*parent_category,*category_children&limit=2&offset=1"
+    },
+    {
+      "name": "admin categories read that writes",
+      "method": "GET",
+      "path": "/admin/product-categories?fields=name,*parent_category,*category_children&limit=3&is_active=true",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "store categories with the defaults",
+      "method": "GET",
+      "path": "/store/product-categories?fields=*parent_category,*category_children&limit=2"
+    },
+    {
+      "name": "category root",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth Root",
+        "handle": "depth-root"
+      },
+      "capture": {
+        "root": "product_category.id"
+      }
+    },
+    {
+      "name": "category child one",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath,parent_category_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth One",
+        "parent_category_id": "${root}"
+      },
+      "capture": {
+        "one": "product_category.id"
+      }
+    },
+    {
+      "name": "category child two",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath,parent_category_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth Two",
+        "parent_category_id": "${root}"
+      },
+      "capture": {
+        "two": "product_category.id"
+      }
+    },
+    {
+      "name": "category child first",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,mpath,parent_category_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth Zero",
+        "parent_category_id": "${root}",
+        "rank": 0,
+        "additional_data": {
+          "a": 1
+        }
+      },
+      "capture": {
+        "zero": "product_category.id"
+      }
+    },
+    {
+      "name": "category child Unicode",
+      "method": "POST",
+      "path": "/admin/product-categories?fields=id,rank,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth Ñu",
+        "parent_category_id": "${root}",
+        "rank": 9
+      },
+      "capture": {
+        "nu": "product_category.id"
+      }
+    },
+    {
+      "name": "category rank down",
+      "method": "POST",
+      "path": "/admin/product-categories/${nu}?fields=id,rank",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "rank": 1
+      }
+    },
+    {
+      "name": "category rank up",
+      "method": "POST",
+      "path": "/admin/product-categories/${zero}?fields=id,rank",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "rank": 7
+      }
+    },
+    {
+      "name": "category same values",
+      "method": "POST",
+      "path": "/admin/product-categories/${one}?fields=id,name",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Depth One"
+      }
+    },
+    {
+      "name": "category move to the root",
+      "method": "POST",
+      "path": "/admin/product-categories/${two}?fields=id,rank,mpath,parent_category_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "parent_category_id": null
+      }
+    },
+    {
+      "name": "category move under one",
+      "method": "POST",
+      "path": "/admin/product-categories/${two}?fields=id,rank,mpath,parent_category_id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "parent_category_id": "${one}",
+        "rank": 0,
+        "description": "moved"
+      }
+    },
+    {
+      "name": "category move to a missing parent",
+      "method": "POST",
+      "path": "/admin/product-categories/${nu}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "parent_category_id": "pcat_depth_missing"
+      }
+    },
+    {
+      "name": "category handle taken",
+      "method": "POST",
+      "path": "/admin/product-categories/${nu}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "handle": "depth-root"
+      }
+    },
+    {
+      "name": "category create handle taken",
+      "method": "POST",
+      "path": "/admin/product-categories",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Again",
+        "handle": "depth-root"
+      }
+    },
+    {
+      "name": "category create parent missing",
+      "method": "POST",
+      "path": "/admin/product-categories",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "Orphan",
+        "parent_category_id": "pcat_depth_missing"
+      }
+    },
+    {
+      "name": "category update missing",
+      "method": "POST",
+      "path": "/admin/product-categories/pcat_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "name": "x"
+      }
+    },
+    {
+      "name": "category delete with children",
+      "method": "DELETE",
+      "path": "/admin/product-categories/${root}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "category delete missing",
+      "method": "DELETE",
+      "path": "/admin/product-categories/pcat_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "category products of a missing category",
+      "method": "POST",
+      "path": "/admin/product-categories/pcat_depth_missing/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "prod_depth_missing"
+        ]
+      }
+    },
+    {
+      "name": "category tree after",
+      "method": "GET",
+      "path": "/admin/product-categories?fields=id,rank,mpath,parent_category_id,description,updated_at&limit=100",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "category read that writes, one",
+      "method": "GET",
+      "path": "/admin/product-categories/${one}?fields=name,*parent_category,*category_children",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "tag with metadata",
+      "method": "POST",
+      "path": "/admin/product-tags",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-tag",
+        "metadata": {
+          "k": "v",
+          "n": 2
+        }
+      },
+      "capture": {
+        "tag": "product_tag.id"
+      }
+    },
+    {
+      "name": "tag value taken",
+      "method": "POST",
+      "path": "/admin/product-tags",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-tag"
+      }
+    },
+    {
+      "name": "tag with products",
+      "method": "POST",
+      "path": "/admin/product-tags?fields=*products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-tag-2"
+      }
+    },
+    {
+      "name": "tag update taken",
+      "method": "POST",
+      "path": "/admin/product-tags/${tag}",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-tag-2"
+      }
+    },
+    {
+      "name": "tag update missing",
+      "method": "POST",
+      "path": "/admin/product-tags/ptag_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "x"
+      }
+    },
+    {
+      "name": "tag delete missing",
+      "method": "DELETE",
+      "path": "/admin/product-tags/ptag_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "type with metadata",
+      "method": "POST",
+      "path": "/admin/product-types",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-type",
+        "metadata": {
+          "z": 1,
+          "a": "b"
+        }
+      }
+    },
+    {
+      "name": "type value taken",
+      "method": "POST",
+      "path": "/admin/product-types",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "depth-type"
+      }
+    },
+    {
+      "name": "type update missing",
+      "method": "POST",
+      "path": "/admin/product-types/ptyp_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "value": "x"
+      }
+    },
+    {
+      "name": "type delete missing",
+      "method": "DELETE",
+      "path": "/admin/product-types/ptyp_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "types by value",
+      "method": "GET",
+      "path": "/admin/product-types?value=depth-type&fields=id,value,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "collection Unicode title",
+      "method": "POST",
+      "path": "/admin/collections?fields=id,title,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Été Ñandú",
+        "metadata": {
+          "x": true
+        },
+        "additional_data": {
+          "y": 1
+        }
+      }
+    },
+    {
+      "name": "collection handle taken",
+      "method": "POST",
+      "path": "/admin/collections",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Other",
+        "handle": "depth-été-ñandú"
+      }
+    },
+    {
+      "name": "collection update missing",
+      "method": "POST",
+      "path": "/admin/collections/pcol_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "x"
+      }
+    },
+    {
+      "name": "collection delete missing",
+      "method": "DELETE",
+      "path": "/admin/collections/pcol_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "collection products missing",
+      "method": "POST",
+      "path": "/admin/collections/pcol_depth_missing/products",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "add": [
+          "prod_depth_missing"
+        ]
+      }
+    },
+    {
+      "name": "collections by handle",
+      "method": "GET",
+      "path": "/admin/collections?handle=depth-été-ñandú&fields=id,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "option with metadata",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Meta",
+        "values": [
+          "A",
+          "B"
+        ],
+        "metadata": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "name": "option title taken",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Meta",
+        "values": [
+          "C"
+        ]
+      }
+    },
+    {
+      "name": "option rank of unknown value",
+      "method": "POST",
+      "path": "/admin/product-options",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Ranked",
+        "values": [
+          "A"
+        ],
+        "ranks": {
+          "B": 1
+        }
+      }
+    },
+    {
+      "name": "option update missing",
+      "method": "POST",
+      "path": "/admin/product-options/opt_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "x"
+      }
+    },
+    {
+      "name": "option delete missing",
+      "method": "DELETE",
+      "path": "/admin/product-options/opt_depth_missing",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      }
+    },
+    {
+      "name": "product",
+      "method": "POST",
+      "path": "/admin/products?fields=id,handle",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Mug",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "One",
+            "sku": "DEPTH-ONE",
+            "options": {
+              "Size": "One"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "prod": "product.id"
+      }
+    },
+    {
+      "name": "product no options",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth None"
+      }
+    },
+    {
+      "name": "product bad handle",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Bad",
+        "handle": "Depth Bad",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "One",
+            "sku": "DEPTH-ONE",
+            "options": {
+              "Size": "One"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product variant missing an option",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Missing",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "Lone",
+            "options": {},
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product unknown value",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Unknown",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "X",
+            "options": {
+              "Size": "Three"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product handle taken",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Mug",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "One",
+            "sku": "DEPTH-ONE",
+            "options": {
+              "Size": "One"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product sku taken",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Depth Cup",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One",
+              "Two"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "One",
+            "sku": "DEPTH-ONE",
+            "options": {
+              "Size": "One"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "product update missing",
+      "method": "POST",
+      "path": "/admin/products/prod_depth_missing?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "x"
+      }
+    },
+    {
+      "name": "variant same options",
+      "method": "POST",
+      "path": "/admin/products/${prod}/variants?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "Again",
+        "options": {
+          "Size": "One"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant of a missing product",
+      "method": "POST",
+      "path": "/admin/products/prod_depth_missing/variants?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}",
+        "x-publishable-api-key": null
+      },
+      "body": {
+        "title": "X",
+        "options": {
+          "Size": "One"
+        },
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 1
+          }
+        ]
+      }
+    }
+  ]
+}
