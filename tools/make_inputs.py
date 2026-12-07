@@ -4576,3 +4576,20 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
     ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
 ])
+
+# --- Batch 9: claims (rust/app/src/admin/claims.rs, order_changes.rs confirm_claim_request) -----
+# Confirming a claim needs the claim's id, which cases cannot carry: the successful
+# confirmations are in scenarios/claims-confirm.json. Here, the reads that answer whatever they
+# name: the list's `status` filter (no such column on OrderClaim: Medusa's query fails, 500), the
+# empty page with `*` or the item lists, a missing claim with its order's id among the fields.
+# Named zzzzzzzzzzz- (eleven z) to record after every other file. Nothing here writes a row.
+CA = {"authorization": "Bearer " + jwt(admin_claims)}
+write("zzzzzzzzzzz-claims.jsonl", [
+    ("list status list", "GET", "/admin/claims?status[]=requested&status[]=canceled", CA, None),
+    ("list status with a page", "GET", "/admin/claims?status=requested&limit=1&fields=id", CA, None),
+    ("list nothing every field", "GET", "/admin/claims?order_id=order_missing&fields=*", CA, None),
+    ("list nothing with items", "GET", "/admin/claims?order_id[]=order_missing&fields=id,*claim_items,*additional_items", CA, None),
+    ("list nothing with reasons", "GET", "/admin/claims?order_id=order_missing&fields=*claim_items,*claim_items.reason", CA, None),
+    ("one missing order id", "GET", "/admin/claims/claim_missing?fields=order.id", CA, None),
+    ("one missing columns and order id", "GET", "/admin/claims/claim_missing?fields=id,display_id,order.id", CA, None),
+])

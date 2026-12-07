@@ -2059,9 +2059,13 @@ pub async fn action_kind(
 /// What `createOrUpdateOrderPaymentCollectionWorkflow` does after a confirmation, decided
 /// before anything is written.
 enum CollectionPlan {
-    /// Nothing: no collection to update and nothing pending, or an authorized collection with
-    /// nothing pending (it is neither updated nor recreated).
+    /// Nothing: no collection to update and nothing pending, an authorized collection with
+    /// nothing pending (it is neither updated nor recreated), or a `not_paid` one with a negative
+    /// amount pending.
     Nothing,
+    /// `updatePaymentCollectionStep`: the order's `not_paid` collection given the amount pending
+    /// (zero or more), which differs from its amount.
+    Update { id: String },
     /// `createOrderPaymentCollectionWorkflow` for the pending amount, after canceling the order's
     /// authorized collection when there is one (`cancelPaymentCollectionWorkflow`).
     Create { cancel: Option<String> },
@@ -2070,18 +2074,20 @@ enum CollectionPlan {
 /// The payment collection branch of `createOrUpdateOrderPaymentCollectionWorkflow` for an order
 /// whose new summary leaves `pending` to pay. Its query reads the order's collections in the
 /// statuses `not_paid`, `awaiting`, `authorized`, `partially_authorized` with `isList: false`
-/// (the first row). Ported: none of them, or one `authorized` with nothing captured (its
+/// (the first row). Ported: none of them; one `authorized` with nothing captured (its
 /// cancellation sets the status `canceled` and the payments not captured get `canceled_at`,
-/// seen on Medusa 2.23.1 in `scenarios/admin-return-writes.json`). An
-/// amount to update (`not_paid`, `awaiting`), a partial authorization, several collections and
-/// currencies whose rounding is not checked are `None`.
+/// seen on Medusa 2.23.1 in `scenarios/admin-return-writes.json`); one `not_paid` (its amount
+/// updated when zero or more is pending, `scenarios/claims-confirm.json`; an update to the
+/// amount it already has, which the ORM may not write, is declined). `awaiting` (payment
+/// sessions), a partial authorization, several collections and currencies whose rounding is
+/// not checked are `None`.
 async fn collection_plan(
     db: &PgPool,
     order_id: &str,
     pending: &Dec,
 ) -> Result<Option<CollectionPlan>, sqlx::Error> {
-    let rows: Vec<(String, String, bool)> = sqlx::query_as(
-        "select c.id, c.status::text, coalesce(c.captured_amount, 0) = 0 \
+    let rows: Vec<(String, String, bool, String)> = sqlx::query_as(
+        "select c.id, c.status::text, coalesce(c.captured_amount, 0) = 0, c.amount::text \
          from order_payment_collection l \
          join payment_collection c on c.id = l.payment_collection_id and c.deleted_at is null \
          where l.order_id = $1 and l.deleted_at is null \
@@ -2091,10 +2097,11 @@ async fn collection_plan(
     .fetch_all(db)
     .await?;
     let positive = !pending.le(&Dec::zero());
+    let negative = !Dec::zero().le(pending);
     Ok(match rows.as_slice() {
         [] if positive => Some(CollectionPlan::Create { cancel: None }),
         [] => Some(CollectionPlan::Nothing),
-        [(id, status, nothing_captured)] if status == "authorized" && *nothing_captured => {
+        [(id, status, nothing_captured, _)] if status == "authorized" && *nothing_captured => {
             Some(if positive {
                 CollectionPlan::Create {
                     cancel: Some(id.clone()),
@@ -2103,14 +2110,177 @@ async fn collection_plan(
                 CollectionPlan::Nothing
             })
         }
+        [(_, status, _, _)] if status == "not_paid" && negative => Some(CollectionPlan::Nothing),
+        [(id, status, _, amount)] if status == "not_paid" => {
+            let same = Dec::parse(amount).is_some_and(|a| a.le(pending) && pending.le(&a));
+            (!same).then(|| CollectionPlan::Update { id: id.clone() })
+        }
         _ => None,
     })
+}
+
+/// The payment collection step of a confirmation, worked out before anything is written.
+struct Collection {
+    plan: CollectionPlan,
+    /// The amount pending, as written into a collection (whole amounts only).
+    amount: String,
+    currency: String,
+}
+
+/// `createOrUpdateOrderPaymentCollectionWorkflow`'s plan for the order once `preview` is its new
+/// version. `getOrderPendingAmountStep` reads the order's `summary` through the query, which
+/// `decorateCartTotals` rewrites: the new total less the items' requested return totals less
+/// the transactions (none here: [`versioned_with`] declines them). A difference within the
+/// currency's epsilon would be `0`: only whole amounts are taken.
+async fn plan_collection(
+    db: &PgPool,
+    order_id: &str,
+    preview: &Obj,
+) -> Result<Option<Collection>, sqlx::Error> {
+    let Some((pending, amount)) = pending_of(preview) else {
+        return Ok(None);
+    };
+    let Some(plan) = collection_plan(db, order_id, &pending).await? else {
+        return Ok(None);
+    };
+    let currency: String =
+        sqlx::query_scalar("select currency_code from \"order\" where id = $1")
+            .bind(order_id)
+            .fetch_one(db)
+            .await?;
+    let currency = currency.to_lowercase();
+    if !matches!(plan, CollectionPlan::Nothing)
+        && !crate::admin::payment_writes::currency_ok(&currency)
+    {
+        return Ok(None);
+    }
+    Ok(Some(Collection {
+        plan,
+        amount,
+        currency,
+    }))
+}
+
+/// `decorateCartTotals`' pending difference of an order as a preview writes it: the total less
+/// the items' requested return totals (no transaction here), with its text; `None` unless whole
+/// (within the currency's epsilon it would be `0`: not checked).
+fn pending_of(preview: &Obj) -> Option<(Dec, String)> {
+    let mut pending = preview.get("raw_total").and_then(raw_value)?;
+    for item in preview.get("items").and_then(Value::as_array).into_iter().flatten() {
+        pending = pending.sub(&item.get("raw_return_requested_total").and_then(raw_value)?);
+    }
+    let text = pending.to_raw().filter(|t| !t.contains('.'))?;
+    Some((pending, text))
+}
+
+/// What [`write_collection`] wrote, for its events.
+#[derive(Default)]
+struct CollectionWrites {
+    canceled_payments: Vec<String>,
+    /// The new collection and its order link.
+    created: Option<(String, String)>,
+}
+
+/// The writes of a [`Collection`] plan.
+async fn write_collection(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: &str,
+    c: &Collection,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<CollectionWrites, sqlx::Error> {
+    let mut out = CollectionWrites::default();
+    match &c.plan {
+        CollectionPlan::Nothing => {}
+        CollectionPlan::Update { id } => {
+            sqlx::query(
+                "update payment_collection set amount = $2::numeric, raw_amount = $3, \
+                   updated_at = $4 where id = $1",
+            )
+            .bind(id)
+            .bind(&c.amount)
+            .bind(raw_text(&c.amount))
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
+        }
+        CollectionPlan::Create { cancel } => {
+            if let Some(old) = cancel {
+                sqlx::query(
+                    "update payment_collection set status = 'canceled', updated_at = $2 \
+                     where id = $1",
+                )
+                .bind(old)
+                .bind(at)
+                .execute(&mut **tx)
+                .await?;
+                // `cancelPaymentStep` on the collection's payments not captured (the system
+                // provider's `cancelPayment` hands its data back unchanged).
+                out.canceled_payments = sqlx::query_scalar(
+                    "update payment set canceled_at = $2, updated_at = $2 \
+                     where payment_collection_id = $1 and captured_at is null \
+                       and canceled_at is null and deleted_at is null returning id",
+                )
+                .bind(old)
+                .bind(at)
+                .fetch_all(&mut **tx)
+                .await?;
+            }
+            let id = new_id("pay_col");
+            let link = new_id(crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION.prefix);
+            sqlx::query(
+                "insert into payment_collection (id, currency_code, amount, raw_amount, status, \
+                   created_at, updated_at) values ($1, $2, $3::numeric, $4, 'not_paid', $5, $5)",
+            )
+            .bind(&id)
+            .bind(&c.currency)
+            .bind(&c.amount)
+            .bind(raw_text(&c.amount))
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "insert into order_payment_collection (id, order_id, payment_collection_id) \
+                 values ($1, $2, $3)",
+            )
+            .bind(&link)
+            .bind(order_id)
+            .bind(&id)
+            .execute(&mut **tx)
+            .await?;
+            out.created = Some((id, link));
+        }
+    }
+    Ok(out)
+}
+
+/// The events of [`write_collection`].
+fn collection_events(group: &mut Group, c: &Collection, w: &CollectionWrites) {
+    const COLLECTION: (&str, &str) = ("payment", "payment_collection");
+    match &c.plan {
+        CollectionPlan::Nothing => {}
+        CollectionPlan::Update { id } => {
+            group.module("payment.payment-collection.updated", COLLECTION, "updated", id);
+        }
+        CollectionPlan::Create { cancel } => {
+            if let Some(old) = cancel {
+                group.module("payment.payment-collection.updated", COLLECTION, "updated", old);
+            }
+            for id in &w.canceled_payments {
+                group.module("payment.payment.updated", ("payment", "payment"), "updated", id);
+            }
+            if let Some((id, link)) = &w.created {
+                group.module("payment.payment-collection.created", COLLECTION, "created", id);
+                group.link(&crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION, link);
+            }
+        }
+    }
 }
 
 /// An item of the order's new version: the current row's figures with the change's quantities.
 struct NewItem<'a> {
     item: &'a Item,
     return_requested: i64,
+    written_off: i64,
 }
 
 /// The rows `applyOrderChanges_` upserts for a new version `current.version + 1`: one
@@ -2161,8 +2331,8 @@ async fn write_version(
         .bind(raw_text(&n(item.return_received)))
         .bind(n(item.return_dismissed))
         .bind(raw_text(&n(item.return_dismissed)))
-        .bind(n(item.written_off))
-        .bind(raw_text(&n(item.written_off)))
+        .bind(n(new.written_off))
+        .bind(raw_text(&n(new.written_off)))
         .bind(item.metadata.clone())
         .bind(at)
         .bind(n(item.delivered))
@@ -2223,7 +2393,6 @@ async fn write_version(
 /// A `RETURN_ITEM` action of the return's request as the confirmation reads it: the order item
 /// (line item id), the quantity, the reason, the metadata and the action's note.
 struct ReturnAction {
-    id: String,
     item_id: String,
     quantity: i64,
     reason_id: Option<String>,
@@ -2263,7 +2432,6 @@ fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAct
         _ => return None,
     };
     Some(ReturnAction {
-        id: row.get("id")?.as_str()?.to_owned(),
         item_id: details.get("reference_id")?.as_str()?.to_owned(),
         quantity: whole(details.get("quantity")?)?,
         reason_id,
@@ -2272,18 +2440,326 @@ fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAct
     })
 }
 
+/// A `WRITE_OFF_ITEM` action of a claim as `createOrderClaimItemsFromActionsStep` reads it: the
+/// order item (line item id), the quantity, the claim reason, the metadata and the action's note.
+struct WriteOff {
+    item_id: String,
+    quantity: i64,
+    reason: Option<String>,
+    metadata: Value,
+    note: Option<String>,
+}
+
+/// The values of the claim item's `reason` enum (`ClaimReason`).
+const CLAIM_REASONS: [&str; 4] = ["missing_item", "wrong_item", "production_failure", "other"];
+
+fn write_off_action(row: &Value, claim_id: &str, version: i32) -> Option<WriteOff> {
+    if row.get("action")?.as_str()? != "WRITE_OFF_ITEM"
+        || row.get("claim_id")?.as_str()? != claim_id
+        || row.get("applied")?.as_bool()?
+        || !row.get("amount")?.is_null()
+        || row.get("version")?.as_i64()? != i64::from(version)
+    {
+        return None;
+    }
+    let details = row.get("details")?.as_object()?;
+    if details
+        .keys()
+        .any(|k| !matches!(k.as_str(), "reference_id" | "quantity" | "reason" | "metadata"))
+    {
+        return None;
+    }
+    let reason = match details.get("reason") {
+        None => None,
+        Some(Value::String(s)) if CLAIM_REASONS.contains(&s.as_str()) => Some(s.clone()),
+        Some(_) => return None,
+    };
+    let metadata = match details.get("metadata") {
+        None | Some(Value::Null) => json!({}),
+        Some(m @ Value::Object(_)) => m.clone(),
+        Some(_) => return None,
+    };
+    let note = match row.get("internal_note")? {
+        Value::Null => None,
+        Value::String(s) => Some(s.clone()),
+        _ => return None,
+    };
+    Some(WriteOff {
+        item_id: details.get("reference_id")?.as_str()?.to_owned(),
+        quantity: whole(details.get("quantity")?)?,
+        reason,
+        metadata,
+        note,
+    })
+}
+
+/// What a confirmation creates from its change's actions, besides the new order version.
+struct Owned<'a> {
+    /// The claim of the claim items (`claimItems[0].claim_id`).
+    claim_id: &'a str,
+    /// The return of the return items, updated to `requested` when it has some.
+    return_id: Option<&'a str>,
+    write_offs: Vec<WriteOff>,
+    returns: Vec<ReturnAction>,
+    /// The workflow's own event (`order.return_requested`, `order.claim_created`).
+    event: (&'static str, Value),
+}
+
+/// The common part of `confirmReturnRequestWorkflow` and `confirmClaimRequestWorkflow` past
+/// their refusals, with no shipping method and no added item: the preview (the answer's
+/// `order_preview`, worked out before anything is written), the claim items and the return
+/// items made from the actions (each with the action's item, quantity, note and `metadata` or
+/// `{}`), the return `requested` (`updateReturnsStep`) when it got items, the change confirmed
+/// and its actions applied (`confirmOrderChange`: the new order version of
+/// `applyOrderChanges_`, the claimed quantities added to `written_off_quantity` and the
+/// returned ones to `return_requested_quantity`), the workflow's event, then
+/// `createOrUpdateOrderPaymentCollectionWorkflow` ([`plan_collection`]).
+///
+/// `rows` are the change's live actions, every one of them in `owned`. Returns the preview once
+/// written; `None` (nothing written) for anything not ported: a preview or a version the core
+/// does not build ([`preview_with`], [`versioned_with`]), a payment collection branch not
+/// checked.
+async fn confirm_owned(
+    state: &Shared,
+    order_id: &str,
+    change: &Change,
+    rows: &[Value],
+    owned: Owned<'_>,
+    confirmed_by: &str,
+) -> Result<Option<Obj>, sqlx::Error> {
+    let Some(events) = state.events.as_ref() else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let Some(order) = order_state(db, order_id).await? else {
+        return Ok(None);
+    };
+    if change.version != order.version + 1 || rows.len() != owned.write_offs.len() + owned.returns.len()
+    {
+        return Ok(None);
+    }
+    let Some(preview) = preview_with(db, order_id, change, rows).await? else {
+        return Ok(None);
+    };
+    let Some(current) = versioned_with(state, order_id, order.version, Some(&change.id)).await?
+    else {
+        return Ok(None);
+    };
+    let Some(totals) = preview.get("summary").and_then(Value::as_object).cloned() else {
+        return Ok(None);
+    };
+    let Some(collection) = plan_collection(db, order_id, &preview).await? else {
+        return Ok(None);
+    };
+    // `applyOrderChanges_` lists the order with its `summary`: the order module's formatter
+    // hands back the summary row's `totals` object itself, which `decorateCartTotals` rewrites
+    // with the order's pending difference before this change (the total less the requested
+    // return totals); the ORM writes that back to the current version's summary
+    // (`order.order-summary.updated`) when it changed. Seen on Medusa 2.23.1,
+    // `scenarios/claims-confirm.json` (a claim confirmed on an order with a return requested).
+    let Some(before) = preview_with(db, order_id, change, &[]).await? else {
+        return Ok(None);
+    };
+    let Some((old_pending, old_text)) = pending_of(&before) else {
+        return Ok(None);
+    };
+    let (summary_id, mut old_totals): (String, Value) = sqlx::query_as(
+        "select id, totals from order_summary where order_id = $1 and version = $2 \
+         and deleted_at is null",
+    )
+    .bind(order_id)
+    .bind(order.version)
+    .fetch_one(db)
+    .await?;
+    let Some(stored) = old_totals
+        .get("pending_difference")
+        .filter(|v| v.is_number())
+        .and_then(|v| Dec::parse(&v.to_string()))
+    else {
+        return Ok(None);
+    };
+    let rewritten = if stored.le(&old_pending) && old_pending.le(&stored) {
+        None
+    } else {
+        let (Some(totals), Ok(number)) = (
+            old_totals.as_object_mut(),
+            serde_json::from_str::<Value>(&old_text),
+        ) else {
+            return Ok(None);
+        };
+        totals.insert("pending_difference".into(), number);
+        totals.insert("raw_pending_difference".into(), raw_text(&old_text));
+        Some((summary_id, old_totals))
+    };
+    // The new version's items: every action's quantity added to its item's counter (the
+    // preview validated them in this order).
+    let known = |id: &str| current.items.iter().any(|i| i.line_item_id == id);
+    if owned.returns.iter().any(|a| !known(&a.item_id))
+        || owned.write_offs.iter().any(|a| !known(&a.item_id))
+    {
+        return Ok(None);
+    }
+    let items: Vec<NewItem> = current
+        .items
+        .iter()
+        .map(|item| {
+            let returned: i64 = owned
+                .returns
+                .iter()
+                .filter(|a| a.item_id == item.line_item_id)
+                .map(|a| a.quantity)
+                .sum();
+            let written_off: i64 = owned
+                .write_offs
+                .iter()
+                .filter(|a| a.item_id == item.line_item_id)
+                .map(|a| a.quantity)
+                .sum();
+            NewItem {
+                item,
+                return_requested: item.return_requested + returned,
+                written_off: item.written_off + written_off,
+            }
+        })
+        .collect();
+    let return_id = match (owned.return_id, owned.returns.is_empty()) {
+        (_, true) => None,
+        (Some(id), false) => Some(id),
+        (None, false) => return Ok(None),
+    };
+
+    let at = crate::admin::writes::now();
+    let mut tx = db.begin().await?;
+    let mut claim_items = Vec::new();
+    for a in &owned.write_offs {
+        let id = new_id("claitem");
+        let q = a.quantity.to_string();
+        sqlx::query(
+            "insert into order_claim_item (id, claim_id, item_id, is_additional_item, reason, \
+               quantity, raw_quantity, note, metadata, created_at, updated_at) \
+             values ($1, $2, $3, false, $4::claim_reason_enum, $5::numeric, $6, $7, $8, $9, $9)",
+        )
+        .bind(&id)
+        .bind(owned.claim_id)
+        .bind(&a.item_id)
+        .bind(&a.reason)
+        .bind(&q)
+        .bind(raw_text(&q))
+        .bind(&a.note)
+        .bind(&a.metadata)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+        claim_items.push(id);
+    }
+    let mut return_items = Vec::new();
+    if let Some(return_id) = return_id {
+        for a in &owned.returns {
+            let id = new_id("retitem");
+            let q = a.quantity.to_string();
+            sqlx::query(
+                "insert into return_item (id, return_id, reason_id, item_id, quantity, \
+                   raw_quantity, note, metadata, created_at, updated_at) \
+                 values ($1, $2, $3, $4, $5::numeric, $6, $7, $8, $9, $9)",
+            )
+            .bind(&id)
+            .bind(return_id)
+            .bind(&a.reason_id)
+            .bind(&a.item_id)
+            .bind(&q)
+            .bind(raw_text(&q))
+            .bind(&a.note)
+            .bind(&a.metadata)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+            return_items.push(id);
+        }
+        sqlx::query(
+            "update \"return\" set status = 'requested', requested_at = $2, updated_at = $2 \
+             where id = $1",
+        )
+        .bind(return_id)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "update order_change set status = 'confirmed', confirmed_at = $2, confirmed_by = $3, \
+           updated_at = $2 where id = $1",
+    )
+    .bind(&change.id)
+    .bind(at)
+    .bind(confirmed_by)
+    .execute(&mut *tx)
+    .await?;
+    let action_ids: Vec<String> = rows
+        .iter()
+        .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    sqlx::query(
+        "update order_change_action set applied = true, updated_at = $2 where id = any($1)",
+    )
+    .bind(&action_ids)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    if let Some((id, totals)) = &rewritten {
+        sqlx::query("update order_summary set totals = $2, updated_at = $3 where id = $1")
+            .bind(id)
+            .bind(totals)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let (item_ids, shipping_ids, summary_id) =
+        write_version(&mut tx, order_id, &current, &items, &totals, at).await?;
+    let written = write_collection(&mut tx, order_id, &collection, at).await?;
+    tx.commit().await?;
+
+    let mut group = Group::default();
+    for id in &claim_items {
+        group.module("order.order-claim-item.created", ("order", "order_claim_item"), "created", id);
+    }
+    for id in &return_items {
+        group.module("order.return-item.created", ("order", "return_item"), "created", id);
+    }
+    if let Some(return_id) = return_id {
+        group.module("order.return.updated", ("order", "return"), "updated", return_id);
+    }
+    group.module("order.order-change.updated", CHANGE_EVENT, "updated", &change.id);
+    for id in &action_ids {
+        group.module("order.order-change-action.updated", ACTION_EVENT, "updated", id);
+    }
+    for id in &item_ids {
+        group.module("order.order-item.created", ("order", "order_item"), "created", id);
+    }
+    for id in &shipping_ids {
+        group.module("order.order-shipping.created", ("order", "order_shipping"), "created", id);
+    }
+    group.module("order.order-summary.created", ("order", "order_summary"), "created", &summary_id);
+    if let Some((id, _)) = &rewritten {
+        group.module("order.order-summary.updated", ("order", "order_summary"), "updated", id);
+    }
+    group.module("order.order.updated", ("order", "order"), "updated", order_id);
+    let (name, data) = owned.event;
+    group.workflow(name, data);
+    collection_events(&mut group, &collection, &written);
+    if let Err(e) = events.emit(group.events).await {
+        eprintln!(
+            "rustdusa: order change {} confirmed, but its events were not published: {e}",
+            change.id
+        );
+    }
+    Ok(Some(preview))
+}
+
 /// `confirmReturnRequestWorkflow` past its refusals, for the return's one active change, a
 /// `return_request` holding only `RETURN_ITEM` actions (at least one) and no shipping method:
-/// the preview (the answer's `order_preview`, worked out before anything is written), the return
-/// items (`createReturnItemsFromActionsStep`: the action's item, quantity, reason, note, and
-/// `metadata` or `{}`), the return `requested` (`updateReturnsStep`), the change confirmed and
-/// its actions applied (`confirmOrderChange`: the new order version of
-/// `applyOrderChanges_`), `order.return_requested`, then
-/// `createOrUpdateOrderPaymentCollectionWorkflow` ([`collection_plan`]).
+/// [`confirm_owned`] with the return items and `order.return_requested`.
 ///
-/// Returns the preview once written; `None` (nothing written) for anything not ported: a
-/// preview or a version the core does not build ([`preview_with`], [`versioned_with`]), another
-/// action, an action already applied, a payment collection branch not checked.
+/// Returns the preview once written; `None` (nothing written) for anything not ported: another
+/// action, an action already applied, and what [`confirm_owned`] declines.
 pub async fn confirm_return_request(
     state: &Shared,
     return_id: &str,
@@ -2291,9 +2767,6 @@ pub async fn confirm_return_request(
     change_id: &str,
     confirmed_by: &str,
 ) -> Result<Option<Obj>, sqlx::Error> {
-    let Some(events) = state.events.as_ref() else {
-        return Ok(None);
-    };
     let db = &state.db;
     let Some(change) = find(db, change_id).await? else {
         return Ok(None);
@@ -2309,7 +2782,7 @@ pub async fn confirm_return_request(
         return Ok(None);
     }
     let rows = live_actions(db, change_id).await?;
-    let Some(actions) = rows
+    let Some(returns) = rows
         .iter()
         .map(|r| return_action(r, return_id, change.version))
         .collect::<Option<Vec<_>>>()
@@ -2317,221 +2790,100 @@ pub async fn confirm_return_request(
     else {
         return Ok(None);
     };
-    let Some(order) = order_state(db, order_id).await? else {
-        return Ok(None);
+    let owned = Owned {
+        claim_id: "",
+        return_id: Some(return_id),
+        write_offs: Vec::new(),
+        returns,
+        event: (
+            "order.return_requested",
+            json!({ "order_id": order_id, "return_id": return_id }),
+        ),
     };
-    if change.version != order.version + 1 {
+    confirm_owned(state, order_id, &change, &rows, owned, confirmed_by).await
+}
+
+/// What [`confirm_claim_request`] did.
+pub enum ClaimConfirmed {
+    /// Confirmed: the preview worked out before the writes (the answer's `order_preview`).
+    Done(Obj),
+    /// `confirmIfClaimItemsArePresent`'s `400 invalid_data` message: a change with no claim item
+    /// and no return item (after the preview, before anything is written).
+    Refused(String),
+}
+
+/// `confirmClaimRequestWorkflow` past its refusals, for the claim's one active change (the
+/// order's only one), of type `claim`, whose actions are `WRITE_OFF_ITEM`s of the claim (claim
+/// items) and `RETURN_ITEM`s of the claim's return (inbound items), none applied: [`confirm_owned`]
+/// with the claim items (`reason` the details', not an additional item), the return items, and
+/// `order.claim_created`. With no shipping method there is no reservation and no return
+/// fulfillment; with no `ITEM_ADD` no additional item.
+///
+/// `None` (nothing written) for anything not ported: an added item or a shipping method, an
+/// action of another owner, more than one claim item (the claim reader reads them with no
+/// `ORDER BY`), and what [`confirm_owned`] declines.
+pub async fn confirm_claim_request(
+    state: &Shared,
+    claim_id: &str,
+    return_id: Option<&str>,
+    change: &Change,
+    confirmed_by: &str,
+) -> Result<Option<ClaimConfirmed>, sqlx::Error> {
+    let db = &state.db;
+    let order_id = change.order_id.as_str();
+    if change.change_type.as_deref() != Some("claim")
+        || change.row.get("claim_id").and_then(Value::as_str) != Some(claim_id)
+        || !matches!(
+            change.row.get("status").and_then(Value::as_str),
+            Some("pending" | "requested")
+        )
+    {
         return Ok(None);
     }
-    let Some(preview) = preview_with(db, order_id, &change, &rows).await? else {
+    let rows = live_actions(db, &change.id).await?;
+    let mut write_offs = Vec::new();
+    let mut returns = Vec::new();
+    for row in &rows {
+        match row.get("action").and_then(Value::as_str) {
+            Some("WRITE_OFF_ITEM") => match write_off_action(row, claim_id, change.version) {
+                Some(a) => write_offs.push(a),
+                None => return Ok(None),
+            },
+            Some("RETURN_ITEM") => {
+                let Some(a) = return_id.and_then(|r| return_action(row, r, change.version)) else {
+                    return Ok(None);
+                };
+                if row.get("claim_id").and_then(Value::as_str) != Some(claim_id) {
+                    return Ok(None);
+                }
+                returns.push(a);
+            }
+            _ => return Ok(None),
+        }
+    }
+    if write_offs.len() > 1 {
         return Ok(None);
-    };
-    let Some(current) = versioned_with(state, order_id, order.version, Some(change_id)).await?
-    else {
-        return Ok(None);
-    };
-    let Some(totals) = preview.get("summary").and_then(Value::as_object).cloned() else {
-        return Ok(None);
-    };
-    // `getOrderPendingAmountStep` reads the order's `summary` through the query, which
-    // `decorateCartTotals` rewrites: the new total less the items' requested return totals less
-    // the transactions (none here). A difference within the currency's epsilon would be `0`:
-    // only whole amounts are taken.
-    let Some(total) = preview.get("raw_total").and_then(raw_value) else {
-        return Ok(None);
-    };
-    let mut pending = total;
-    for item in preview.get("items").and_then(Value::as_array).into_iter().flatten() {
-        let Some(requested) = item.get("raw_return_requested_total").and_then(raw_value) else {
+    }
+    if rows.is_empty() {
+        // The preview runs first; then both item steps create nothing and the check throws.
+        if state.events.is_none() || preview_with(db, order_id, change, &rows).await?.is_none() {
             return Ok(None);
-        };
-        pending = pending.sub(&requested);
+        }
+        return Ok(Some(ClaimConfirmed::Refused(
+            "Order claim request should have at least 1 item".to_owned(),
+        )));
     }
-    if pending.to_raw().is_none_or(|t| t.contains('.')) {
-        return Ok(None);
-    }
-    let Some(plan) = collection_plan(db, order_id, &pending).await? else {
-        return Ok(None);
+    let owned = Owned {
+        claim_id,
+        return_id,
+        write_offs,
+        returns,
+        event: (
+            "order.claim_created",
+            json!({ "order_id": order_id, "claim_id": claim_id }),
+        ),
     };
-    let pending_text = pending.to_raw();
-    let currency: String =
-        sqlx::query_scalar("select currency_code from \"order\" where id = $1")
-            .bind(order_id)
-            .fetch_one(db)
-            .await?;
-    let currency = currency.to_lowercase();
-    if matches!(plan, CollectionPlan::Create { .. })
-        && (pending_text.is_none() || !crate::admin::payment_writes::currency_ok(&currency))
-    {
-        return Ok(None);
-    }
-    // The new version's items: every action's quantity added to its item's requested quantity
-    // (the preview validated them in this order).
-    let mut items = Vec::new();
-    for item in &current.items {
-        let added: i64 = actions
-            .iter()
-            .filter(|a| a.item_id == item.line_item_id)
-            .map(|a| a.quantity)
-            .sum();
-        items.push(NewItem {
-            item,
-            return_requested: item.return_requested + added,
-        });
-    }
-    if actions
-        .iter()
-        .any(|a| !current.items.iter().any(|i| i.line_item_id == a.item_id))
-    {
-        return Ok(None);
-    }
-
-    let at = crate::admin::writes::now();
-    let mut tx = db.begin().await?;
-    let mut return_items = Vec::new();
-    for a in &actions {
-        let id = new_id("retitem");
-        let q = a.quantity.to_string();
-        sqlx::query(
-            "insert into return_item (id, return_id, reason_id, item_id, quantity, raw_quantity, \
-               note, metadata, created_at, updated_at) \
-             values ($1, $2, $3, $4, $5::numeric, $6, $7, $8, $9, $9)",
-        )
-        .bind(&id)
-        .bind(return_id)
-        .bind(&a.reason_id)
-        .bind(&a.item_id)
-        .bind(&q)
-        .bind(raw_text(&q))
-        .bind(&a.note)
-        .bind(&a.metadata)
-        .bind(at)
-        .execute(&mut *tx)
-        .await?;
-        return_items.push(id);
-    }
-    sqlx::query(
-        "update \"return\" set status = 'requested', requested_at = $2, updated_at = $2 \
-         where id = $1",
-    )
-    .bind(return_id)
-    .bind(at)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "update order_change set status = 'confirmed', confirmed_at = $2, confirmed_by = $3, \
-           updated_at = $2 where id = $1",
-    )
-    .bind(change_id)
-    .bind(at)
-    .bind(confirmed_by)
-    .execute(&mut *tx)
-    .await?;
-    let action_ids: Vec<String> = actions.iter().map(|a| a.id.clone()).collect();
-    sqlx::query(
-        "update order_change_action set applied = true, updated_at = $2 where id = any($1)",
-    )
-    .bind(&action_ids)
-    .bind(at)
-    .execute(&mut *tx)
-    .await?;
-    let (item_ids, shipping_ids, summary_id) =
-        write_version(&mut tx, order_id, &current, &items, &totals, at).await?;
-    let mut created_collection = None;
-    let mut canceled_payments: Vec<String> = Vec::new();
-    if let CollectionPlan::Create { cancel } = &plan {
-        if let Some(old) = cancel {
-            sqlx::query(
-                "update payment_collection set status = 'canceled', updated_at = $2 where id = $1",
-            )
-            .bind(old)
-            .bind(at)
-            .execute(&mut *tx)
-            .await?;
-            // `cancelPaymentStep` on the collection's payments not captured (the system
-            // provider's `cancelPayment` hands its data back unchanged).
-            canceled_payments = sqlx::query_scalar(
-                "update payment set canceled_at = $2, updated_at = $2 \
-                 where payment_collection_id = $1 and captured_at is null and canceled_at is null \
-                   and deleted_at is null returning id",
-            )
-            .bind(old)
-            .bind(at)
-            .fetch_all(&mut *tx)
-            .await?;
-        }
-        let amount = pending_text.clone().unwrap_or_default();
-        let id = new_id("pay_col");
-        let link = new_id(crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION.prefix);
-        sqlx::query(
-            "insert into payment_collection (id, currency_code, amount, raw_amount, status, \
-               created_at, updated_at) values ($1, $2, $3::numeric, $4, 'not_paid', $5, $5)",
-        )
-        .bind(&id)
-        .bind(&currency)
-        .bind(&amount)
-        .bind(raw_text(&amount))
-        .bind(at)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "insert into order_payment_collection (id, order_id, payment_collection_id) \
-             values ($1, $2, $3)",
-        )
-        .bind(&link)
-        .bind(order_id)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
-        created_collection = Some((id, link));
-    }
-    tx.commit().await?;
-
-    let mut group = Group::default();
-    for id in &return_items {
-        group.module("order.return-item.created", ("order", "return_item"), "created", id);
-    }
-    group.module("order.return.updated", ("order", "return"), "updated", return_id);
-    group.module("order.order-change.updated", CHANGE_EVENT, "updated", change_id);
-    for id in &action_ids {
-        group.module("order.order-change-action.updated", ACTION_EVENT, "updated", id);
-    }
-    for id in &item_ids {
-        group.module("order.order-item.created", ("order", "order_item"), "created", id);
-    }
-    for id in &shipping_ids {
-        group.module("order.order-shipping.created", ("order", "order_shipping"), "created", id);
-    }
-    group.module("order.order-summary.created", ("order", "order_summary"), "created", &summary_id);
-    group.module("order.order.updated", ("order", "order"), "updated", order_id);
-    group.workflow(
-        "order.return_requested",
-        json!({ "order_id": order_id, "return_id": return_id }),
-    );
-    if let CollectionPlan::Create { cancel } = &plan {
-        if let Some(old) = cancel {
-            group.module(
-                "payment.payment-collection.updated",
-                ("payment", "payment_collection"),
-                "updated",
-                old,
-            );
-        }
-        for id in &canceled_payments {
-            group.module("payment.payment.updated", ("payment", "payment"), "updated", id);
-        }
-        if let Some((id, link)) = &created_collection {
-            group.module(
-                "payment.payment-collection.created",
-                ("payment", "payment_collection"),
-                "created",
-                id,
-            );
-            group.link(&crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION, link);
-        }
-    }
-    if let Err(e) = events.emit(group.events).await {
-        eprintln!("rustdusa: return {return_id} requested, but its events were not published: {e}");
-    }
-    Ok(Some(preview))
+    Ok(confirm_owned(state, order_id, change, &rows, owned, confirmed_by)
+        .await?
+        .map(ClaimConfirmed::Done))
 }

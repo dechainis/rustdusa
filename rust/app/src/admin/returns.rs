@@ -207,7 +207,7 @@ pub(super) async fn fetch_return(
 /// [`fetch_return`] past its check, for a return of a claim or an exchange just requested with no
 /// refund amount (its key written at its place among the defaults, the other left out: seen on
 /// Medusa 2.23.1, `scenarios/order-changes-core.json`).
-async fn fetch_checked_return(
+pub(super) async fn fetch_checked_return(
     db: &sqlx::PgPool,
     id: &str,
     order_id: &str,

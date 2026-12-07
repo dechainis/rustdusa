@@ -94,9 +94,50 @@ const UNCHECKED: &str = "select exists (select 1 from order_claim c \
      left join \"order\" o on o.id = c.order_id and o.deleted_at is null \
      where c.id = any($1) and (c.refund_amount is not null or o.id is null))";
 
+/// The query without its `status` filter, and whether it had one. The validator takes `status`
+/// (a string or a list of strings) but `OrderClaim` has no such column: the query fails, `500
+/// unknown_error` (recorded case `zzzzzzzzz-list-filters-053-claims-status`). `None` for a
+/// `status` written another way (an object, which the validator refuses).
+fn without_status(query: Option<&str>) -> Option<(String, bool)> {
+    let mut found = false;
+    let mut rest = Vec::new();
+    for p in query.unwrap_or("").split('&').filter(|p| !p.is_empty()) {
+        let key = p.split('=').next().unwrap_or("");
+        if matches!(key, "status" | "status[]" | "status%5B%5D") {
+            found = true;
+        } else if key.starts_with("status") {
+            return None;
+        } else {
+            rest.push(p);
+        }
+    }
+    Some((rest.join("&"), found))
+}
+
+/// A field tree the list may be asked for when no claim matches: the answer is then the empty
+/// page whatever it names, as long as it is own columns, `*` or the item lists.
+fn listable_when_empty(node: &Node) -> bool {
+    node.fields
+        .iter()
+        .all(|f| f == "*" || COLUMNS.contains(&f.as_str()))
+        && node.children.iter().all(|(name, child)| {
+            ITEM_LISTS.contains(&name.as_str())
+                && child.fields == ["*"]
+                && child.children.iter().all(|(reason, leaf)| {
+                    name == "claim_items"
+                        && reason == "reason"
+                        && leaf.fields == ["*"]
+                        && leaf.children.is_empty()
+                })
+        })
+}
+
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
+    let Some((query, status)) = without_status(req.uri().query()) else {
+        return or_forward(&state, req, "admin claims", Ok(None)).await;
+    };
     // Filters and `order` as `crate::query_filters` takes them for this route.
-    let parsed = crate::query_filters::parse(req.uri().query()).and_then(|mut q| {
+    let parsed = crate::query_filters::parse(Some(&query)).and_then(|mut q| {
         let spec = crate::query_filters::spec(LIST_CONFIG)?;
         let list = crate::query_filters::list_query(
             &mut q,
@@ -106,45 +147,71 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
             15,
             1,
         )?;
-        let node = &list.2;
-        (q.is_empty() && own_columns(node) && node.children.is_empty()).then_some(list)
+        (q.is_empty() && listable_when_empty(&list.2)).then_some(list)
     });
     let answer = match parsed {
-        Some((page, order, node, filters)) if admin_user(&state, req.headers()).await.is_some() => async {
-            let db = &state.db;
-            let Some((ids, count)) = crate::query_filters::page_ids(
-                db,
-                "order_claim",
-                "t.deleted_at is null",
-                &[],
-                &filters,
-                order.as_ref(),
-                &page,
-            )
-            .await?
-            else {
-                return Ok(None);
-            };
-            if sqlx::query_scalar::<_, bool>(UNCHECKED)
-                .bind(&ids)
-                .fetch_one(db)
-                .await?
-            {
-                return Ok(None);
-            }
-            let Some(rows) = Graph::new(db, "order").fetch("OrderClaim", &ids, &node).await?
-            else {
-                return Ok(None);
-            };
-            Ok(reply(
-                StatusCode::OK,
-                json!({ "claims": rows, "count": count, "offset": page.offset, "limit": page.limit }),
-            ))
+        Some(_) if status && admin_user(&state, req.headers()).await.is_some() => {
+            Ok(Some(unknown_error()))
         }
-        .await,
+        Some((page, order, node, filters))
+            if !status && admin_user(&state, req.headers()).await.is_some() =>
+        {
+            async {
+                let db = &state.db;
+                let Some((ids, count)) = crate::query_filters::page_ids(
+                    db,
+                    "order_claim",
+                    "t.deleted_at is null",
+                    &[],
+                    &filters,
+                    order.as_ref(),
+                    &page,
+                )
+                .await?
+                else {
+                    return Ok(None);
+                };
+                // With no claim on the page, the fields only had to pass the validator.
+                if !ids.is_empty() && !(own_columns(&node) && node.children.is_empty()) {
+                    return Ok(None);
+                }
+                if sqlx::query_scalar::<_, bool>(UNCHECKED)
+                    .bind(&ids)
+                    .fetch_one(db)
+                    .await?
+                {
+                    return Ok(None);
+                }
+                let rows = if ids.is_empty() {
+                    Vec::new()
+                } else {
+                    let Some(rows) =
+                        Graph::new(db, "order").fetch("OrderClaim", &ids, &node).await?
+                    else {
+                        return Ok(None);
+                    };
+                    rows
+                };
+                Ok(reply(
+                    StatusCode::OK,
+                    json!({ "claims": rows, "count": count, "offset": page.offset, "limit": page.limit }),
+                ))
+            }
+            .await
+        }
         _ => Ok(None),
     };
     or_forward(&state, req, "admin claims", answer).await
+}
+
+/// A field tree the retrieve answers only with its 404: own columns and the order's id (the
+/// claim's relation to its order, which the query would read for a claim that exists; recorded
+/// case `zzzzzzzz-claims-009-one-missing-order-fields`).
+fn missing_only(node: &Node) -> bool {
+    own_columns(node)
+        && node.children.iter().all(|(name, child)| {
+            name == "order" && child.fields == ["id"] && child.children.is_empty()
+        })
 }
 
 /// `GET /admin/claims/:id`.
@@ -155,7 +222,7 @@ pub async fn one(
 ) -> Response {
     let node = plain_query(req.uri().query()).and_then(|mut q| {
         let node = take_fields(&mut q, RETRIEVE_CONFIG);
-        (q.is_empty() && retrievable(&node)).then_some(node)
+        (q.is_empty() && (retrievable(&node) || missing_only(&node))).then_some(node)
     });
     let answer = match node {
         Some(node) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
@@ -177,6 +244,9 @@ async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
             "Claim with id: {id} was not found"
         ))));
     };
+    if !retrievable(node) {
+        return Ok(None);
+    }
     Ok(fetch_claim(db, id, &order_id, node)
         .await?
         .and_then(|claim| reply(StatusCode::OK, json!({ "claim": claim }))))
@@ -940,8 +1010,8 @@ pub async fn outbound_shipping_action(
     action_route(state, ids, req, post, Route::ShippingAction).await
 }
 
-/// `POST /admin/claims/:id/request` (`confirmClaimRequestWorkflow`: only its refusals) and
-/// `DELETE` (`cancelBeginOrderClaimWorkflow`).
+/// `POST /admin/claims/:id/request` (`confirmClaimRequestWorkflow`: [`confirm_request`], else
+/// its refusals) and `DELETE` (`cancelBeginOrderClaimWorkflow`).
 // ported: POST, DELETE
 pub async fn request(
     State(state): State<Shared>,
@@ -949,7 +1019,18 @@ pub async fn request(
     req: Request<Body>,
 ) -> Response {
     if req.method() == Method::POST {
-        return guarded(state, req, id, None, Schema::Any, Route::Guarded).await;
+        return crate::auth_routes::with_body(
+            state,
+            req,
+            "admin confirm claim request",
+            move |s, p, b| async move {
+                match confirm_request(&s, &p, &b, &id).await? {
+                    Some(res) => Ok(Some(res)),
+                    None => refuse(&s, &p, &b, &id, None, Schema::Any, Route::Guarded).await,
+                }
+            },
+        )
+        .await;
     }
     if req.method() != Method::DELETE {
         return state.upstream.forward(req).await;
@@ -961,6 +1042,83 @@ pub async fn request(
         |s, p, b| async move { cancel_request(&s, &p, &b, &id).await },
     )
     .await
+}
+
+/// `POST /admin/claims/:id/request` past its refusals ([`order_changes::confirm_claim_request`]),
+/// then `{ order_preview, claim, return }`: the claim read again with the route's defaults
+/// (`retrieveTransformQueryConfig`), the claim's return with `defaultAdminDetailsReturnFields`
+/// (left out when the claim has none). Answered with no query string, for a claim whose change
+/// is the order's only active change ([`ready`]) and whose claim and return the readers take now
+/// (a return with no refund amount); anything else goes to the refusals, then to Medusa.
+async fn confirm_request(state: &Shared, parts: &Parts, body: &Bytes, id: &str) -> Answer {
+    if Schema::Any.body(parts, body).is_none() {
+        return Ok(None);
+    }
+    let Some(Ready { claim, change }) = ready(state, parts, id).await? else {
+        return Ok(None);
+    };
+    let Some(user) = admin_user(state, &parts.headers).await else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let node = orders::defaults(RETRIEVE_CONFIG);
+    if fetch_claim(db, id, &claim.order_id, &node).await?.is_none() {
+        return Ok(None);
+    }
+    if let Some(return_id) = &claim.return_id {
+        let fresh: bool = sqlx::query_scalar(
+            "select refund_amount is null from \"return\" where id = $1 and deleted_at is null",
+        )
+        .bind(return_id)
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false);
+        if !fresh {
+            return Ok(None);
+        }
+    }
+    let done = order_changes::confirm_claim_request(
+        state,
+        id,
+        claim.return_id.as_deref(),
+        &change,
+        &user.actor_id,
+    )
+    .await?;
+    let preview = match done {
+        None => return Ok(None),
+        Some(order_changes::ClaimConfirmed::Refused(message)) => return Ok(invalid(message)),
+        Some(order_changes::ClaimConfirmed::Done(preview)) => preview,
+    };
+    let answer = fetch_claim(db, id, &claim.order_id, &node).await?;
+    let ret = match &claim.return_id {
+        None => Some(None),
+        Some(return_id) => super::returns::fetch_checked_return(
+            db,
+            return_id,
+            &claim.order_id,
+            &orders::defaults(super::returns::RETRIEVE_CONFIG),
+        )
+        .await?
+        .map(Some),
+    };
+    Ok(Some(
+        answer
+            .zip(ret)
+            .and_then(|(c, r)| {
+                let mut out = Map::new();
+                out.insert("order_preview".into(), Value::Object(preview));
+                out.insert("claim".into(), c);
+                if let Some(r) = r {
+                    out.insert("return".into(), r);
+                }
+                reply(StatusCode::OK, Value::Object(out))
+            })
+            .unwrap_or_else(|| {
+                eprintln!("rustdusa: claim {id} confirmed, but its answer was declined");
+                unknown_error()
+            }),
+    ))
 }
 
 /// `cancelBeginOrderClaimWorkflow`: the claim, its order and its active change are read and

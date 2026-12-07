@@ -1,0 +1,383 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "settle_seconds": 4,
+  "steps": [
+    {
+      "name": "regions",
+      "path": "/store/regions",
+      "capture": {
+        "region": "regions.0.id"
+      }
+    },
+    {
+      "name": "products",
+      "path": "/store/products?limit=2&region_id=${region}",
+      "capture": {
+        "variant_a": "products.0.variants.0.id",
+        "variant_b": "products.1.variants.0.id"
+      }
+    },
+    {
+      "name": "create cart",
+      "method": "POST",
+      "path": "/store/carts",
+      "body": {
+        "region_id": "${region}"
+      },
+      "capture": {
+        "cart": "cart.id"
+      }
+    },
+    {
+      "name": "add item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_a}",
+        "quantity": 1
+      }
+    },
+    {
+      "name": "add second item",
+      "method": "POST",
+      "path": "/store/carts/${cart}/line-items",
+      "body": {
+        "variant_id": "${variant_b}",
+        "quantity": 2
+      }
+    },
+    {
+      "name": "email and addresses",
+      "method": "POST",
+      "path": "/store/carts/${cart}",
+      "body": {
+        "email": "checkout@example.com",
+        "shipping_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de",
+          "phone": "+49 30 000000"
+        },
+        "billing_address": {
+          "first_name": "Ana",
+          "last_name": "Paz",
+          "address_1": "Hauptstrasse 1",
+          "city": "Berlin",
+          "postal_code": "10115",
+          "country_code": "de"
+        }
+      }
+    },
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "a shipping option",
+      "path": "/admin/shipping-options?fields=id,name&order=name",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "capture": {
+        "option": "shipping_options.0.id"
+      }
+    },
+    {
+      "name": "choose a method",
+      "method": "POST",
+      "path": "/store/carts/${cart}/shipping-methods",
+      "body": {
+        "option_id": "${option}"
+      }
+    },
+    {
+      "name": "create payment collection",
+      "method": "POST",
+      "path": "/store/payment-collections",
+      "body": {
+        "cart_id": "${cart}"
+      },
+      "capture": {
+        "collection": "payment_collection.id"
+      }
+    },
+    {
+      "name": "create payment session",
+      "method": "POST",
+      "path": "/store/payment-collections/${collection}/payment-sessions",
+      "body": {
+        "provider_id": "pp_system_default"
+      }
+    },
+    {
+      "name": "complete",
+      "method": "POST",
+      "path": "/store/carts/${cart}/complete",
+      "capture": {
+        "order": "order.id",
+        "item_a": "order.items.0.id",
+        "item_b": "order.items.1.id"
+      }
+    },
+    {
+      "name": "fulfill the order",
+      "method": "POST",
+      "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          },
+          {
+            "id": "${item_b}",
+            "quantity": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "begin a claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claimA": "claim.id"
+      }
+    },
+    {
+      "name": "claim an item",
+      "method": "POST",
+      "path": "/admin/claims/${claimA}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1,
+            "reason": "production_failure",
+            "internal_note": "broken"
+          }
+        ]
+      }
+    },
+    {
+      "name": "confirm the claim: a claimed item only",
+      "method": "POST",
+      "path": "/admin/claims/${claimA}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "the confirmed claim",
+      "path": "/admin/claims/${claimA}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "confirm it again: no active change",
+      "method": "POST",
+      "path": "/admin/claims/${claimA}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "the order after the first claim",
+      "path": "/admin/orders/${order}?fields=id,version,status",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a second claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "replace",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claimB": "claim.id"
+      }
+    },
+    {
+      "name": "claim an item of the second",
+      "method": "POST",
+      "path": "/admin/claims/${claimB}/claim-items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1,
+            "reason": "wrong_item"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an inbound item of the second",
+      "method": "POST",
+      "path": "/admin/claims/${claimB}/inbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_b}",
+            "quantity": 1
+          }
+        ]
+      },
+      "capture": {
+        "returnB": "return.id"
+      }
+    },
+    {
+      "name": "confirm the second claim: claimed and returned items, no body",
+      "method": "POST",
+      "path": "/admin/claims/${claimB}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the second claim",
+      "path": "/admin/claims/${claimB}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the second claim's return",
+      "path": "/admin/returns/${returnB}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a third claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claimC": "claim.id"
+      }
+    },
+    {
+      "name": "confirm the third claim with no items",
+      "method": "POST",
+      "path": "/admin/claims/${claimC}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "cancel the third request",
+      "method": "DELETE",
+      "path": "/admin/claims/${claimC}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "begin a fourth claim",
+      "method": "POST",
+      "path": "/admin/claims",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type": "refund",
+        "order_id": "${order}"
+      },
+      "capture": {
+        "claimD": "claim.id"
+      }
+    },
+    {
+      "name": "an inbound item of the fourth",
+      "method": "POST",
+      "path": "/admin/claims/${claimD}/inbound/items",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "items": [
+          {
+            "id": "${item_a}",
+            "quantity": 1
+          }
+        ]
+      },
+      "capture": {
+        "returnD": "return.id"
+      }
+    },
+    {
+      "name": "confirm the fourth claim: a returned item only",
+      "method": "POST",
+      "path": "/admin/claims/${claimD}/request",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {}
+    },
+    {
+      "name": "the fourth claim",
+      "path": "/admin/claims/${claimD}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "the claims at the end",
+      "path": "/admin/claims?fields=id,type,return_id,display_id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    }
+  ]
+}
