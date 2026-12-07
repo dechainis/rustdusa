@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { ExecArgs } from "@medusajs/framework/types"
 import { MedusaModule } from "@medusajs/framework/modules-sdk"
+import { MedusaWorkflow } from "@medusajs/framework/workflows-sdk"
 import {
   ContainerRegistrationKeys,
   DmlEntity,
@@ -27,6 +28,10 @@ import {
 // - `search`: whether the search module is installed and the indexes its options define.
 // - `translatable_entities`: `DmlEntity.getTranslatableEntities()` (the fields each model marks
 //   `.translatable()`), what the translation module compares its settings against.
+// - `workflows`: the ids registered with `MedusaWorkflow` (sorted), the workflows
+//   `POST /admin/workflows-executions/:workflow_id/run` can run: core-flows, the project's and the
+//   plugins' `workflows` folders. `medusa exec` skips only the API routes and (in server mode) the
+//   jobs, and no route or job of Medusa 2.23.1 defines a workflow of its own.
 //
 //   CONFIG_OUT=../rust/app/medusa-config.json npx medusa exec ./src/scripts/dump-config.ts
 export default async function dumpConfig({ container }: ExecArgs) {
@@ -87,10 +92,12 @@ export default async function dumpConfig({ container }: ExecArgs) {
     modules: MedusaModule.getModuleKeys(),
     search,
     translatable_entities,
+    workflows: Object.keys(MedusaWorkflow.workflows).sort(),
   }
   writeFileSync(out, JSON.stringify(body, null, 1) + "\n")
   console.log(
     `config: ${flag_definitions.length} flags, ${plugins.length} plugins, ` +
-      `${body.modules.length} modules, ${translatable_entities.length} translatable entities -> ${out}`
+      `${body.modules.length} modules, ${translatable_entities.length} translatable entities, ` +
+      `${body.workflows.length} workflows -> ${out}`
   )
 }

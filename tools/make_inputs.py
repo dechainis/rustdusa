@@ -3942,3 +3942,51 @@ write("zzzzzzzzz-files.jsonl", [
      MFA, {"format": "xml"}),
     ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
 ])
+
+# --- Batch 8: workflow engine routes (rust/app/src/admin/workflow_executions.rs,
+# workflow_execution_writes.rs) ---------------------------------------------------------------------
+# The fixture's one execution (complete-cart), read with its timestamps (Node reads the
+# `timestamp without time zone` columns in its local time zone) and through the list filters; the
+# lists are pinned to its transaction id, as files recorded before this one may leave other
+# executions. `run` of a workflow id Medusa does not register (404) and the validators' 400s of
+# `run` and `steps/*`; running a registered workflow and the event streams (`subscribe`, which
+# never end) are not recorded: the streams are checked by tools/workflows-check.sh. Named
+# zzzzzzzzzz- to record after every other file. Nothing here writes.
+WF_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+WF_ID = sql("select id from workflow_execution where workflow_id = 'complete-cart' order by created_at limit 1")
+WF_TX = sql("select transaction_id from workflow_execution where id = '%s'" % WF_ID)
+we = "/admin/workflows-executions"
+write("zzzzzzzzzz-workflows.jsonl", [
+    ("execution timestamps", "GET", f"{we}/{WF_ID}?fields=id,created_at,updated_at,deleted_at", WF_ADMIN, None),
+    ("execution by workflow timestamps", "GET", f"{we}/complete-cart/{WF_TX}?fields=state,updated_at",
+     WF_ADMIN, None),
+    ("list by transaction", "GET", f"{we}?transaction_id={WF_TX}", WF_ADMIN, None),
+    ("list by workflow and transaction", "GET",
+     f"{we}?workflow_id=complete-cart&transaction_id={WF_TX}&fields=id,state,created_at", WF_ADMIN, None),
+    ("list by state", "GET", f"{we}?state=done&transaction_id={WF_TX}&fields=id,workflow_id", WF_ADMIN, None),
+    ("list by workflow ids", "GET",
+     f"{we}?workflow_id[]=nope&workflow_id[]=complete-cart&transaction_id={WF_TX}&fields=id", WF_ADMIN, None),
+    ("list by repeated state", "GET", f"{we}?state=failed&state=done&transaction_id={WF_TX}&fields=id",
+     WF_ADMIN, None),
+    ("list no match", "GET", f"{we}?state=nope&fields=id,state", WF_ADMIN, None),
+    ("list page past the match", "GET", f"{we}?transaction_id={WF_TX}&offset=1&limit=5&fields=id", WF_ADMIN, None),
+    ("list q", "GET", f"{we}?q=complete&transaction_id={WF_TX}&fields=id", WF_ADMIN, None),
+    ("list order", "GET", f"{we}?order=-workflow_id&transaction_id={WF_TX}&fields=id", WF_ADMIN, None),
+    ("list created at", "GET", f"{we}?created_at[$gt]=2000-01-01&transaction_id={WF_TX}&fields=id",
+     WF_ADMIN, None),
+    ("list zero limit", "GET", f"{we}?limit=0&transaction_id={WF_TX}&fields=id", WF_ADMIN, None),
+    ("list unknown key", "GET", f"{we}?nope=1&fields=id", WF_ADMIN, None),
+    ("run unknown with transaction", "POST", f"{we}/no-such-workflow/run", WF_ADMIN,
+     {"transaction_id": "tx-zzzzzzzzzz", "input": {"a": [1, "b"]}}),
+    ("run unknown with query", "POST", f"{we}/no-such-workflow/run?fields=id", WF_ADMIN, {"input": None}),
+    ("run unknown bad transaction", "POST", f"{we}/no-such-workflow/run", WF_ADMIN, {"transaction_id": 5}),
+    ("run unknown key", "POST", f"{we}/no-such-workflow/run", WF_ADMIN, {"nope": 1}),
+    ("run registered bad transaction", "POST", f"{we}/delete-products/run", WF_ADMIN, {"transaction_id": []}),
+    ("run unknown no token", "POST", f"{we}/no-such-workflow/run", {}, {}),
+    ("step success missing step", "POST", f"{we}/delete-products/steps/success", WF_ADMIN,
+     {"transaction_id": "t1", "response": {"a": 1}}),
+    ("step failure wrong type", "POST", f"{we}/delete-products/steps/failure", WF_ADMIN,
+     {"transaction_id": "t1", "step_id": 2}),
+    ("step success query", "POST", f"{we}/no-such-workflow/steps/success?x=1", WF_ADMIN,
+     {"transaction_id": "t1", "step_id": "s1", "action": "invoke"}),
+])

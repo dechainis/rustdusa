@@ -79,6 +79,8 @@ fn schema(name: &str) -> &'static Object {
         "SERVICE_ZONE_CREATE" => &SERVICE_ZONE_CREATE,
         "SERVICE_ZONE_UPDATE" => &SERVICE_ZONE_UPDATE,
         "PAYMENT_CAPTURE" => &PAYMENT_CAPTURE,
+        "WORKFLOW_RUN" => &WORKFLOW_RUN,
+        "WORKFLOW_STEP" => &WORKFLOW_STEP,
         "Q_CUSTOMER" => &Q_CUSTOMER,
         "Q_USER" => &Q_USER,
         "Q_PRODUCT" => &Q_PRODUCT,

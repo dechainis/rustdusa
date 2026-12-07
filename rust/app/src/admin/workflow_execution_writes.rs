@@ -1,7 +1,11 @@
 //! `POST /admin/workflows-executions/:workflow_id/steps/success` and `.../steps/failure`
 //! (`api/admin/workflows-executions/[workflow_id]/steps/*/route.js`): the workflow engine's
-//! `setStepSuccess` / `setStepFailure` for an async step. See
-//! `rust/research/admin-return-writes.md` (last section).
+//! `setStepSuccess` / `setStepFailure` for an async step; and `POST .../:workflow_id/run`. See
+//! `rust/research/admin-return-writes.md` (last section) and `rust/research/workflows.md`.
+//!
+//! The validators' 400s of the three routes come first, from `validation::layer` (the schemas
+//! `WORKFLOW_RUN` and `WORKFLOW_STEP`); the `action` of a step body (a `z.preprocess`) is judged
+//! here.
 //!
 //! The body goes through `validateAndTransformBody(AdminCreateWorkflowsAsyncResponse)`:
 //! `{ transaction_id: string, step_id: string, response?: any, compensate_input?: any, action?:
@@ -19,17 +23,22 @@
 //! `req.scope.createScope`, which the request scope does not have), before the transaction is
 //! looked up. Both are ported.
 //!
-//! Left to Medusa: other validator errors (unknown keys, wrong types, several errors at once
-//! whose message order was not checked), any query string or cookie, `POST .../run` (whether a
-//! workflow id is registered depends on the deployment's own workflows and plugins) and
-//! `GET .../subscribe` (a server-sent event stream).
+//! The routes have no query validator: a query string is never read.
+//!
+//! `run` (`workflowEngineService.run(workflow_id, { input, transactionId, context })`): a
+//! workflow id `MedusaWorkflow` does not know answers `404 not_found Workflow with id "<id>" not
+//! found.`, before anything is written or published. The registered ids are read from
+//! `medusa-config.json` (`workflows`, dumped from the deployment by `dump-config.ts`).
+//!
+//! Left to Medusa: an `action` with other validator errors, a cookie, a path with escapes, and
+//! running a registered workflow (the workflow engine itself is not ported).
 
 use super::admin_user;
 use super::writes::{error, object_body};
-use crate::{Shared, auth_routes::with_body, medusa_http};
+use crate::{Shared, auth_routes::with_body, medusa_http, validation};
 use axum::{
     body::{Body, Bytes},
-    extract::{Request, State},
+    extract::{Path, Request, State},
     http::{StatusCode, header, request::Parts},
     response::Response,
 };
@@ -96,8 +105,12 @@ pub async fn step(State(state): State<Shared>, req: Request<Body>) -> Response {
     .await
 }
 
-async fn answer(state: &Shared, parts: &Parts, body: &Bytes) -> Result<Option<Response>, sqlx::Error> {
-    if parts.headers.contains_key(header::COOKIE) || parts.uri.query().is_some() {
+async fn answer(
+    state: &Shared,
+    parts: &Parts,
+    body: &Bytes,
+) -> Result<Option<Response>, sqlx::Error> {
+    if parts.headers.contains_key(header::COOKIE) {
         return Ok(None);
     }
     let Some(body) = object_body(parts, body) else {
@@ -116,6 +129,45 @@ async fn answer(state: &Shared, parts: &Parts, body: &Bytes) -> Result<Option<Re
             &json!({ "code": "unknown_error", "type": "unknown_error", "message": "An unknown error occurred." }),
         ),
     }))
+}
+
+/// `POST /admin/workflows-executions/:workflow_id/run`.
+pub async fn run(
+    State(state): State<Shared>,
+    Path(workflow_id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    with_body(state, req, "admin workflow run", |s, p, b| async move {
+        Ok(run_answer(&s, &p, &b, &workflow_id).await)
+    })
+    .await
+}
+
+async fn run_answer(
+    state: &Shared,
+    parts: &Parts,
+    body: &Bytes,
+    workflow_id: &str,
+) -> Option<Response> {
+    if parts.headers.contains_key(header::COOKIE) || parts.uri.path().contains('%') {
+        return None;
+    }
+    let body = object_body(parts, body)?;
+    if !matches!(
+        validation::check(&body, &validation::schemas::WORKFLOW_RUN),
+        validation::Outcome::Valid
+    ) {
+        return None;
+    }
+    if crate::config::get()?.workflow_registered(workflow_id)? {
+        return None;
+    }
+    admin_user(state, &parts.headers).await?;
+    Some(error(
+        404,
+        "not_found",
+        format!("Workflow with id \"{workflow_id}\" not found."),
+    ))
 }
 
 #[cfg(test)]
@@ -137,7 +189,9 @@ mod tests {
         );
         assert_eq!(
             of(json!({"transaction_id": "t"})),
-            Some(Outcome::Invalid("Invalid request: Field 'step_id' is required".into()))
+            Some(Outcome::Invalid(
+                "Invalid request: Field 'step_id' is required".into()
+            ))
         );
         assert_eq!(
             of(json!({"transaction_id": "t", "step_id": "s", "action": "Bogus"})),
@@ -147,10 +201,15 @@ mod tests {
             ))
         );
         assert_eq!(
-            of(json!({"transaction_id": "t", "step_id": "s", "action": "COMPENSATE", "response": 1})),
+            of(
+                json!({"transaction_id": "t", "step_id": "s", "action": "COMPENSATE", "response": 1})
+            ),
             Some(Outcome::Fails)
         );
-        assert_eq!(of(json!({"transaction_id": "t", "step_id": "s", "x": 1})), None);
+        assert_eq!(
+            of(json!({"transaction_id": "t", "step_id": "s", "x": 1})),
+            None
+        );
         assert_eq!(of(json!({"transaction_id": 5, "step_id": "s"})), None);
         assert_eq!(of(json!({"step_id": "s", "action": "x"})), None);
     }

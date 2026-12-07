@@ -922,6 +922,22 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             &PAYMENT_CAPTURE,
             Some(&Q_PAYMENT),
         ),
+        // workflow engine routes (batch 8)
+        (
+            "POST /admin/workflows-executions/:workflow_id/run",
+            &WORKFLOW_RUN,
+            None,
+        ),
+        (
+            "POST /admin/workflows-executions/:workflow_id/steps/success",
+            &WORKFLOW_STEP,
+            None,
+        ),
+        (
+            "POST /admin/workflows-executions/:workflow_id/steps/failure",
+            &WORKFLOW_STEP,
+            None,
+        ),
     ]
 };
 

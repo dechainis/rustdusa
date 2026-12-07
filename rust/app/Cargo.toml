@@ -10,7 +10,7 @@ description = "Rust front door for a Medusa v2 backend: serves ported Store API 
 axum = "0.8"
 base64 = "0.22"
 bytes = "1"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.2"

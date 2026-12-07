@@ -53,6 +53,9 @@ struct File {
     modules: Vec<String>,
     search: Search,
     translatable_entities: Vec<TranslatableEntity>,
+    /// Missing in a file written before the workflows were dumped.
+    #[serde(default)]
+    workflows: Option<Vec<String>>,
 }
 
 /// The configuration read from `RUSTDUSA_MEDUSA_CONFIG`.
@@ -64,6 +67,7 @@ pub struct Config {
     modules: Vec<String>,
     search: Search,
     translatable: Vec<TranslatableEntity>,
+    workflows: Option<Vec<String>>,
 }
 
 static CONFIG: OnceLock<Option<Config>> = OnceLock::new();
@@ -137,6 +141,7 @@ impl Config {
             modules: file.modules,
             search: file.search,
             translatable: file.translatable_entities,
+            workflows: file.workflows,
         }
     }
 
@@ -173,6 +178,12 @@ impl Config {
 
     pub fn search_indexes(&self) -> &[String] {
         &self.search.indexes
+    }
+
+    /// Whether `MedusaWorkflow.getWorkflow(id)` finds a workflow in the deployment the file was
+    /// written from; `None` when the file has no `workflows`.
+    pub fn workflow_registered(&self, id: &str) -> Option<bool> {
+        Some(self.workflows.as_ref()?.iter().any(|w| w == id))
     }
 
     /// The fields a model marks translatable, by its snake-case name (`product_variant`).

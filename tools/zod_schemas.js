@@ -75,6 +75,9 @@ const SPECS = [
   ['SERVICE_ZONE_CREATE', pick('fulfillment-sets', 'AdminCreateFulfillmentSetServiceZonesSchema')],
   ['SERVICE_ZONE_UPDATE', pick('fulfillment-sets', 'AdminUpdateFulfillmentSetServiceZonesSchema')],
   ['PAYMENT_CAPTURE', pick('payments', 'AdminCreatePaymentCapture')],
+  // Workflow engine routes (batch 8).
+  ['WORKFLOW_RUN', pick('workflows-executions', 'AdminCreateWorkflowsRun')],
+  ['WORKFLOW_STEP', pick('workflows-executions', 'AdminCreateWorkflowsAsyncResponse')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
