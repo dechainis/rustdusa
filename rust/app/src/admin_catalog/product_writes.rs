@@ -49,9 +49,12 @@
 //! in [`super::product_batches`]; the categories stay Medusa's. This assumes the plain workflows:
 //! no hook handlers (`productsCreated`, `productVariantsCreated`...).
 
-use super::catalog_writes::{Published, now, nullable, object_body, prelude, string};
+use super::catalog_writes::{
+    Published, already_exists, now, nullable, object_body, prelude, string, validated,
+};
 use super::products::{PRODUCT, parse_one, product_tree, products};
 use crate::store::{is_id, new_id, reply};
+use crate::validation::schemas::{PRODUCT_CREATE, PRODUCT_UPDATE, Q_PRODUCT};
 use crate::{Shared, auth_routes, fields::Node, medusa_http};
 use axum::{
     body::Body,
@@ -426,6 +429,36 @@ pub(super) async fn answer(
     ))
 }
 
+/// The 400s `createProductsWorkflow` raises before it writes anything, for a body its validators
+/// let through, in its order: `validateProductInputStep` (no options), then the product module's
+/// `validateProductPayload` (an invalid handle given; ASCII read as `isValidHandle`). `Some(None)`
+/// when the body raises neither. Later refusals (a variant missing an option, a value its option
+/// does not have, a SKU taken) leave the product's new option and its values written on a plain
+/// Medusa (checked: rows, no events), so those requests go to Medusa.
+fn create_refusal(body: &Map<String, Value>) -> Option<Option<Response>> {
+    let title = body.get("title")?.as_str()?;
+    let options: &[Value] = match body.get("options") {
+        None => &[],
+        Some(Value::Array(a)) => a,
+        Some(_) => return None,
+    };
+    if options.is_empty() {
+        return Some(Some(crate::validation::invalid(&format!(
+            "Product options are not provided for: [{title}]."
+        ))));
+    }
+    if let Some(Value::String(h)) = body.get("handle")
+        && !h.is_empty()
+        && h.is_ascii()
+        && !valid_handle(h)
+    {
+        return Some(Some(crate::validation::invalid(&format!(
+            "Invalid product handle '{h}'. It must contain URL safe characters"
+        ))));
+    }
+    Some(None)
+}
+
 async fn create_product(
     state: &Shared,
     parts: &Parts,
@@ -434,12 +467,36 @@ async fn create_product(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let valid = validated(parts, &object, &PRODUCT_CREATE, &Q_PRODUCT);
+    if valid {
+        match create_refusal(&object) {
+            Some(Some(refusal)) => return Ok(Some(refusal)),
+            Some(None) => {}
+            None => return Ok(None),
+        }
+    }
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(p) = object_body(parts, body).and_then(|b| product_input(&b)) else {
+    let Some(p) = product_input(&object) else {
         return Ok(None);
     };
+    if valid {
+        // The handle's unique index refuses the product before anything is written (a SKU taken
+        // leaves the new option written: `write_product` declines it, for Medusa).
+        let handle_taken: bool = sqlx::query_scalar(
+            "select exists(select 1 from product where deleted_at is null and handle = $1)",
+        )
+        .bind(&p.handle)
+        .fetch_one(&state.db)
+        .await?;
+        if handle_taken {
+            return Ok(already_exists("product", "handle", &p.handle));
+        }
+    }
     let Some(product_id) = write_product(state, events, &p).await? else {
         return Ok(None);
     };
@@ -847,10 +904,27 @@ async fn update_product(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    // The route's `refetchEntity(id)` before the workflow.
+    if validated(parts, &object, &PRODUCT_UPDATE, &Q_PRODUCT) {
+        let live: bool = sqlx::query_scalar(
+            "select exists(select 1 from product where id = $1 and deleted_at is null)",
+        )
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !live {
+            return Ok(Some(medusa_http::not_found(format!(
+                "Product with id \"{id}\" not found"
+            ))));
+        }
+    }
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(u) = object_body(parts, body).and_then(|b| product_update(&b)) else {
+    let Some(u) = product_update(&object) else {
         return Ok(None);
     };
     if !update_product_row(state, id, &u).await? {

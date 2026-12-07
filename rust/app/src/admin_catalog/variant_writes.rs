@@ -32,7 +32,9 @@
 //! ([`super::product_batches`]).
 
 use super::catalog_writes::{Published, now, object_body, prelude};
-use super::product_writes::{NewOption, NewVariant, answer, answer_node, variant_input, write_variants};
+use super::product_writes::{
+    NewOption, NewVariant, answer, answer_node, variant_input, write_variants,
+};
 use super::products::products;
 use crate::store::{is_id, reply};
 use crate::{Shared, auth_routes, medusa_http};
@@ -201,11 +203,62 @@ async fn add_variant(
     let Some(body) = object_body(parts, body) else {
         return Ok(None);
     };
+    let valid = super::catalog_writes::validated(
+        parts,
+        &body,
+        &crate::validation::schemas::VARIANT_CREATE,
+        &crate::validation::schemas::Q_PRODUCT,
+    );
     let mut tx = state.db.begin().await?;
-    let Some((variant, chosen)) = prepare_variant(&mut tx, product, &Value::Object(body)).await?
+    if valid {
+        // No such product: it has no options, so `assignOptionsToVariants` refuses a variant that
+        // names any (`Product has 0 option values but there were N ...`).
+        let row: bool = sqlx::query_scalar("select exists(select 1 from product where id = $1)")
+            .bind(product)
+            .fetch_one(&mut *tx)
+            .await?;
+        let named = match body.get("options") {
+            Some(Value::Object(o)) => o.len(),
+            _ => 0,
+        };
+        if !row && named > 0 {
+            let Some(title) = body.get("title").and_then(Value::as_str) else {
+                return Ok(None);
+            };
+            return Ok(Some(crate::validation::invalid(&format!(
+                "Product has 0 option values but there were {named} provided option values for \
+                 the variant: {title}."
+            ))));
+        }
+    }
+    let Some((variant, chosen, exists, taken)) =
+        examine_variant(&mut tx, product, &Value::Object(body)).await?
     else {
         return Ok(None);
     };
+    if exists {
+        // `checkIfVariantWithOptionsAlreadyExists` names the first live variant with every value
+        // chosen: answered when exactly one has them (the module's order is not read here).
+        let titles: Vec<String> = sqlx::query_scalar(
+            "select pv.title from product_variant pv where pv.product_id = $1 \
+               and pv.deleted_at is null and (select count(distinct vo.option_value_id) \
+                 from product_variant_option vo where vo.variant_id = pv.id \
+                   and vo.option_value_id = any($2)) = cardinality($2)",
+        )
+        .bind(product)
+        .bind(&chosen)
+        .fetch_all(&mut *tx)
+        .await?;
+        return Ok(match titles.as_slice() {
+            [title] if valid => Some(crate::validation::invalid(&format!(
+                "Variant ({title}) with provided options already exists."
+            ))),
+            _ => None,
+        });
+    }
+    if taken {
+        return Ok(None);
+    }
     let mut published = Published::new();
     let ids = write_variants(&mut tx, &mut published, product, &[variant], &[chosen]).await?;
     tx.commit().await?;
@@ -225,6 +278,18 @@ pub(super) async fn prepare_variant(
     product: &str,
     body: &Value,
 ) -> Result<Option<(NewVariant, Vec<String>)>, sqlx::Error> {
+    Ok(examine_variant(tx, product, body)
+        .await?
+        .and_then(|(v, chosen, exists, taken)| (!exists && !taken).then_some((v, chosen))))
+}
+
+/// [`prepare_variant`]'s reading, with what refuses the variant: whether a live variant of the
+/// product has every value chosen, and whether its SKU is taken.
+async fn examine_variant(
+    tx: &mut sqlx::PgConnection,
+    product: &str,
+    body: &Value,
+) -> Result<Option<(NewVariant, Vec<String>, bool, bool)>, sqlx::Error> {
     let live: bool = sqlx::query_scalar(
         "select exists(select 1 from product where id = $1 and deleted_at is null) \
          and not exists(select 1 from product_product_option where product_id = $1 \
@@ -316,10 +381,7 @@ pub(super) async fn prepare_variant(
     .bind(&managed_sku)
     .fetch_one(&mut *tx)
     .await?;
-    if exists || taken {
-        return Ok(None);
-    }
-    Ok(Some((variant, chosen)))
+    Ok(Some((variant, chosen, exists, taken)))
 }
 
 async fn delete_variant(

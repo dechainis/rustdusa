@@ -311,6 +311,33 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         q: true,
         ignores_with_deleted: true,
     };
+    // admin/product-types/validators.js `AdminGetProductTypesParamsFields` (`deleted_at` left to
+    // Medusa).
+    static PRODUCT_TYPES: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("value", TextOrList),
+            f("external_id", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
+    // admin/collections/validators.js `AdminGetCollectionsParamsFields` (`deleted_at` left to
+    // Medusa).
+    static COLLECTIONS: Spec<'static> = Spec {
+        filters: &[
+            f("id", TextOrList),
+            f("title", TextOrList),
+            f("handle", TextOrList),
+            f("external_id", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
     // admin/product-options/validators.js `AdminGetProductOptionsParamsFields`.
     static PRODUCT_OPTIONS: Spec<'static> = Spec {
         filters: &[
@@ -445,6 +472,8 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         "admin/locales#listTransformQueryConfig" => &LOCALES,
         "admin/tax-rates#listTransformQueryConfig" => &TAX_RATES,
         "admin/product-tags#listProductTagsTransformQueryConfig" => &PRODUCT_TAGS,
+        "admin/product-types#listProductTypesTransformQueryConfig" => &PRODUCT_TYPES,
+        "admin/collections#listTransformQueryConfig" => &COLLECTIONS,
         "admin/product-options#listProductOptionsTransformQueryConfig" => &PRODUCT_OPTIONS,
         _ => return None,
     })

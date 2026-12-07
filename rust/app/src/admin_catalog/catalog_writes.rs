@@ -175,11 +175,16 @@ impl Published {
     }
 }
 
-/// `kebabCase` of `@medusajs/utils` for plain ASCII (letters, digits, punctuation and spaces):
-/// a dash between a lower case letter and an upper case one, runs of spaces and underscores to
-/// one dash, then lower case. `None` for anything else (Unicode case rules and white space).
+/// `kebabCase` of `@medusajs/utils`: a dash between an ASCII lower case letter and an ASCII
+/// upper case one (`/([a-z])([A-Z])/g`), runs of white space and underscores to one dash
+/// (`/[\s_]+/g`), then `toLowerCase()`. Read for printable ASCII and the Latin letters below
+/// U+0250 (where JavaScript's `\s` is the space and U+00A0, and Rust's lower case is
+/// JavaScript's): `None` for anything else.
 pub(super) fn kebab_case(s: &str) -> Option<String> {
-    if !s.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+    if !s
+        .chars()
+        .all(|c| (' '..='~').contains(&c) || ('\u{a0}'..'\u{250}').contains(&c))
+    {
         return None;
     }
     let chars: Vec<char> = s.chars().collect();
@@ -193,7 +198,7 @@ pub(super) fn kebab_case(s: &str) -> Option<String> {
     let mut out = String::new();
     let mut in_run = false;
     for c in split.chars() {
-        if c == ' ' || c == '_' {
+        if c == ' ' || c == '\u{a0}' || c == '_' {
             if !in_run {
                 out.push('-');
             }
@@ -203,7 +208,37 @@ pub(super) fn kebab_case(s: &str) -> Option<String> {
             in_run = false;
         }
     }
-    Some(out.to_ascii_lowercase())
+    Some(out.to_lowercase())
+}
+
+/// Medusa's answer to a unique index refusing a row (`dbErrorMapper`):
+/// `400 <Table name> with <column>: <value>, already exists.`, the value as Postgres writes it in
+/// the error's detail and Medusa splits it back. `None` (forward) for a value that split would
+/// cut or change: parentheses, commas, white space at its ends, `t` and `f` (written as booleans).
+pub(super) fn already_exists(table: &str, column: &str, value: &str) -> Option<Response> {
+    if value.contains(['(', ')', ',']) || value.trim() != value || value == "t" || value == "f" {
+        return None;
+    }
+    let mut label = table.replace('_', " ");
+    if let Some(first) = label.get(..1) {
+        label = first.to_uppercase() + &label[1..];
+    }
+    Some(crate::validation::invalid(&format!(
+        "{label} with {column}: {value}, already exists."
+    )))
+}
+
+/// Whether Medusa's validators let this request through: its body and query parse with the
+/// route's zod schemas without an issue (an answer this port could not judge is not valid).
+pub(super) fn validated(
+    parts: &Parts,
+    body: &Map<String, Value>,
+    schema: &'static crate::validation::Object,
+    query: &'static crate::validation::Object,
+) -> bool {
+    use crate::validation::{Outcome, check, check_query};
+    matches!(check(body, schema), Outcome::Valid)
+        && matches!(check_query(parts.uri.query(), query), Outcome::Valid)
 }
 
 /// How a resource names itself in its row, its events and its answers.
@@ -220,6 +255,11 @@ pub struct Writable {
     /// `product-tag.created`, `.updated`, `.deleted`.
     pub workflow_events: [&'static str; 3],
     pub collection: bool,
+    /// The update's 404 when the row is not live: `<this> with id "<id>" not found`.
+    pub missing: &'static str,
+    /// The zod schemas of the update body and of the query.
+    pub update_schema: &'static crate::validation::Object,
+    pub query_schema: &'static crate::validation::Object,
 }
 
 pub const PRODUCT_TAGS: Writable = Writable {
@@ -239,6 +279,9 @@ pub const PRODUCT_TAGS: Writable = Writable {
         "product-tag.deleted",
     ],
     collection: false,
+    missing: "Product tag",
+    update_schema: &crate::validation::schemas::TAG_UPDATE,
+    query_schema: &crate::validation::schemas::Q_TAG,
 };
 
 pub const PRODUCT_TYPES: Writable = Writable {
@@ -258,6 +301,9 @@ pub const PRODUCT_TYPES: Writable = Writable {
         "product-type.deleted",
     ],
     collection: false,
+    missing: "Product type",
+    update_schema: &crate::validation::schemas::TYPE_UPDATE,
+    query_schema: &crate::validation::schemas::Q_TYPE,
 };
 
 pub const COLLECTIONS: Writable = Writable {
@@ -277,6 +323,9 @@ pub const COLLECTIONS: Writable = Writable {
         "product-collection.deleted",
     ],
     collection: true,
+    missing: "Collection",
+    update_schema: &crate::validation::schemas::COLLECTION_UPDATE,
+    query_schema: &crate::validation::schemas::Q_COLLECTION,
 };
 
 /// The columns a body sets, in the order this module writes them.
@@ -286,10 +335,14 @@ struct Columns {
     name: Option<String>,
     handle: Option<String>,
     external_id: Option<Option<String>>,
+    /// `metadata` of a create (`null` or an object JavaScript stores as is).
+    metadata: Option<Map<String, Value>>,
 }
 
 /// The body of a create or update: only the keys of the route's validator that are ported.
-fn columns(route: &Writable, body: &Map<String, Value>) -> Option<Columns> {
+/// `metadata` only on a create (an update's merge is not ported); a collection's
+/// `additional_data` goes to the workflow's hooks, which a plain Medusa does not have.
+fn columns(route: &Writable, body: &Map<String, Value>, create: bool) -> Option<Columns> {
     let name_key = if route.collection { "title" } else { "value" };
     let mut c = Columns::default();
     for (k, v) in body {
@@ -297,17 +350,41 @@ fn columns(route: &Writable, body: &Map<String, Value>) -> Option<Columns> {
             k if k == name_key => c.name = Some(string(v)?),
             "handle" if route.collection => c.handle = Some(string(v)?),
             "external_id" => c.external_id = Some(nullable(v)?),
+            "metadata" if create => {
+                c.metadata = match v {
+                    Value::Null => None,
+                    v => Some(crate::store::customer_writes::metadata(v)?),
+                }
+            }
+            "additional_data" if route.collection && (v.is_null() || v.is_object()) => {}
             _ => return None,
         }
     }
     Some(c)
 }
 
-/// The answer's tree: the query holds only `fields`, which name no relation.
-fn answer_node(route: &Writable, parts: &Parts) -> Option<Node> {
+/// The answer's tree: the query holds only `fields`, which name no relation. A create may ask
+/// for `products` (as its only relation, with no relation under it): the row is new, so it has
+/// none, and the reader writes `[]` after the row's columns.
+fn answer_node(route: &Writable, parts: &Parts, create: bool) -> Option<Node> {
     let mut q = plain_query(parts.uri.query())?;
     let node = take_fields(&mut q, route.read.one_config);
-    (q.is_empty() && !asks_for_relations(route.read.entity, &node)).then_some(node)
+    if !q.is_empty() {
+        return None;
+    }
+    if create
+        && node.children.len() == 1
+        && node
+            .child("products")
+            .is_some_and(|p| p.children.is_empty())
+    {
+        let own = Node {
+            fields: node.fields.clone(),
+            children: Default::default(),
+        };
+        return (!asks_for_relations(route.read.entity, &own)).then_some(node);
+    }
+    (!asks_for_relations(route.read.entity, &node)).then_some(node)
 }
 
 /// Whether a live row other than `except` has this value (a tag's or type's `value`, a
@@ -388,10 +465,10 @@ async fn create_row(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
-    let Some(node) = answer_node(route, parts) else {
+    let Some(node) = answer_node(route, parts, true) else {
         return Ok(None);
     };
-    let Some(c) = object_body(parts, body).and_then(|b| columns(route, &b)) else {
+    let Some(c) = object_body(parts, body).and_then(|b| columns(route, &b, true)) else {
         return Ok(None);
     };
     let Some(name) = c.name else {
@@ -414,32 +491,44 @@ async fn create_row(
     let id = new_id(route.prefix);
     let mut tx = state.db.begin().await?;
     if taken(&mut tx, route, unique, "").await? {
-        return Ok(None);
+        let column = if route.collection { "handle" } else { "value" };
+        return Ok(already_exists(route.table, column, unique));
     }
     let external_id = c.external_id.flatten();
+    // `metadata` as `JSON.stringify` writes it (a type's column is `json`, the others `jsonb`).
+    let metadata = c
+        .metadata
+        .map(|m| serde_json::to_string(&Value::Object(m)).unwrap_or_default());
     if route.collection {
         // The collection's dates are the columns' defaults: the model has no `onCreate` here.
         sqlx::query(
-            "insert into product_collection (id, title, handle, external_id) \
-             values ($1, $2, $3, $4)",
+            "insert into product_collection (id, title, handle, external_id, metadata) \
+             values ($1, $2, $3, $4, $5::jsonb)",
         )
         .bind(&id)
         .bind(&name)
         .bind(&handle)
         .bind(&external_id)
+        .bind(&metadata)
         .execute(&mut *tx)
         .await?;
     } else {
         let at = now();
+        let cast = if route.table == "product_type" {
+            "json"
+        } else {
+            "jsonb"
+        };
         sqlx::query(&format!(
-            "insert into \"{}\" (id, value, external_id, created_at, updated_at) \
-             values ($1, $2, $3, $4, $4)",
+            "insert into \"{}\" (id, value, external_id, metadata, created_at, updated_at) \
+             values ($1, $2, $3, $5::{cast}, $4, $4)",
             route.table
         ))
         .bind(&id)
         .bind(&name)
         .bind(&external_id)
         .bind(at)
+        .bind(&metadata)
         .execute(&mut *tx)
         .await?;
     }
@@ -489,10 +578,30 @@ async fn update_row(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
-    let Some(node) = answer_node(route, parts) else {
+    let Some(node) = answer_node(route, parts, false) else {
         return Ok(None);
     };
-    let Some(c) = object_body(parts, body).and_then(|b| columns(route, &b)) else {
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    // The route's `refetchEntity(id)` before the workflow: a row that is not live is its 404,
+    // whatever the (valid) body says.
+    if validated(parts, &object, route.update_schema, route.query_schema) {
+        let live: bool = sqlx::query_scalar(&format!(
+            "select exists(select 1 from \"{}\" where id = $1 and deleted_at is null)",
+            route.table
+        ))
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !live {
+            return Ok(Some(crate::medusa_http::not_found(format!(
+                "{} with id \"{id}\" not found",
+                route.missing
+            ))));
+        }
+    }
+    let Some(c) = columns(route, &object, false) else {
         return Ok(None);
     };
     let name_col = if route.collection { "title" } else { "value" };
@@ -532,7 +641,8 @@ async fn update_row(
     if let Some(u) = unique
         && taken(&mut tx, route, u, id).await?
     {
-        return Ok(None);
+        let column = if route.collection { "handle" } else { "value" };
+        return Ok(already_exists(route.table, column, u));
     }
     // A tag's or type's `value`, a collection's `title` and `handle`; `external_id` when given.
     let handle_set = if route.collection {
@@ -587,13 +697,26 @@ async fn delete_row(
         _ => "select exists(select 1 from product where collection_id = $1)",
     };
     let mut tx = state.db.begin().await?;
-    let live: bool = sqlx::query_scalar(&format!(
-        "select exists(select 1 from \"{}\" where id = $1 and deleted_at is null)",
+    let row: Option<bool> = sqlx::query_scalar(&format!(
+        "select deleted_at is null from \"{}\" where id = $1",
         route.table
     ))
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    // No row at all: the module deletes nothing and emits nothing, the workflow still emits its
+    // event and the route answers as for a deleted row.
+    if row.is_none() {
+        tx.commit().await?;
+        let mut published = Published::new();
+        published.workflow(route.workflow_events[2], id);
+        published.emit(events, "deleted").await;
+        return Ok(reply(
+            StatusCode::OK,
+            json!({ "id": id, "object": route.deleted_object, "deleted": true }),
+        ));
+    }
+    let live = row == Some(true);
     if !live
         || sqlx::query_scalar::<_, bool>(used)
             .bind(id)
@@ -675,13 +798,40 @@ async fn link_products(
             _ => return Ok(None),
         }
     }
-    let Some((add, product)) = change else {
-        return Ok(None);
-    };
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
-    let Some(node) = answer_node(&COLLECTIONS, parts) else {
+    // `batchLinkProductsToCollectionStep` retrieves the collection first when there is anything
+    // to add or remove: one that is not live is the module's 404, whatever the product ids.
+    let anything = ["add", "remove"].iter().any(|k| {
+        body.get(*k)
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+    });
+    if anything
+        && validated(
+            parts,
+            &body,
+            &crate::validation::schemas::LINK,
+            &crate::validation::schemas::Q_COLLECTION,
+        )
+    {
+        let live: bool = sqlx::query_scalar(
+            "select exists(select 1 from product_collection where id = $1 and deleted_at is null)",
+        )
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !live {
+            return Ok(Some(crate::medusa_http::not_found(format!(
+                "ProductCollection with id: {id} was not found"
+            ))));
+        }
+    }
+    let Some((add, product)) = change else {
+        return Ok(None);
+    };
+    let Some(node) = answer_node(&COLLECTIONS, parts, false) else {
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
@@ -735,7 +885,9 @@ mod tests {
         assert_eq!(kebab_case("a  b__c").unwrap(), "a-b-c");
         assert_eq!(kebab_case("ABC def!").unwrap(), "abc-def!");
         assert_eq!(kebab_case(" x ").unwrap(), "-x-");
-        assert!(kebab_case("Café").is_none());
+        assert_eq!(kebab_case("Café").unwrap(), "café");
+        assert_eq!(kebab_case("Colección Única").unwrap(), "colección-única");
+        assert!(kebab_case("Ωmega").is_none());
         assert!(kebab_case("a\tb").is_none());
     }
 }

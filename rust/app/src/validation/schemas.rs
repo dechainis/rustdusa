@@ -1510,6 +1510,80 @@ pub(crate) static TAG_UPDATE: Object = Object {
     checks: &[],
 };
 
+pub(crate) static TYPE_CREATE: Object = Object {
+    fields: &[
+        ("value", Kind::Str(&[])),
+        (
+            "external_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
+pub(crate) static TYPE_UPDATE: Object = Object {
+    fields: &[
+        ("value", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "external_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
+pub(crate) static COLLECTION_CREATE: Object = Object {
+    fields: &[
+        ("title", Kind::Str(&[])),
+        ("handle", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "external_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+        (
+            "additional_data",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static COLLECTION_UPDATE: Object = Object {
+    fields: &[
+        ("title", Kind::Optional(&Kind::Str(&[]))),
+        ("handle", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "external_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+        (
+            "additional_data",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
 pub(crate) static CATEGORY_CREATE: Object = Object {
     fields: &[
         ("name", Kind::Str(&[])),
@@ -3641,6 +3715,18 @@ pub(crate) static Q_VARIANT: Object = Object {
 };
 
 pub(crate) static Q_TAG: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_TYPE: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_COLLECTION: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,
     checks: &[],

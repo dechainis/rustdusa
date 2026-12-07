@@ -95,8 +95,19 @@ async fn link(state: &Shared, parts: &Parts, body: &[u8], category: &str) -> Ans
     .bind(category)
     .fetch_one(&mut *tx)
     .await?;
-    if !live {
-        return Ok(None);
+    if !live && !named.is_empty() {
+        // Medusa does not check the category: with no live product named, the step writes
+        // nothing, the events go out and the read answers `{}`. A live product would get a row
+        // to a category that is not live: left to Medusa.
+        let any: bool = sqlx::query_scalar(
+            "select exists(select 1 from product where id = any($1) and deleted_at is null)",
+        )
+        .bind(&named)
+        .fetch_one(&mut *tx)
+        .await?;
+        if any {
+            return Ok(None);
+        }
     }
     // The live products named, locked, with the categories their rows point to and whether each
     // of those is live.
@@ -129,9 +140,8 @@ async fn link(state: &Shared, parts: &Parts, body: &[u8], category: &str) -> Ans
             if holds {
                 deletes.push(product.to_owned());
             }
-        } else if holds {
-            return Ok(None);
-        } else {
+        } else if !holds {
+            // One it holds already keeps its rows as they are (the module's collection dedupes).
             inserts.push(product.to_owned());
         }
     }

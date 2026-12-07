@@ -42,6 +42,18 @@ pub fn answerable(state: &Shared, headers: &HeaderMap) -> bool {
         && crate::admin::rbac_absent()
 }
 
+/// [`answerable`] for a read whose answer does not depend on who asks: any credential Medusa's
+/// `authenticate` lets through ([`crate::auth_answers::verdict`]: a valid bearer token of a `user`
+/// whatever its HMAC algorithm or claims, a secret API key), a session cookie still left to
+/// Medusa.
+pub async fn answerable_read(state: &Shared, headers: &HeaderMap) -> bool {
+    use crate::auth_answers::{ADMIN, Verdict, verdict};
+    state.ported
+        && !medusa_http::needs_medusa(headers)
+        && crate::admin::rbac_absent()
+        && verdict(state, headers, &ADMIN).await == Verdict::Pass
+}
+
 /// An admin route that lists or retrieves one kind of entity of the product module with no
 /// relation of its own: not deleted, ordered by `id`, `limit`, `offset` and `fields`. A retrieve
 /// by an unknown id answers `200 {}`: the route writes `res.json({ <key>: undefined })`.
@@ -132,8 +144,9 @@ fn simple_query(raw: Option<&str>, route: &Simple) -> Option<SimpleQuery> {
 
 pub async fn simple_list(state: Shared, req: Request<Body>, route: &'static Simple) -> Response {
     let parsed = simple_query(req.uri().query(), route);
+    let allowed = parsed.is_some() && answerable_read(&state, req.headers()).await;
     let answer = match parsed {
-        Some((page, node, filters, order)) if answerable(&state, req.headers()) => {
+        Some((page, node, filters, order)) if allowed => {
             let entity = model::entity("product", route.entity);
             let from = match filters.joined() {
                 Some(sql) => format!(
@@ -189,8 +202,9 @@ pub async fn simple_one(
         let node = take_fields(&mut q, route.one_config);
         (q.is_empty() && !asks_for_relations(route.entity, &node)).then_some(node)
     });
+    let allowed = node.is_some() && answerable_read(&state, req.headers()).await;
     let answer = match node {
-        Some(node) if answerable(&state, req.headers()) => {
+        Some(node) if allowed => {
             let entity = model::entity("product", route.entity);
             let sql = format!(
                 "select id from \"{}\" where deleted_at is null and id = $1",

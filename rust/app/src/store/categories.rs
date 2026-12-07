@@ -8,6 +8,13 @@
 //! - a parent's own parent is never written, even when `fields` asks for it;
 //! - a retrieve by an unknown id answers `200 {}` (the route checks `if (!category)` on an array).
 //!
+//! - a read whose `fields` replace the defaults (the category is loaded partially) and ask for
+//!   both the parent and the children in full **writes**: the ORM's flush while it loads the
+//!   relations runs `update product_category set parent_category_id = <the same>, updated_at =
+//!   <now>` on every category of the page (not on parents or children outside it), and the answer
+//!   carries the new `updated_at`. No event. Reproduced here: the page's rows are written, then
+//!   read ([`writes_on_read`]).
+//!
 //! The list takes `limit`, `offset`, one `handle` and `parent_category_id` (`null` for the roots
 //! or one id). `q`, `order`, the ancestor and descendant trees, `products` and deeper relations
 //! go to Medusa.
@@ -38,6 +45,8 @@ struct Filter {
     parent: Parent,
     page: Page,
     node: Node,
+    /// The read writes the page's `updated_at` ([`writes_on_read`]).
+    writes: bool,
 }
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
@@ -72,7 +81,7 @@ pub async fn retrieve(
             &mut q,
             "store/product-categories#retrieveProductCategoryConfig",
         );
-        (q.is_empty() && checked(&node, RETRIEVE_CONFIG)).then_some(node)
+        (q.is_empty() && known(&node)).then_some(node)
     });
     let answer = match node {
         Some(node) if answerable(&state, req.headers()).await => {
@@ -84,6 +93,7 @@ pub async fn retrieve(
                     limit: 1,
                     offset: 0,
                 },
+                writes: writes_on_read(&node, RETRIEVE_CONFIG),
                 node,
             };
             fetch(&state.db, &filter).await.map(|found| {
@@ -105,12 +115,14 @@ fn parse_list(raw: Option<&str>) -> Option<Filter> {
     let mut q = plain_query(raw)?;
     let page = take_page(&mut q, DEFAULT_LIMIT)?;
     let node = take_fields(&mut q, LIST_CONFIG);
+    let writes = writes_on_read(&node, LIST_CONFIG);
     let mut filter = Filter {
         id: None,
         handle: None,
         parent: Parent::Any,
         page,
         node,
+        writes,
     };
     for (k, v) in q {
         match k.as_str() {
@@ -120,28 +132,30 @@ fn parse_list(raw: Option<&str>) -> Option<Filter> {
             _ => return None,
         }
     }
-    checked(&filter.node, LIST_CONFIG).then_some(filter)
+    known(&filter.node).then_some(filter)
 }
 
-/// The relations this route was checked with: the parent (and its parent, which Medusa leaves
+/// The relations these routes were checked with: the parent (and its parent, which Medusa leaves
 /// out) and the children.
-///
-/// One request is left to Medusa on purpose: when `fields` replaces the defaults (so the category
-/// itself is loaded partially) and asks for both the parent and the children in full, Medusa's
-/// read **writes**: every category's `updated_at` is set to now. Forwarding keeps that side
-/// effect Medusa's until the user decides whether rustdusa should have it.
-pub(crate) fn checked(node: &Node, config: &str) -> bool {
-    let known =
-        node.children
-            .iter()
-            .all(|(name, child)| match name.as_str() {
-                "parent_category" => child.children.iter().all(|(n, grandparent)| {
-                    n == "parent_category" && grandparent.children.is_empty()
-                }),
-                "category_children" => child.children.is_empty(),
-                _ => false,
-            })
-            && !node.fields.iter().any(|f| f == "products");
+pub(crate) fn known(node: &Node) -> bool {
+    node.children
+        .iter()
+        .all(|(name, child)| match name.as_str() {
+            "parent_category" => child
+                .children
+                .iter()
+                .all(|(n, grandparent)| n == "parent_category" && grandparent.children.is_empty()),
+            "category_children" => child.children.is_empty(),
+            _ => false,
+        })
+        && !node.fields.iter().any(|f| f == "products")
+}
+
+/// Whether Medusa's read writes (checked on a plain Medusa, store and admin routes, list and
+/// retrieve): `fields` replace the defaults, so the category is loaded partially, and ask for both
+/// the parent and the children in full. The ORM then flushes the page's categories while it loads
+/// the children: `parent_category_id` to the value it has, `updated_at` to now.
+pub(crate) fn writes_on_read(node: &Node, config: &str) -> bool {
     let both_in_full = ["parent_category", "category_children"]
         .iter()
         .all(|r| node.child(r).is_some_and(Node::star));
@@ -150,7 +164,27 @@ pub(crate) fn checked(node: &Node, config: &str) -> bool {
         .iter()
         .filter(|d| !d.starts_with('*'))
         .any(|d| !node.fields.contains(d));
-    known && !(both_in_full && partial)
+    both_in_full && partial
+}
+
+/// The routes that answer a category after writing it (a create, an update, a link) leave a read
+/// that writes again to Medusa.
+pub(crate) fn checked(node: &Node, config: &str) -> bool {
+    known(node) && !writes_on_read(node, config)
+}
+
+/// The write of a read that writes: the page's categories get one `updated_at` (Medusa's ORM
+/// sets each row's own, the same millisecond or the next), as JavaScript dates hold it.
+pub(crate) async fn touch(db: &sqlx::PgPool, ids: &[String]) -> Result<(), sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("update product_category set updated_at = $2 where id = any($1)")
+        .bind(ids)
+        .bind(super::customer_writes::now())
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// The page of categories and the total count, or `None` when the reader declines.
@@ -187,6 +221,9 @@ async fn fetch(db: &sqlx::PgPool, f: &Filter) -> Result<Option<(Vec<Value>, i64)
         ids_q = ids_q.bind(b);
     }
     let (count, ids) = tokio::try_join!(count_q.fetch_one(db), ids_q.fetch_all(db))?;
+    if f.writes {
+        touch(db, &ids).await?;
+    }
     let cats = Graph::new(db, "product")
         .fetch("ProductCategory", &ids, &f.node)
         .await?;
@@ -196,6 +233,16 @@ async fn fetch(db: &sqlx::PgPool, f: &Filter) -> Result<Option<(Vec<Value>, i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_read_that_writes() {
+        let f = parse_list(Some("fields=name,*parent_category,*category_children")).unwrap();
+        assert!(f.writes);
+        let f = parse_list(Some("fields=*parent_category,*category_children")).unwrap();
+        assert!(!f.writes, "the defaults are kept");
+        let f = parse_list(Some("fields=name,*parent_category")).unwrap();
+        assert!(!f.writes);
+    }
 
     #[test]
     fn storefront_query_is_answered_here() {
@@ -223,8 +270,6 @@ mod tests {
             "locale=es",
             "fields=*products",
             "fields=*category_children.category_children",
-            // Medusa writes on this read: left to it.
-            "fields=name,*parent_category,*category_children",
             "handle[]=a",
             "include_descendants_tree=true",
         ] {

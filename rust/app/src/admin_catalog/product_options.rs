@@ -41,9 +41,14 @@
 //! product has or had, or a value a product or variant uses (Medusa's 400s); every id that is not
 //! live (Medusa's 404s). This assumes the plain workflows: no hook handlers.
 
-use super::catalog_writes::{Published, now, object_body, prelude, string};
+use super::catalog_writes::{
+    Published, already_exists, now, object_body, prelude, string, validated,
+};
 use super::{answerable, page_reply};
 use crate::store::{is_id, new_id, or_forward, plain_query, reply, take_fields, take_page};
+use crate::validation::schemas::{
+    OPTION_CREATE, OPTION_UPDATE, OPTION_VALUE_UPDATE, Q_OPTION, Q_OPTION_VALUE,
+};
 use crate::{Shared, auth_routes, fields::Node, graph::Graph, medusa_http, model, query_filters};
 use axum::{
     body::Body,
@@ -482,24 +487,51 @@ struct NewOption {
     title: String,
     values: Vec<(String, Option<i32>)>,
     is_exclusive: bool,
+    metadata: Option<Map<String, Value>>,
+    /// The first key of `ranks` that names no value: `createOptions_`'s 400.
+    unranked: Option<String>,
 }
 
-/// `AdminCreateProductOption` (strict), without `metadata`.
+/// `AdminCreateProductOption` (strict).
 fn new_option(body: &Map<String, Value>) -> Option<NewOption> {
     let mut title = None;
     let mut values: Option<Vec<String>> = None;
     let mut ranks: Option<&Map<String, Value>> = None;
     let mut is_exclusive = false;
+    let mut metadata = None;
     for (k, v) in body {
         match k.as_str() {
             "title" => title = Some(string(v)?),
             "values" => values = Some(v.as_array()?.iter().map(string).collect::<Option<_>>()?),
             "ranks" => ranks = Some(v.as_object()?),
             "is_exclusive" => is_exclusive = v.as_bool()?,
+            "metadata" => {
+                metadata = match v {
+                    Value::Null => None,
+                    v => Some(crate::store::customer_writes::metadata(v)?),
+                }
+            }
             _ => return None,
         }
     }
     let values = values?;
+    // `Object.keys(ranks)`: keys that look like array indexes come first in JavaScript.
+    if ranks.is_some_and(|r| {
+        r.keys()
+            .any(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        return None;
+    }
+    let unranked = ranks.and_then(|r| r.keys().find(|k| !values.contains(k)).cloned());
+    if unranked.is_some() {
+        return Some(NewOption {
+            title: title?,
+            values: Vec::new(),
+            is_exclusive,
+            metadata,
+            unranked,
+        });
+    }
     let distinct: HashSet<&String> = values.iter().collect();
     if distinct.len() != values.len() {
         return None;
@@ -519,6 +551,8 @@ fn new_option(body: &Map<String, Value>) -> Option<NewOption> {
         title: title?,
         values: out,
         is_exclusive,
+        metadata,
+        unranked: None,
     })
 }
 
@@ -549,23 +583,39 @@ async fn create_option(
     let Some(node) = write_node(parts, OPTION, "ProductOption") else {
         return Ok(None);
     };
-    let Some(o) = object_body(parts, body).and_then(|b| new_option(&b)) else {
+    let Some(object) = object_body(parts, body) else {
         return Ok(None);
     };
+    let valid = validated(parts, &object, &OPTION_CREATE, &Q_OPTION);
+    let Some(o) = new_option(&object) else {
+        return Ok(None);
+    };
+    if let Some(value) = &o.unranked {
+        return Ok(valid.then(|| {
+            crate::validation::invalid(&format!(
+                "Value \"{value}\" is assigned a rank but is not defined in the list of values."
+            ))
+        }));
+    }
     let mut tx = state.db.begin().await?;
     if !o.is_exclusive && global_title_taken(&mut tx, &o.title, "").await? {
-        return Ok(None);
+        return Ok(if valid {
+            already_exists("product_option", "title", &o.title)
+        } else {
+            None
+        });
     }
     let id = new_id("opt");
     let at = now();
     sqlx::query(
-        "insert into product_option (id, title, is_exclusive, created_at, updated_at) \
-         values ($1, $2, $3, $4, $4)",
+        "insert into product_option (id, title, is_exclusive, metadata, created_at, updated_at) \
+         values ($1, $2, $3, $5, $4, $4)",
     )
     .bind(&id)
     .bind(&o.title)
     .bind(o.is_exclusive)
     .bind(at)
+    .bind(o.metadata.clone().map(Value::Object))
     .execute(&mut *tx)
     .await?;
     let mut published = Published::new();
@@ -632,7 +682,25 @@ async fn update_option(
     let Some(node) = write_node(parts, OPTION, "ProductOption") else {
         return Ok(None);
     };
-    let Some((title, exclusive)) = object_body(parts, body).and_then(|b| option_update(&b)) else {
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let valid = validated(parts, &object, &OPTION_UPDATE, &Q_OPTION);
+    if valid {
+        // `updateProductOptionsStep` lists the options of its selector first.
+        let live: bool = sqlx::query_scalar(
+            "select exists(select 1 from product_option where id = $1 and deleted_at is null)",
+        )
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !live {
+            return Ok(Some(crate::medusa_http::not_found(format!(
+                "Product option with id \"{id}\" not found"
+            ))));
+        }
+    }
+    let Some((title, exclusive)) = option_update(&object) else {
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
@@ -656,7 +724,11 @@ async fn update_option(
         return Ok(None);
     }
     if !new_exclusive && global_title_taken(&mut tx, &new_title, id).await? {
-        return Ok(None);
+        return Ok(if valid {
+            already_exists("product_option", "title", &new_title)
+        } else {
+            None
+        });
     }
     sqlx::query(
         "update product_option set title = $2, is_exclusive = $3, updated_at = $4 where id = $1",
@@ -693,6 +765,38 @@ async fn delete_option(
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
+    // `canDeleteProductOption`: a live pivot of a live product to the live option refuses it.
+    let blocked: bool = sqlx::query_scalar(
+        "select exists(select 1 from product_product_option ppo \
+           join product p on p.id = ppo.product_id \
+           join product_option po on po.id = ppo.product_option_id \
+           where ppo.product_option_id = $1 and ppo.deleted_at is null \
+           and p.deleted_at is null and po.deleted_at is null)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if blocked {
+        return Ok(Some(crate::validation::invalid(
+            "Cannot delete product options that are associated with products.",
+        )));
+    }
+    let row: Option<bool> =
+        sqlx::query_scalar("select deleted_at is null from product_option where id = $1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if row.is_none() {
+        // No such option: nothing is deleted, the module emits nothing, the workflow its event.
+        tx.commit().await?;
+        let mut published = Published::new();
+        published.workflow("product-option.deleted", id);
+        published.emit(events, "product option deleted").await;
+        return Ok(reply(
+            StatusCode::OK,
+            json!({ "id": id, "object": "product_option", "deleted": true }),
+        ));
+    }
     let ok: bool = sqlx::query_scalar(
         "select exists(select 1 from product_option where id = $1 and deleted_at is null) \
          and not exists(select 1 from product_product_option where product_option_id = $1)",
@@ -751,7 +855,16 @@ async fn update_value(
     let Some(node) = write_node(parts, VALUE, "ProductOptionValue") else {
         return Ok(None);
     };
-    let Some(new_value) = object_body(parts, body).and_then(|b| match (b.len(), b.get("value")) {
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    // The route's `retrieveProductOptionValue` before the workflow.
+    if validated(parts, &object, &OPTION_VALUE_UPDATE, &Q_OPTION_VALUE)
+        && !live_value(state, option, id).await?
+    {
+        return Ok(Some(value_not_found(option, id)));
+    }
+    let Some(new_value) = (match (object.len(), object.get("value")) {
         (1, Some(v)) => string(v),
         _ => None,
     }) else {
@@ -819,6 +932,22 @@ async fn delete_value(
     let Some(events) = prelude(state, parts).await else {
         return Ok(None);
     };
+    if !live_value(state, option, id).await? {
+        return Ok(Some(value_not_found(option, id)));
+    }
+    // `validateOptionValuesNotAssociatedWithProducts_`: a live pivot row holding the value.
+    let held: bool = sqlx::query_scalar(
+        "select exists(select 1 from product_product_option_value \
+         where product_option_value_id = $1 and deleted_at is null)",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
+    if held {
+        return Ok(Some(crate::validation::invalid(
+            "Cannot delete product option values that are associated with products.",
+        )));
+    }
     let mut tx = state.db.begin().await?;
     let ok: bool = sqlx::query_scalar(
         "select exists(select 1 from product_option_value v where v.id = $1 \
@@ -862,9 +991,12 @@ mod tests {
         );
         assert!(!o.is_exclusive);
         assert!(b(json!({"title": "M", "values": ["a", "a"]})).is_none());
-        assert!(b(json!({"title": "M", "values": ["a"], "ranks": {"x": 1}})).is_none());
+        let unranked = b(json!({"title": "M", "values": ["a"], "ranks": {"a": 1, "x": 1}}));
+        assert_eq!(unranked.unwrap().unranked.as_deref(), Some("x"));
+        assert!(b(json!({"title": "M", "values": ["a"], "ranks": {"1": 1}})).is_none());
         assert!(b(json!({"title": "M", "values": ["a"], "ranks": {"a": 1.5}})).is_none());
-        assert!(b(json!({"title": "M", "values": ["a"], "metadata": {}})).is_none());
+        let meta = b(json!({"title": "M", "values": ["a"], "metadata": {"k": 1}})).unwrap();
+        assert_eq!(meta.metadata.unwrap()["k"], 1);
         assert!(b(json!({"values": ["a"]})).is_none());
     }
 
