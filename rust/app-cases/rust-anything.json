@@ -8,6 +8,7 @@
     "timestamps"
   ],
   "normalizers": {
+    "nodemodules": "/[^\"\\n]*/node_modules/",
     "pgtime": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?\\+00"
   },
   "timeout_secs": 30,
@@ -3016,6 +3017,19 @@
     "zzzzzzzzzz-workflows-020-run-unknown-no-token",
     "zzzzzzzzzz-workflows-021-step-success-missing-step",
     "zzzzzzzzzz-workflows-022-step-failure-wrong-type",
-    "zzzzzzzzzz-workflows-023-step-success-query"
+    "zzzzzzzzzz-workflows-023-step-success-query",
+    "zzzzzzzzzzz-infra-001-health",
+    "zzzzzzzzzzz-infra-002-health-query",
+    "zzzzzzzzzzz-infra-003-health-unsigned-cookie",
+    "zzzzzzzzzzz-infra-004-search-queries-empty",
+    "zzzzzzzzzzz-infra-005-search-entity-number",
+    "zzzzzzzzzzz-infra-006-search-query-entity-empty",
+    "zzzzzzzzzzz-infra-007-search-take-negative",
+    "zzzzzzzzzzz-infra-008-search-unknown-key-in-options",
+    "zzzzzzzzzzz-infra-009-login-unsigned-cookie-wrong-password",
+    "zzzzzzzzzzz-infra-010-verification-request-again-with-metadata",
+    "zzzzzzzzzzz-infra-011-verification-request-phone-again",
+    "zzzzzzzzzzz-infra-012-mfa-recovery-codes-query",
+    "zzzzzzzzzzz-infra-013-mfa-factor-create-query"
   ]
 }

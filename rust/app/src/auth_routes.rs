@@ -27,8 +27,8 @@
 //! half of the derived key), base64, with the provider's default parameters (`logN` 15, `r` 8,
 //! `p` 1).
 //!
-//! What stays Medusa's: a request with a cookie (express-session) or an `Authorization` header on
-//! login and registration, a query string, a body other than an object of `email` and `password`
+//! What stays Medusa's: a request with a cookie (express-session; on login, only a session cookie
+//! signed with Medusa's secret) or an `Authorization` header on login and registration, a query string, a body other than an object of `email` and `password`
 //! (one that lacks a usable password or email gets the provider's 401 here), an identity with an MFA factor enabled (Medusa starts a challenge), soft
 //! deleted identities, a stored hash this port does not read, and refreshing a token of another
 //! provider, with MFA, without an actor, or issued for an identity whose password was changed
@@ -357,6 +357,14 @@ fn create_user_answer(state: &Shared, parts: &Parts, body: &[u8]) -> Option<Resp
 
 async fn login_as(state: Shared, req: Request<Body>, actor: String) -> Response {
     with_body(state, req, "login", move |state, parts, body| async move {
+        // A `connect.sid` not signed with Medusa's secret: express-session starts a session it
+        // neither saves nor sends back, and the login route reads no session, so the answer is
+        // the one without the cookie. A signed one (Medusa stores the session again) stays
+        // Medusa's.
+        let mut parts = parts;
+        if crate::auth_session::unsigned_session_cookie(&parts.headers) {
+            parts.headers.remove(header::COOKIE);
+        }
         match credentials(&state, &parts, &body) {
             None => Ok(None),
             Some(Err(refusal)) => Ok(Some(refusal)),

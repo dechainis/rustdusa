@@ -15,7 +15,7 @@
 //!   `400 MFA encryption key is required ...`; with a key, the enrolment
 //!   ([`crate::auth_mfa_key::enrol`]); `recovery_code` or an unregistered provider → Medusa's
 //!   `500 unknown_error` (the provider service throws a plain `Error`). An identity that does not
-//!   exist goes to Medusa.
+//!   exist (or is soft deleted) → `404 AuthIdentity with id: <id> was not found`, first.
 //! - `POST /auth/mfa/factors/:id/verify`, `DELETE /auth/mfa/factors/:id`: a factor that is not
 //!   the identity's → `404 MFA factor with id "<id>" was not found`; the identity's own: the TOTP
 //!   check or the disabling ([`crate::auth_mfa_key`]).
@@ -37,7 +37,7 @@
 
 use crate::{
     Shared,
-    auth_routes::{bearer_claims, is_json, js_key_order, servable, with_body},
+    auth_routes::{bearer_claims, is_json, js_key_order, servable, servable_any_query, with_body},
     medusa_http,
     validation::{self, Object, Outcome, schemas},
 };
@@ -155,7 +155,8 @@ fn identity(claims: &Map<String, Value>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The steps every MFA route runs before its own: [`servable`], `authenticate`, the body's
+/// The steps every MFA route runs before its own: [`servable_any_query`] (no MFA route validates
+/// its query, Express parses it and nothing reads it), `authenticate`, the body's
 /// schema. `Err(Some)` is an answer, `Err(None)` a decline.
 fn prelude(
     state: &Shared,
@@ -164,7 +165,7 @@ fn prelude(
     require_mfa: bool,
     schema: &'static Object,
 ) -> Result<(String, Map<String, Value>), Option<Response>> {
-    if !servable(state, parts) {
+    if !servable_any_query(state, parts) {
         return Err(None);
     }
     let claims = match authenticate(state, parts, None, require_mfa) {
@@ -222,7 +223,13 @@ pub async fn create_factor(State(state): State<Shared>, req: Request<Body>) -> R
             .fetch_one(&state.db)
             .await?;
             if !live {
-                return Ok(None);
+                // `authIdentityService.retrieve` of a missing (or soft-deleted) identity:
+                // MikroORM's not found, before the provider is resolved.
+                return Ok(Some(medusa_error(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    &format!("AuthIdentity with id: {identity} was not found"),
+                )));
             }
             if provider != "totp" {
                 // `recovery_code` has no `start`; any other name is not registered. Both throw a

@@ -3524,6 +3524,405 @@ pub(crate) static STORE_CUSTOMER_UPDATE: Object = Object {
     checks: &[],
 };
 
+pub(crate) static STORE_SEARCH_BATCH: Object = Object {
+    fields: &[(
+        "queries",
+        Kind::Array(
+            &Kind::Object(&Object {
+                fields: &[
+                    ("entity", Kind::Str(&[Check::MinLen(1)])),
+                    ("fields", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                    ("filters", Kind::Optional(&Kind::Opaque)),
+                    (
+                        "pagination",
+                        Kind::Optional(&Kind::Object(&Object {
+                            fields: &[
+                                (
+                                    "skip",
+                                    Kind::Optional(&Kind::Num(&[
+                                        Check::SafeInt,
+                                        Check::Above(0.0, true, "0"),
+                                    ])),
+                                ),
+                                (
+                                    "take",
+                                    Kind::Optional(&Kind::Num(&[
+                                        Check::SafeInt,
+                                        Check::Above(0.0, true, "0"),
+                                        Check::Below(100.0, true, "100"),
+                                    ])),
+                                ),
+                                ("order", Kind::Optional(&Kind::Record(&Kind::Opaque))),
+                                ("cursor", Kind::Optional(&Kind::Str(&[]))),
+                            ],
+                            extra: Extra::Strict,
+                            checks: &[],
+                        })),
+                    ),
+                    (
+                        "search_options",
+                        Kind::Optional(&Kind::Object(&Object {
+                            fields: &[
+                                (
+                                    "attributes_to_search_on",
+                                    Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                                ),
+                                (
+                                    "match_strategy",
+                                    Kind::Optional(&Kind::Enum(&["all", "any", "last"])),
+                                ),
+                                ("typo_tolerance", Kind::Optional(&Kind::Bool)),
+                                (
+                                    "facets",
+                                    Kind::Optional(&Kind::Array(
+                                        &Kind::Union(&[
+                                            Kind::Str(&[]),
+                                            Kind::Object(&Object {
+                                                fields: &[
+                                                    ("field", Kind::Str(&[])),
+                                                    (
+                                                        "type",
+                                                        Kind::Optional(&Kind::Literal("value")),
+                                                    ),
+                                                    (
+                                                        "limit",
+                                                        Kind::Optional(&Kind::Num(&[
+                                                            Check::SafeInt,
+                                                            Check::Above(0.0, false, "0"),
+                                                        ])),
+                                                    ),
+                                                    (
+                                                        "sort",
+                                                        Kind::Optional(&Kind::Enum(&[
+                                                            "count", "alpha",
+                                                        ])),
+                                                    ),
+                                                    ("query", Kind::Optional(&Kind::Str(&[]))),
+                                                ],
+                                                extra: Extra::Strict,
+                                                checks: &[],
+                                            }),
+                                            Kind::Object(&Object {
+                                                fields: &[
+                                                    ("field", Kind::Str(&[])),
+                                                    ("type", Kind::Literal("range")),
+                                                    (
+                                                        "ranges",
+                                                        Kind::Array(
+                                                            &Kind::Object(&Object {
+                                                                fields: &[
+                                                                    (
+                                                                        "key",
+                                                                        Kind::Optional(&Kind::Str(
+                                                                            &[],
+                                                                        )),
+                                                                    ),
+                                                                    (
+                                                                        "from",
+                                                                        Kind::Optional(
+                                                                            &Kind::Union(&[
+                                                                                Kind::Num(&[]),
+                                                                                Kind::Str(&[]),
+                                                                            ]),
+                                                                        ),
+                                                                    ),
+                                                                    (
+                                                                        "to",
+                                                                        Kind::Optional(
+                                                                            &Kind::Union(&[
+                                                                                Kind::Num(&[]),
+                                                                                Kind::Str(&[]),
+                                                                            ]),
+                                                                        ),
+                                                                    ),
+                                                                ],
+                                                                extra: Extra::Strict,
+                                                                checks: &[],
+                                                            }),
+                                                            &[],
+                                                        ),
+                                                    ),
+                                                ],
+                                                extra: Extra::Strict,
+                                                checks: &[],
+                                            }),
+                                            Kind::Object(&Object {
+                                                fields: &[
+                                                    ("field", Kind::Str(&[])),
+                                                    ("type", Kind::Literal("stats")),
+                                                ],
+                                                extra: Extra::Strict,
+                                                checks: &[],
+                                            }),
+                                        ]),
+                                        &[],
+                                    )),
+                                ),
+                                ("disjunctive_facets", Kind::Optional(&Kind::Bool)),
+                                (
+                                    "highlight",
+                                    Kind::Optional(&Kind::Union(&[
+                                        Kind::Bool,
+                                        Kind::Object(&Object {
+                                            fields: &[
+                                                ("fields", Kind::Array(&Kind::Str(&[]), &[])),
+                                                ("pre_tag", Kind::Optional(&Kind::Str(&[]))),
+                                                ("post_tag", Kind::Optional(&Kind::Str(&[]))),
+                                                (
+                                                    "snippet",
+                                                    Kind::Optional(&Kind::Union(&[
+                                                        Kind::Bool,
+                                                        Kind::Object(&Object {
+                                                            fields: &[(
+                                                                "length",
+                                                                Kind::Num(&[
+                                                                    Check::SafeInt,
+                                                                    Check::Above(0.0, false, "0"),
+                                                                ]),
+                                                            )],
+                                                            extra: Extra::Strip,
+                                                            checks: &[],
+                                                        }),
+                                                    ])),
+                                                ),
+                                            ],
+                                            extra: Extra::Strict,
+                                            checks: &[],
+                                        }),
+                                    ])),
+                                ),
+                                ("distinct", Kind::Optional(&Kind::Str(&[]))),
+                                ("min_score", Kind::Optional(&Kind::Num(&[]))),
+                                ("include_score", Kind::Optional(&Kind::Bool)),
+                                (
+                                    "locales",
+                                    Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                                ),
+                                (
+                                    "vector",
+                                    Kind::Optional(&Kind::Object(&Object {
+                                        fields: &[
+                                            ("field", Kind::Optional(&Kind::Str(&[]))),
+                                            (
+                                                "value",
+                                                Kind::Optional(&Kind::Array(&Kind::Num(&[]), &[])),
+                                            ),
+                                            ("query", Kind::Optional(&Kind::Str(&[]))),
+                                            (
+                                                "semantic_ratio",
+                                                Kind::Optional(&Kind::Num(&[
+                                                    Check::Above(0.0, true, "0"),
+                                                    Check::Below(1.0, true, "1"),
+                                                ])),
+                                            ),
+                                        ],
+                                        extra: Extra::Strict,
+                                        checks: &[],
+                                    })),
+                                ),
+                                (
+                                    "count",
+                                    Kind::Optional(&Kind::Enum(&["estimated", "exact", "none"])),
+                                ),
+                            ],
+                            extra: Extra::Strict,
+                            checks: &[],
+                        })),
+                    ),
+                ],
+                extra: Extra::Strict,
+                checks: &[],
+            }),
+            &[Check::MinLen(1), Check::MaxLen(20)],
+        ),
+    )],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
+pub(crate) static STORE_SEARCH_QUERY: Object = Object {
+    fields: &[
+        ("entity", Kind::Str(&[Check::MinLen(1)])),
+        ("fields", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+        ("filters", Kind::Optional(&Kind::Opaque)),
+        (
+            "pagination",
+            Kind::Optional(&Kind::Object(&Object {
+                fields: &[
+                    (
+                        "skip",
+                        Kind::Optional(&Kind::Num(&[Check::SafeInt, Check::Above(0.0, true, "0")])),
+                    ),
+                    (
+                        "take",
+                        Kind::Optional(&Kind::Num(&[
+                            Check::SafeInt,
+                            Check::Above(0.0, true, "0"),
+                            Check::Below(100.0, true, "100"),
+                        ])),
+                    ),
+                    ("order", Kind::Optional(&Kind::Record(&Kind::Opaque))),
+                    ("cursor", Kind::Optional(&Kind::Str(&[]))),
+                ],
+                extra: Extra::Strict,
+                checks: &[],
+            })),
+        ),
+        (
+            "search_options",
+            Kind::Optional(&Kind::Object(&Object {
+                fields: &[
+                    (
+                        "attributes_to_search_on",
+                        Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                    ),
+                    (
+                        "match_strategy",
+                        Kind::Optional(&Kind::Enum(&["all", "any", "last"])),
+                    ),
+                    ("typo_tolerance", Kind::Optional(&Kind::Bool)),
+                    (
+                        "facets",
+                        Kind::Optional(&Kind::Array(
+                            &Kind::Union(&[
+                                Kind::Str(&[]),
+                                Kind::Object(&Object {
+                                    fields: &[
+                                        ("field", Kind::Str(&[])),
+                                        ("type", Kind::Optional(&Kind::Literal("value"))),
+                                        (
+                                            "limit",
+                                            Kind::Optional(&Kind::Num(&[
+                                                Check::SafeInt,
+                                                Check::Above(0.0, false, "0"),
+                                            ])),
+                                        ),
+                                        ("sort", Kind::Optional(&Kind::Enum(&["count", "alpha"]))),
+                                        ("query", Kind::Optional(&Kind::Str(&[]))),
+                                    ],
+                                    extra: Extra::Strict,
+                                    checks: &[],
+                                }),
+                                Kind::Object(&Object {
+                                    fields: &[
+                                        ("field", Kind::Str(&[])),
+                                        ("type", Kind::Literal("range")),
+                                        (
+                                            "ranges",
+                                            Kind::Array(
+                                                &Kind::Object(&Object {
+                                                    fields: &[
+                                                        ("key", Kind::Optional(&Kind::Str(&[]))),
+                                                        (
+                                                            "from",
+                                                            Kind::Optional(&Kind::Union(&[
+                                                                Kind::Num(&[]),
+                                                                Kind::Str(&[]),
+                                                            ])),
+                                                        ),
+                                                        (
+                                                            "to",
+                                                            Kind::Optional(&Kind::Union(&[
+                                                                Kind::Num(&[]),
+                                                                Kind::Str(&[]),
+                                                            ])),
+                                                        ),
+                                                    ],
+                                                    extra: Extra::Strict,
+                                                    checks: &[],
+                                                }),
+                                                &[],
+                                            ),
+                                        ),
+                                    ],
+                                    extra: Extra::Strict,
+                                    checks: &[],
+                                }),
+                                Kind::Object(&Object {
+                                    fields: &[
+                                        ("field", Kind::Str(&[])),
+                                        ("type", Kind::Literal("stats")),
+                                    ],
+                                    extra: Extra::Strict,
+                                    checks: &[],
+                                }),
+                            ]),
+                            &[],
+                        )),
+                    ),
+                    ("disjunctive_facets", Kind::Optional(&Kind::Bool)),
+                    (
+                        "highlight",
+                        Kind::Optional(&Kind::Union(&[
+                            Kind::Bool,
+                            Kind::Object(&Object {
+                                fields: &[
+                                    ("fields", Kind::Array(&Kind::Str(&[]), &[])),
+                                    ("pre_tag", Kind::Optional(&Kind::Str(&[]))),
+                                    ("post_tag", Kind::Optional(&Kind::Str(&[]))),
+                                    (
+                                        "snippet",
+                                        Kind::Optional(&Kind::Union(&[
+                                            Kind::Bool,
+                                            Kind::Object(&Object {
+                                                fields: &[(
+                                                    "length",
+                                                    Kind::Num(&[
+                                                        Check::SafeInt,
+                                                        Check::Above(0.0, false, "0"),
+                                                    ]),
+                                                )],
+                                                extra: Extra::Strip,
+                                                checks: &[],
+                                            }),
+                                        ])),
+                                    ),
+                                ],
+                                extra: Extra::Strict,
+                                checks: &[],
+                            }),
+                        ])),
+                    ),
+                    ("distinct", Kind::Optional(&Kind::Str(&[]))),
+                    ("min_score", Kind::Optional(&Kind::Num(&[]))),
+                    ("include_score", Kind::Optional(&Kind::Bool)),
+                    (
+                        "locales",
+                        Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                    ),
+                    (
+                        "vector",
+                        Kind::Optional(&Kind::Object(&Object {
+                            fields: &[
+                                ("field", Kind::Optional(&Kind::Str(&[]))),
+                                ("value", Kind::Optional(&Kind::Array(&Kind::Num(&[]), &[]))),
+                                ("query", Kind::Optional(&Kind::Str(&[]))),
+                                (
+                                    "semantic_ratio",
+                                    Kind::Optional(&Kind::Num(&[
+                                        Check::Above(0.0, true, "0"),
+                                        Check::Below(1.0, true, "1"),
+                                    ])),
+                                ),
+                            ],
+                            extra: Extra::Strict,
+                            checks: &[],
+                        })),
+                    ),
+                    (
+                        "count",
+                        Kind::Optional(&Kind::Enum(&["estimated", "exact", "none"])),
+                    ),
+                ],
+                extra: Extra::Strict,
+                checks: &[],
+            })),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
 pub(crate) static INVITE_CREATE: Object = Object {
     fields: &[
         ("email", Kind::Str(&[])),

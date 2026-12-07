@@ -4576,3 +4576,26 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
     ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
 ])
+
+# ---------------------------------------------------------------------------------------------
+# Infrastructure without Node (batch 9): the health check, the store search refusals, a login
+# with a session cookie Medusa did not sign, repeated verification requests (the row rewritten,
+# its own metadata kept) and the MFA routes, which read no query string.
+write("zzzzzzzzzzz-infra.jsonl", [
+    ("health", "GET", "/health", {}, None),
+    ("health query", "GET", "/health?probe=1", {}, None),
+    ("health unsigned cookie", "GET", "/health", {"cookie": "connect.sid=s%3Anone.x"}, None),
+    ("search queries empty", "POST", "/store/search", KEY, {"queries": []}),
+    ("search entity number", "POST", "/store/search", KEY, {"entity": 5}),
+    ("search query entity empty", "POST", "/store/search", KEY, {"queries": [{"entity": ""}]}),
+    ("search take negative", "POST", "/store/search", KEY, {"entity": "product", "pagination": {"take": -1}}),
+    ("search unknown key in options", "POST", "/store/search", KEY, {"entity": "product", "search_options": {"zz": 1}}),
+    ("login unsigned cookie wrong password", "POST", "/auth/customer/emailpass",
+     {**KEY, "cookie": "connect.sid=s%3Anone.x"}, {"email": "ana@example.com", "password": "not it"}),
+    ("verification request again with metadata", "POST", "/auth/verification/request", CUSTOMER_AUTH,
+     {"entity_id": "ana@example.com", "entity_type": "email", "metadata": {"ignored": True}}),
+    ("verification request phone again", "POST", "/auth/verification/request", ADMIN,
+     {"entity_id": "+51 900 000 000", "entity_type": "phone"}),
+    ("mfa recovery codes query", "POST", "/auth/mfa/recovery-codes?zz=1", CUSTOMER_AUTH, {}),
+    ("mfa factor create query", "POST", "/auth/mfa/factors?zz=1", CUSTOMER_AUTH, {"provider": "recovery_code"}),
+])

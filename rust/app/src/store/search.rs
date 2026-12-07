@@ -16,7 +16,10 @@
 //! rustdusa cannot see) must set `RUSTDUSA_STORE_SEARCH=off`: then every request goes to Medusa.
 
 use super::answerable;
-use crate::{Shared, auth_routes, medusa_http};
+use crate::{
+    Shared, auth_routes, medusa_http,
+    validation::{self, Kind, Outcome, schemas},
+};
 use axum::{
     body::Body,
     extract::{Request, State},
@@ -37,18 +40,38 @@ pub async fn search(State(state): State<Shared>, req: Request<Body>) -> Response
         {
             return Ok(None);
         }
-        let Some(entity) = serde_json::from_slice::<Value>(&body)
-            .ok()
-            .as_ref()
-            .and_then(first_entity)
-        else {
+        let Ok(value) = serde_json::from_slice::<Value>(&body) else {
             return Ok(None);
+        };
+        let Some(entity) = first_entity(&value) else {
+            return Ok(refusal(&value));
         };
         Ok(Some(medusa_http::not_found(format!(
             "No search index named \"{entity}\""
         ))))
     })
     .await
+}
+
+/// `StoreSearch`: `z.union([z.object({ queries }).strict(), StoreSearchQuery])`, the two options
+/// generated from Medusa's validator (`tools/zod_schemas.js`).
+static STORE_SEARCH: Kind = Kind::Union(&[
+    Kind::Object(&schemas::STORE_SEARCH_BATCH),
+    Kind::Object(&schemas::STORE_SEARCH_QUERY),
+]);
+
+/// `validateAndTransformBody(StoreSearch)`'s `400` for a JSON object body the schema refuses
+/// (an unknown key, a missing `entity` or `queries`, a page over 100). `None` when it passes
+/// here but [`first_entity`] did not take it, or when the validator cannot judge it (a `filters`
+/// tree is `z.lazy`, an `order` is preprocessed): Medusa answers.
+fn refusal(body: &Value) -> Option<Response> {
+    if !body.is_object() || !auth_routes::js_key_order(body) {
+        return None;
+    }
+    match validation::check_kind(body, &STORE_SEARCH) {
+        Outcome::Invalid(answer) => Some(answer),
+        Outcome::Valid | Outcome::Unknown => None,
+    }
 }
 
 /// `RUSTDUSA_STORE_SEARCH=off`: the store exposes search indexes, so Medusa answers.
@@ -297,6 +320,40 @@ mod tests {
                                 "vector": { "semantic_ratio": 0.5 }, "count": "exact" }
         });
         assert_eq!(first_entity(&full).unwrap(), "product");
+    }
+
+    /// The message of [`refusal`]'s 400, or `None` when it does not answer.
+    fn refusal_message(body: Value) -> Option<String> {
+        let answer = refusal(&body)?;
+        assert_eq!(answer.status(), 400);
+        let bytes = futures_util::FutureExt::now_or_never(axum::body::to_bytes(
+            answer.into_body(),
+            usize::MAX,
+        ))
+        .unwrap()
+        .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["type"], "invalid_data");
+        Some(v["message"].as_str().unwrap().to_owned())
+    }
+
+    /// What Medusa answered for these bodies (`account-store-rest` cases).
+    #[test]
+    fn refusals_as_recorded() {
+        let m = |body| refusal_message(body).unwrap();
+        assert_eq!(
+            m(json!({ "entity": "product", "q": "shirt" })),
+            "Invalid request: Unrecognized fields: 'q'"
+        );
+        assert_eq!(m(json!({})), "Invalid request: Field 'queries' is required");
+        assert_eq!(
+            m(json!({ "entity": "product", "pagination": { "take": 101 } })),
+            "Invalid request: Value for field 'pagination, take' too big, expected at most: '100'"
+        );
+        // A filter tree is `z.lazy` and an order is preprocessed: not judged here.
+        assert!(refusal_message(json!({ "entity": "p", "q": 1, "filters": {} })).is_none());
+        assert!(refusal_message(json!({ "entity": "p", "pagination": { "order": {} } })).is_none());
+        assert!(refusal_message(json!([1])).is_none());
     }
 
     #[test]

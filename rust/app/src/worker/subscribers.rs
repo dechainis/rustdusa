@@ -28,7 +28,8 @@
 //! - `search-ingestion`, for the events of the search indexes declared under `src/search/`: none in
 //!   a plain Medusa.
 //! - The reference app adds one wildcard subscriber, `reference/src/subscribers/record-events.ts`,
-//!   which appends each event to `EVENT_LOG` when it is set (the scenario checker's event log).
+//!   which appends each event to `EVENT_LOG` when it is set (the scenario checker's event log),
+//!   and with its full metadata to `EVENT_LOG.raw`.
 //!
 //! A job whose event has no subscriber is completed, as Medusa's worker completes it. A job whose
 //! subscriber would do work that is not ported (another payment provider, a notification with an
@@ -139,15 +140,23 @@ impl Subscribers {
     }
 }
 
-/// The port of `record-events.ts`: appends the event's line; its result, `null`, or `{}` for the
-/// error Medusa logs (`JSON.stringify` of an `Error`).
-fn record_events(name: &str, job: &Value, path: &PathBuf) -> &'static str {
+/// The port of `record-events.ts`: appends the event with its full metadata to
+/// `EVENT_LOG.raw` ([`record_events_raw`]), then its line to `EVENT_LOG`; its result, `null`, or
+/// `{}` for the error Medusa logs (`JSON.stringify` of an `Error`). As in the subscriber, a
+/// failed `.raw` append throws before the line is written.
+fn record_events(name: &str, job: &Value, path: &std::path::Path) -> &'static str {
     let line = record_events_value(name, job);
-    let written = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()));
+    let raw = record_events_raw(&line, job, std::process::id(), chrono::Utc::now());
+    let mut raw_path = path.as_os_str().to_owned();
+    raw_path.push(".raw");
+    let append = |path: &std::path::Path, text: &str| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut f| f.write_all(format!("{text}\n").as_bytes()))
+    };
+    let written = append(std::path::Path::new(&raw_path), &raw).and_then(|()| append(path, &line));
     match written {
         Ok(()) => "null",
         Err(e) => {
@@ -155,6 +164,32 @@ fn record_events(name: &str, job: &Value, path: &PathBuf) -> &'static str {
             "{}"
         }
     }
+}
+
+/// The `.raw` line of `record-events.ts`: `JSON.stringify({ line, metadata: event.metadata ??
+/// {}, pid: process.pid, at: new Date().toISOString() })`. Not compared as it is (dates, the
+/// group id and the process differ by run): `tools/scenario_diff.py` reads it to tell an event
+/// published twice from a job delivered twice, and `tools/worker_check.py` compares it
+/// normalized.
+fn record_events_raw(
+    line: &str,
+    job: &Value,
+    pid: u32,
+    at: chrono::DateTime<chrono::Utc>,
+) -> String {
+    let metadata = match job.get("metadata") {
+        None | Some(Value::Null) => Value::Object(Map::new()),
+        Some(m) => m.clone(),
+    };
+    let mut raw = Map::new();
+    raw.insert("line".into(), Value::String(line.into()));
+    raw.insert("metadata".into(), metadata);
+    raw.insert("pid".into(), pid.into());
+    raw.insert(
+        "at".into(),
+        Value::String(at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()),
+    );
+    Value::Object(raw).to_string()
 }
 
 /// `pickValueFromObject(path, payload)` of `@medusajs/utils`, for a path without arrays on the
@@ -521,7 +556,38 @@ mod tests {
             complete("[null,null]", 2)
         );
         let text = std::fs::read_to_string(&path).unwrap();
+        let raw_path = format!("{}.raw", path.display());
+        let raw = std::fs::read_to_string(&raw_path).unwrap();
         let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&raw_path);
         assert_eq!(text.lines().count(), 3);
+        // Each `.raw` line carries the line `EVENT_LOG` got, in the same order.
+        let lines: Vec<String> = raw
+            .lines()
+            .map(|l| {
+                let v: Value = serde_json::from_str(l).unwrap();
+                v["line"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        assert_eq!(lines, text.lines().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn raw_line_is_written_as_record_events_writes_it() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05.006789Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let job: Value = serde_json::from_str(
+            r#"{"data":{"id":"c"},"metadata":{"source":"cart","eventGroupId":"g1","created_at":"2026-01-01T00:00:00.000Z"}}"#,
+        )
+        .unwrap();
+        let line = record_events_value("cart.created", &job);
+        assert_eq!(
+            record_events_raw(&line, &job, 42, at),
+            r#"{"line":"{\"name\":\"cart.created\",\"data\":{\"id\":\"c\"},\"metadata\":{\"source\":\"cart\",\"grouped\":true}}","metadata":{"source":"cart","eventGroupId":"g1","created_at":"2026-01-01T00:00:00.000Z"},"pid":42,"at":"2026-01-02T03:04:05.006Z"}"#
+        );
+        // `event.metadata ?? {}`.
+        let bare: Value = serde_json::from_str(r#"{"data":1,"metadata":null}"#).unwrap();
+        assert!(record_events_raw("x", &bare, 1, at).contains(r#""metadata":{}"#));
     }
 }

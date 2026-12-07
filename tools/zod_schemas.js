@@ -109,6 +109,9 @@ const SPECS = [
   ['STORE_RETURN_CREATE', pickStore('returns', 'StorePostReturnsReqSchema')],
   ['STORE_CUSTOMER_CREATE', pickStore('customers', 'StoreCreateCustomer')],
   ['STORE_CUSTOMER_UPDATE', pickStore('customers', 'StoreUpdateCustomer')],
+  // `StoreSearch` is a union of these two objects (`crate::store::search` joins them back).
+  ['STORE_SEARCH_BATCH', () => resolve(store('search').StoreSearch)._zod.def.options[0]],
+  ['STORE_SEARCH_QUERY', () => resolve(store('search').StoreSearch)._zod.def.options[1]],
   ['INVITE_CREATE', pick('invites', 'AdminCreateInvite')],
   ['LAYOUT_SET', pick('layouts/[zone]/configuration', 'AdminSetLayoutConfiguration')],
   ['TRANSLATIONS_BATCH', pick('translations', 'AdminBatchTranslations')],

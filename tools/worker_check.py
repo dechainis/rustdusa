@@ -12,7 +12,11 @@ in `shared`; in `worker` rustdusa's port of it writes the log and Medusa's own l
 Then it checks that
 
   - answers, changed rows and logged events are the same (ids and dates normalized, as
-    tools/scenario_diff.py does; events compared as a multiset, so a duplicate shows),
+    tools/scenario_diff.py does; events compared as a multiset, so a duplicate shows, but for
+    the copies Medusa's `@EmitEvents` race publishes, told by `EVENT_LOG.raw`),
+  - `EVENT_LOG.raw` is the same: each event with the same metadata keys (dates, group ids and
+    the process blanked), the same events grouped under one `eventGroupId`, and on each side the
+    `.raw` lines are exactly the log's lines,
   - in each run every job BullMQ's events stream says was added was completed exactly once, none
     failed, and the queue ends empty (wait, active, prioritized, delayed, no lock left),
   - the jobs (name, outcome, return value) are the same in both runs,
@@ -97,6 +101,33 @@ def job_accounting(entries):
     return jobs
 
 
+KEPT_KEYS = ("source", "object", "action")
+
+
+def raw_view(events_log, norm):
+    """`EVENT_LOG.raw` (written by `record-events.ts` in `shared`, by rustdusa's port of it in
+    `worker`), normalized: per entry, its event line and its metadata, the values that differ by
+    run (dates, the group id) reduced to `<set>`; the groups (which lines went out under one
+    `eventGroupId`); and whether the `.raw` lines carry exactly the lines of `EVENT_LOG`, in order.
+    `norm` must already have numbered the run's ids (call after `read_events`)."""
+    path = events_log + ".raw"
+    if not os.path.exists(path):
+        return [], [], not os.path.exists(events_log) or os.path.getsize(events_log) == 0
+    records = [json.loads(l) for l in open(path, encoding="utf-8").read().splitlines() if l]
+    text = lambda line: json.dumps(norm.value(json.loads(line)), sort_keys=True, ensure_ascii=False)
+    entries, groups = [], collections.defaultdict(list)
+    for r in records:
+        m = r.get("metadata") or {}
+        meta = {k: (v if k in KEPT_KEYS or v is None else "<set>") for k, v in m.items()}
+        line = text(r["line"])
+        entries.append(json.dumps({"line": line, "metadata": meta}, sort_keys=True, ensure_ascii=False))
+        if m.get("eventGroupId") is not None:
+            groups[m["eventGroupId"]].append(line)
+    logged = open(events_log, encoding="utf-8").read().splitlines() if os.path.exists(events_log) else []
+    same_lines = [r["line"] for r in records] == [l for l in logged if l]
+    return sorted(entries), sorted(json.dumps(sorted(g), ensure_ascii=False) for g in groups.values()), same_lines
+
+
 def check_side(label, jobs, counts):
     """Every added job completed exactly once, nothing failed or left behind."""
     problems = []
@@ -163,7 +194,7 @@ def main():
             redis = shlex.quote(a.redis_url.format(n=n))
             events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
             medusa_events = os.path.join(a.logs, f"{a.prefix}-{side}-medusa-events.jsonl")
-            for f in (events, medusa_events):
+            for f in (events, medusa_events, events + ".raw", medusa_events + ".raw"):
                 if os.path.exists(f):
                     os.remove(f)
             med_log_path = os.path.join(a.logs, f"{a.prefix}-{side}-medusa.log")
@@ -199,7 +230,9 @@ def main():
             results[side] = {
                 "answers": norm.value(answers),
                 "db": sd.db_changes(changes, norm, scenario.get("opaque_columns", [])),
-                "events": sd.read_events(events, norm)[0],
+                # The lines and the copies Medusa's `@EmitEvents` race published twice.
+                "events": sd.read_events(events, norm)[:2],
+                "raw": raw_view(events, norm),
                 "event_names": [json.loads(l)["name"] for l in open(events).read().splitlines() if l]
                 if os.path.exists(events) else [],
                 "medusa_events": os.path.exists(medusa_events) and os.path.getsize(medusa_events) > 0,
@@ -227,7 +260,22 @@ def main():
         if t in sd.BOOKKEEPING:
             continue
         failures += not sd.report_sets(f"table {t} (changed rows)", s["db"].get(t, []), w["db"].get(t, []))
-    failures += not sd.report_sets("events logged (record-events)", s["events"], w["events"])
+    (ev_s, race_s), (ev_w, race_w) = s["events"], w["events"]
+    (ev_s, left_s), (ev_w, left_w) = sd.without_race(ev_s, race_s, ev_w), sd.without_race(ev_w, race_w, ev_s)
+    if left_s or left_w:
+        print(f"--   events Medusa's @EmitEvents race published twice, left out: {left_s} / {left_w}")
+    failures += not sd.report_sets("events logged (record-events)", ev_s, ev_w)
+    # EVENT_LOG.raw: the same events with the same metadata keys, grouped alike, and on each side
+    # the `.raw` lines are the log's lines. With race copies left out, compared as sets.
+    (raw_s, groups_s, lines_s), (raw_w, groups_w, lines_w) = s["raw"], w["raw"]
+    if left_s or left_w:
+        raw_s, raw_w = sorted(set(raw_s)), sorted(set(raw_w))
+        groups_s, groups_w = sorted(set(groups_s)), sorted(set(groups_w))
+    failures += not sd.report_sets("EVENT_LOG.raw (line and metadata)", raw_s, raw_w)
+    failures += not sd.report_sets("EVENT_LOG.raw (event groups)", groups_s, groups_w)
+    print(f"{'ok  ' if lines_s and lines_w else 'FAIL'} EVENT_LOG.raw holds the log's lines: "
+          f"shared {'yes' if lines_s else 'no'}, worker {'yes' if lines_w else 'no'}")
+    failures += not (lines_s and lines_w)
     same_order = s["event_names"] == w["event_names"]
     print(f"{'ok  ' if same_order else 'note'} event order: {'same' if same_order else 'differs'}")
     failures += not check_side("shared: BullMQ jobs", s["jobs"], s["counts"])
@@ -243,7 +291,7 @@ def main():
           f"{'written' if w['medusa_events'] else 'empty'}), rustdusa completed {w['rust_completed']} "
           f"of {n_jobs} jobs, failed {w['rust_failed']}")
     failures += not ok
-    print(f"\n{a.scenario}: {n_jobs} jobs, {len(w['events'])} events: "
+    print(f"\n{a.scenario}: {n_jobs} jobs, {len(ev_w)} events: "
           + ("same processing, nothing lost or duplicated" if not failures else f"{failures} differences"))
     sys.exit(1 if failures else 0)
 

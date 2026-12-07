@@ -8,8 +8,9 @@
 //!   phone). With the default `token` provider: a row `auth_verification` with the SHA-256 of a
 //!   random code (32 bytes, base64url), `auth.verification_requested` with the code (a
 //!   subscriber sends it), and `201 { verification }` without the code. Answered for a first
-//!   request (no live verification of that identity, entity id and type yet); a repeated one
-//!   (Medusa rewrites the row, or returns it as it is once verified) is left to Medusa.
+//!   request (no live verification of that identity, entity id and type yet) and a repeated one
+//!   of an unverified entity (the row rewritten with a new code, see [`again`]); a verified one
+//!   (Medusa returns it as it is) is left to Medusa.
 //! - `POST /auth/verification/confirm`: the live `token` verification whose hash matches the code
 //!   gets `verified_at` (`200 { entity_id, entity_type, code_provider, verified_at }`); a code
 //!   that matches none, or one already verified, answers `400 not_allowed Verification code is
@@ -217,8 +218,11 @@ async fn request_answer(
             )));
         }
     }
-    if live.is_none() || existing {
+    if live.is_none() {
         return Ok(None);
+    }
+    if existing {
+        return again(tx, events, identity, &entity_id, &entity_type, &code, now).await;
     }
     sqlx::query(
         "insert into auth_verification (id, auth_identity_id, entity_id, entity_type, \
@@ -238,7 +242,52 @@ async fn request_answer(
     tx.commit().await?;
 
     let at = medusa_http::iso(now);
-    let expires_at = medusa_http::iso(now + chrono::Duration::seconds(TOKEN_TTL));
+    emit_requested(
+        events,
+        identity,
+        &entity_id,
+        &entity_type,
+        &code,
+        now,
+        &metadata,
+    )
+    .await;
+    // The created entity as the workflow returns it, `code` and `expires_at` set to undefined.
+    Ok(Some(medusa_http::json(
+        StatusCode::CREATED,
+        &json!({ "verification": {
+            "auth_identity_id": identity,
+            "entity_id": entity_id,
+            "entity_type": entity_type,
+            "code_provider": "token",
+            "verified_at": null,
+            "requested_at": at,
+            "provider_metadata": provider_metadata,
+            "metadata": metadata,
+            "created_at": at,
+            "updated_at": at,
+            "deleted_at": null,
+            "id": id,
+        } }),
+    )))
+}
+
+/// `requestVerificationWorkflow`'s `auth.verification_requested`, from the provider's result:
+/// `metadata` is the row's (`result.metadata ?? {}`), `expires_at` `requested_at` plus the TTL.
+async fn emit_requested(
+    events: &crate::events::Events,
+    identity: &str,
+    entity_id: &str,
+    entity_type: &str,
+    code: &str,
+    requested_at: chrono::DateTime<chrono::Utc>,
+    metadata: &Value,
+) {
+    let expires_at = medusa_http::iso(requested_at + chrono::Duration::seconds(TOKEN_TTL));
+    let metadata = match metadata {
+        Value::Null => Value::Object(Map::new()),
+        m => m.clone(),
+    };
     let event = Event {
         name: "auth.verification_requested",
         data: json!({
@@ -261,11 +310,76 @@ async fn request_answer(
     if let Err(err) = events.emit(vec![event]).await {
         eprintln!("rustdusa: verification requested, but its event was not published: {err}");
     }
-    // The created entity as the workflow returns it, `code` and `expires_at` set to undefined.
+}
+
+/// A repeated request for an entity whose verification is not verified yet: the `token`
+/// provider's `request` updates the one live row of (identity, entity id, entity type) (a unique
+/// index) with a new `token_hash`, `requested_at` now, `verified_at` null and `code_provider`
+/// `token` (MikroORM sets `updated_at`); its `metadata` stays the row's, whatever the request
+/// sends. The answer is the updated entity, which `update` returns with its `auth_identity`
+/// reference (`{ id }`), still `201`. A verified row (returned as it is, without a code) and
+/// metadata JavaScript would print otherwise are left to Medusa.
+async fn again(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    events: &crate::events::Events,
+    identity: &str,
+    entity_id: &str,
+    entity_type: &str,
+    code: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Option<Response>, sqlx::Error> {
+    type Row = (
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<Value>,
+        chrono::DateTime<chrono::Utc>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "select id, verified_at, metadata, created_at from auth_verification \
+         where auth_identity_id = $1 and entity_id = $2 and entity_type = $3 \
+           and deleted_at is null for update",
+    )
+    .bind(identity)
+    .bind(entity_id)
+    .bind(entity_type)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((id, None, metadata, created_at)) = row else {
+        return Ok(None);
+    };
+    let mut metadata = metadata.unwrap_or(Value::Null);
+    if !metadata.is_null() && (!js_key_order(&metadata) || !crate::store::js_numbers(&mut metadata))
+    {
+        return Ok(None);
+    }
+    let provider_metadata = json!({ "token_hash": sha256_hex(code) });
+    sqlx::query(
+        "update auth_verification set code_provider = 'token', provider_metadata = $2, \
+           requested_at = $3, verified_at = null, updated_at = $3 where id = $1",
+    )
+    .bind(&id)
+    .bind(&provider_metadata)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    emit_requested(
+        events,
+        identity,
+        entity_id,
+        entity_type,
+        code,
+        now,
+        &metadata,
+    )
+    .await;
+    let at = medusa_http::iso(now);
     Ok(Some(medusa_http::json(
         StatusCode::CREATED,
         &json!({ "verification": {
             "auth_identity_id": identity,
+            "auth_identity": { "id": identity },
             "entity_id": entity_id,
             "entity_type": entity_type,
             "code_provider": "token",
@@ -273,7 +387,7 @@ async fn request_answer(
             "requested_at": at,
             "provider_metadata": provider_metadata,
             "metadata": metadata,
-            "created_at": at,
+            "created_at": medusa_http::iso(created_at),
             "updated_at": at,
             "deleted_at": null,
             "id": id,

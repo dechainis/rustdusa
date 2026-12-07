@@ -43,6 +43,12 @@ back). `capture_event` waits for the last event of that name in the run's event 
 path into it (a password reset token travels only in its event). A `set-cookie` header named in
 `compare_headers` is compared with the session id, its signature and a future expiry date blanked;
 a JWT's `jti` is random on both sides and compared only as present.
+
+A path outside printable ASCII (a handle with an accent) is sent percent-encoded as UTF-8.
+`--no-node` runs the candidate without any Medusa (ADR-014): rustdusa forwards to a port where
+nothing listens and its own worker (`RUSTDUSA_WORKER=on`) writes the event log; a step that cannot
+run there is answered `skipped` instead of stopping the scenario. `--results-dir` also writes the
+comparison per step, table and event log as JSON (`tools/no-node-check.sh` reads it).
 """
 
 import argparse
@@ -59,6 +65,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # Medusa's ids: a ULID, usually after a prefix (`cart_01...`); a few tables use the bare ULID.
@@ -247,43 +254,73 @@ def new_files(spec, before, norm):
     return sorted(out)
 
 
-def run_steps(base, direct_base, scenario, variables, events_log=None, marks=None):
+# Characters a request target may carry as they are: printable ASCII. Anything else (a handle
+# with an accent, a space) is percent-encoded as UTF-8, as a browser or curl sends it;
+# `http.client` refuses a target that is not ASCII.
+URL_SAFE = "".join(chr(c) for c in range(0x21, 0x7F))
+
+
+def request_target(path):
+    return urllib.parse.quote(path, safe=URL_SAFE)
+
+
+def run_steps(base, direct_base, scenario, variables, events_log=None, marks=None, lenient=False):
     """Runs the steps; `marks` gets, per step, its name and how many lines the event log held when
-    it started (to say after which step an event was logged)."""
+    it started (to say after which step an event was logged). `lenient` (the run without Node of
+    tools/no-node-check.sh) goes on past a step that cannot run: a server that refuses the
+    connection answers status 0, a capture that fails leaves its variable unset, and a step that
+    needs an unset variable is answered `skipped`."""
     env, answers = dict(variables), []
     for step in scenario["steps"]:
-        if marks is not None:
-            logged = len(open(events_log).read().splitlines()) if events_log and os.path.exists(events_log) else 0
-            marks.append((step["name"], logged))
-        headers = {**scenario.get("headers", {}), **step.get("headers", {})}
-        headers = {k: v for k, v in subst(headers, env).items() if v is not None}
-        body = step.get("body")
-        data = None
-        if body is not None:
-            data = json.dumps(subst(body, env)).encode()
-            headers.setdefault("content-type", "application/json")
-        if step.get("multipart") is not None:
-            data, headers["content-type"] = multipart_body(subst(step["multipart"], env))
-        target = direct_base if step.get("direct") else base
-        seen = {spec: len(logged_events(events_log, spec.split(":", 1)[0]))
-                for spec in step.get("capture_event", {}).values()}
-        req = urllib.request.Request(target + subst(step["path"], env), data=data,
-                                     method=step.get("method", "GET"), headers=headers)
+        if not lenient:
+            answers.append(run_step(step, base, direct_base, scenario, env, events_log, marks))
+            continue
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                status, raw, got = r.status, r.read(), r.headers
-        except urllib.error.HTTPError as e:
-            status, raw, got = e.code, e.read(), e.headers
-        try:
-            doc = json.loads(raw)
-        except ValueError:
-            doc = raw.decode(errors="replace")
-        answer = {"step": step["name"], "status": status, "body": doc,
-                  "_served": got.get("x-rustdusa-served") == "1"}
-        for h in step.get("compare_headers", scenario.get("compare_headers", [])):
-            value = got.get(h)
-            answer.setdefault("headers", {})[h] = cookie_header(value) if h.lower() == "set-cookie" else value
-        answers.append(answer)
+            answers.append(run_step(step, base, direct_base, scenario, env, events_log, marks, True))
+        except (KeyError, RuntimeError) as e:
+            answers.append({"step": step["name"], "status": "skipped", "body": f"skipped: {e}",
+                            "_served": False})
+    return answers
+
+
+def run_step(step, base, direct_base, scenario, env, events_log, marks, lenient=False):
+    if marks is not None:
+        logged = len(open(events_log).read().splitlines()) if events_log and os.path.exists(events_log) else 0
+        marks.append((step["name"], logged))
+    headers = {**scenario.get("headers", {}), **step.get("headers", {})}
+    headers = {k: v for k, v in subst(headers, env).items() if v is not None}
+    body = step.get("body")
+    data = None
+    if body is not None:
+        data = json.dumps(subst(body, env)).encode()
+        headers.setdefault("content-type", "application/json")
+    if step.get("multipart") is not None:
+        data, headers["content-type"] = multipart_body(subst(step["multipart"], env))
+    target = direct_base if step.get("direct") else base
+    seen = {spec: len(logged_events(events_log, spec.split(":", 1)[0]))
+            for spec in step.get("capture_event", {}).values()}
+    req = urllib.request.Request(target + request_target(subst(step["path"], env)), data=data,
+                                 method=step.get("method", "GET"), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            status, raw, got = r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        status, raw, got = e.code, e.read(), e.headers
+    except urllib.error.URLError as e:
+        if not lenient:
+            raise
+        # The run without Node: a `direct` step to the Medusa that is not there.
+        status, raw, got = 0, f"connection failed: {e.reason}".encode(), {}
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        doc = raw.decode(errors="replace")
+    answer = {"step": step["name"], "status": status, "body": doc,
+              "_served": got.get("x-rustdusa-served") == "1"}
+    for h in step.get("compare_headers", scenario.get("compare_headers", [])):
+        value = got.get(h)
+        answer.setdefault("headers", {})[h] = cookie_header(value) if h.lower() == "set-cookie" else value
+    try:
         for var, path in step.get("capture", {}).items():
             if path.startswith("header:"):
                 value = got.get(path[len("header:"):])
@@ -297,8 +334,11 @@ def run_steps(base, direct_base, scenario, variables, events_log=None, marks=Non
                 raise RuntimeError(f"step {step['name']}: no {path} in answer ({status}): {str(doc)[:300]}")
         for var, spec in step.get("capture_event", {}).items():
             name, path = spec.split(":", 1)
-            env[var] = wait_event(events_log, name, path, seen[spec])
-    return answers
+            env[var] = wait_event(events_log, name, path, seen[spec], timeout=5 if lenient else 15)
+    except RuntimeError:
+        if not lenient:
+            raise
+    return answer
 
 
 def parse_ts(text):
@@ -633,6 +673,10 @@ def main():
     ap.add_argument("--strict-tables", action="store_true", help="also compare Medusa's bookkeeping tables")
     ap.add_argument("--plant-sql", help="self-test: SQL run on the candidate database after its steps; "
                     "the comparison must then fail")
+    ap.add_argument("--no-node", action="store_true",
+                    help="candidate without Medusa: rustdusa alone, forwarding to a port where nothing "
+                    "listens, with its own worker writing the event log (tools/no-node-check.sh)")
+    ap.add_argument("--results-dir", help="also write the comparison as <scenario name>.json there")
     a = ap.parse_args()
     a.logs = os.path.abspath(a.logs)
 
@@ -681,6 +725,17 @@ def main():
                                                        event_log=shlex.quote(events)), log))
                 base = direct = f"http://127.0.0.1:{p_ref}"
                 wait_ready(base)
+            elif a.no_node:
+                # No Medusa: nothing listens on its port, so whatever rustdusa forwards fails
+                # (`502 upstream unavailable`), and rustdusa's own worker consumes the bus and
+                # writes the event log (its port of `record-events.ts`).
+                direct = f"http://127.0.0.1:{p_med}"
+                worker = f"RUSTDUSA_WORKER=on EVENT_LOG={shlex.quote(events)} "
+                procs.append(start(menv + worker + a.rust_cmd.format(
+                    port=p_rust, db_url=url, redis_url=redis, medusa_url=shlex.quote(direct),
+                    fallback_log=shlex.quote(fallback_log)), log))
+                base = f"http://127.0.0.1:{p_rust}"
+                wait_ready(base, 30)
             else:
                 direct = f"http://127.0.0.1:{p_med}"
                 procs.append(start(menv + a.medusa_cmd.format(port=p_med, db_url=url, redis_url=redis,
@@ -693,7 +748,8 @@ def main():
                 base = f"http://127.0.0.1:{p_rust}"
                 wait_ready(base, 30)
             marks = []
-            answers = run_steps(base, direct, scenario, variables, events, marks)
+            answers = run_steps(base, direct, scenario, variables, events, marks,
+                                lenient=a.no_node and side == "candidate")
             time.sleep(scenario.get("settle_seconds", 2))  # subscribers and async work
             if side == "candidate" and a.plant_sql:
                 psql(a.container, db, a.plant_sql)
@@ -711,6 +767,7 @@ def main():
 
     (ans_r, db_r, ev_r, fi_r), (ans_c, db_c, ev_c, fi_c) = results["reference"], results["candidate"]
     failures = served = 0
+    report = {"scenario": a.scenario, "no_node": a.no_node, "steps": [], "tables": {}}
     for step, r, c in zip(scenario["steps"], ans_r, ans_c):
         # rustdusa marks the answers it built (RUSTDUSA_MARK=1); the rest came from Medusa.
         by_rust = c.pop("_served")
@@ -720,18 +777,31 @@ def main():
         d = first_diff(r, c)
         print(f"{'ok  ' if not d else 'DIFF'} {r['step']}: {r['status']} [{who}]" + (f"\n     {d}" if d else ""))
         failures += bool(d)
+        report["steps"].append({"name": step["name"], "method": step.get("method", "GET"),
+                                "path": step["path"], "direct": bool(step.get("direct")), "who": who,
+                                "ok": not d, "status": [r["status"], c["status"]], "diff": d})
     for t in sorted(set(db_r) | set(db_c)):
         if t in BOOKKEEPING and not a.strict_tables:
             print(f"--   table {t}: bookkeeping, not compared")
             continue
-        failures += not report_sets(f"table {t} (changed rows)", db_r.get(t, []), db_c.get(t, []))
+        same = report_sets(f"table {t} (changed rows)", db_r.get(t, []), db_c.get(t, []))
+        report["tables"][t] = same
+        failures += not same
     (ev_r, race_r, where_r), (ev_c, race_c, where_c) = ev_r, ev_c
     (ev_r, left_r), (ev_c, left_c) = without_race(ev_r, race_r, ev_c), without_race(ev_c, race_c, ev_r)
     if left_r or left_c:
         print(f"--   events Medusa's @EmitEvents race published twice, left out: {left_r} / {left_c}")
-    failures += not report_sets("events published", ev_r, ev_c, (where_r, where_c))
+    report["events"] = report_sets("events published", ev_r, ev_c, (where_r, where_c))
+    failures += not report["events"]
     if scenario.get("compare_files"):
-        failures += not report_sets("files written", fi_r, fi_c)
+        report["files"] = report_sets("files written", fi_r, fi_c)
+        failures += not report["files"]
+    report["failures"] = failures
+    if a.results_dir:
+        os.makedirs(a.results_dir, exist_ok=True)
+        name = os.path.splitext(os.path.basename(a.scenario))[0] + ".json"
+        with open(os.path.join(a.results_dir, name), "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=1, ensure_ascii=False)
     print(f"\n{len(ans_r)} steps ({served} answered by rustdusa), {len(set(db_r) | set(db_c))} tables changed, "
           f"{len(ev_r)} events: " + ("same answers, same database, same events" if not failures
                                       else f"{failures} differences"))

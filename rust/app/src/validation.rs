@@ -641,6 +641,33 @@ pub(crate) fn check(body: &Map<String, Value>, schema: &'static Object) -> Outco
     )))
 }
 
+/// `zodValidator(schema, body)` for a schema that is not an object (a top-level union, which
+/// `zodValidator` cannot make strict: its options keep their own unknown-key mode).
+pub(crate) fn check_kind(body: &Value, schema: &'static Kind) -> Outcome {
+    if !plain(body) {
+        return Outcome::Unknown;
+    }
+    let mut issues = Vec::new();
+    if run(schema, Some(body), &mut Vec::new(), &mut issues).is_err() {
+        return Outcome::Unknown;
+    }
+    if issues.is_empty() {
+        return Outcome::Valid;
+    }
+    let Some(messages) = issues
+        .iter()
+        .take(3)
+        .map(|i| message(i, body))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Outcome::Unknown;
+    };
+    Outcome::Invalid(invalid(&format!(
+        "Invalid request: {}",
+        messages.join("; ")
+    )))
+}
+
 /// Medusa's `400 {"type": "invalid_data", "message": ...}`.
 pub(crate) fn invalid(message: &str) -> Response {
     medusa_http::json(

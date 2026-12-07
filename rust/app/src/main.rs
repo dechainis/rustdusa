@@ -44,6 +44,7 @@ mod decimal;
 mod events;
 mod fields;
 mod graph;
+mod health;
 mod inventory_depth;
 mod locking;
 mod medusa_http;
@@ -1604,6 +1605,8 @@ fn router(state: Shared) -> Router {
             "/admin/products/import/{transaction_id}/confirm",
             write("POST", admin::files_exports::product_import_confirm),
         )
+        // infra (batch 9): Medusa's health check, so rustdusa is up without Medusa
+        .route("/health", read(health::health))
         .fallback(forward)
         // auth answers: Medusa's `authenticate` refusals, before every route (and the fallback)
         .layer(axum::middleware::from_fn_with_state(
