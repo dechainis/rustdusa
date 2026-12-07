@@ -147,6 +147,10 @@ def main():
         name, sql = v.split("=", 1)
         variables[name] = sd.psql(a.container, a.template, sql).strip()
     p_med, p_rust = a.ports.split(",")
+    # The scenario's `"medusa_env"` (feature flags, the MFA key) on both Medusas and both rustdusas,
+    # as tools/scenario_diff.py passes it.
+    menv = "".join(f"{k}={shlex.quote(str(v))} " for k, v in scenario.get("medusa_env", {}).items()
+                   if sd.MEDUSA_ENV.fullmatch(k))
     template_hashes = sd.table_hashes(a.container, a.template)
     results, procs = {}, []
     try:
@@ -173,9 +177,9 @@ def main():
                 med_cmd = f"MEDUSA_WORKER_MODE=server {medusa_sh} {p_med} {url} {redis} {shlex.quote(medusa_events)}"
                 rust_cmd = (f"RUSTDUSA_WORKER=on EVENT_LOG={shlex.quote(events)} "
                             f"{rust_sh} {p_rust} {url} {shlex.quote(medusa_url)} {redis}")
-            procs.append(sd.start(med_cmd, med_log))
+            procs.append(sd.start(menv + med_cmd, med_log))
             sd.wait_ready(medusa_url, 120)
-            procs.append(sd.start(rust_cmd, rust_log))
+            procs.append(sd.start(menv + rust_cmd, rust_log))
             base = f"http://127.0.0.1:{p_rust}"
             sd.wait_ready(base, 30)
             answers = sd.run_steps(base, medusa_url, scenario, variables)
@@ -184,7 +188,7 @@ def main():
             time.sleep(1)  # the event log of the last job
             jobs = job_accounting(stream(a.redis_container, n))
             changes = sd.raw_changes(a.container, a.template, template_hashes, db)
-            created = sd.new_ids(changes, sd.template_id_set(a.container, a.template, changes))
+            created = sd.new_ids(changes, sd.template_holds(a.container, a.template))
             norm = sd.Normalizer(since, created)
             for p in procs:
                 sd.stop(p)
