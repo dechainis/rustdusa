@@ -15,6 +15,7 @@ const ROOT = path.resolve(__dirname, '..')
 const API = path.join(ROOT, 'reference/node_modules/@medusajs/medusa/dist/api')
 const admin = (dir) => require(path.join(API, 'admin', dir, 'validators.js'))
 const utils = require(path.join(API, 'utils/validators.js'))
+const auth = (name) => () => resolve(require(path.join(API, 'auth/validators.js'))[name])
 
 const resolve = (s) => (typeof s === 'function' ? s(undefined) : s)
 const pick = (dir, name) => () => resolve(admin(dir)[name])
@@ -75,6 +76,27 @@ const SPECS = [
   ['SERVICE_ZONE_CREATE', pick('fulfillment-sets', 'AdminCreateFulfillmentSetServiceZonesSchema')],
   ['SERVICE_ZONE_UPDATE', pick('fulfillment-sets', 'AdminUpdateFulfillmentSetServiceZonesSchema')],
   ['PAYMENT_CAPTURE', pick('payments', 'AdminCreatePaymentCapture')],
+  // Validated by their routes, not the layer (the draft order, order, MFA, upload, import and
+  // export modules call `validation::check` after their own first steps).
+  ['DRAFT_UPDATE', pick('draft-orders', 'AdminUpdateDraftOrder')],
+  ['DRAFT_ITEMS_ADD', pick('draft-orders', 'AdminAddDraftOrderItems')],
+  ['DRAFT_ITEM_UPDATE', pick('draft-orders', 'AdminUpdateDraftOrderItem')],
+  ['DRAFT_ACTION_ITEM', pick('draft-orders', 'AdminUpdateDraftOrderActionItem')],
+  ['DRAFT_PROMOTIONS_ADD', pick('draft-orders', 'AdminAddDraftOrderPromotions')],
+  ['DRAFT_PROMOTIONS_REMOVE', pick('draft-orders', 'AdminRemoveDraftOrderPromotions')],
+  ['DRAFT_SHIPPING_ADD', pick('draft-orders', 'AdminAddDraftOrderShippingMethod')],
+  ['DRAFT_ACTION_SHIPPING', pick('draft-orders', 'AdminUpdateDraftOrderActionShippingMethod')],
+  ['DRAFT_SHIPPING_UPDATE', pick('draft-orders', 'AdminUpdateDraftOrderShippingMethod')],
+  ['ORDER_UPDATE', pick('orders', 'AdminUpdateOrder')],
+  ['ORDER_COMPLETE', pick('orders', 'AdminCompleteOrder')],
+  ['MFA_CHALLENGE_VERIFY', auth('AuthMfaVerifyChallengeRequest')],
+  ['MFA_FACTOR_CREATE', auth('AuthMfaCreateFactorRequest')],
+  ['MFA_FACTOR_VERIFY', auth('AuthMfaVerifyFactorRequest')],
+  ['MFA_FACTOR_DISABLE', auth('AuthMfaDisableFactorRequest')],
+  ['MFA_RECOVERY_CODES', auth('AuthMfaGenerateRecoveryCodesRequest')],
+  ['UPLOAD_PRESIGNED', pick('uploads', 'AdminUploadPreSignedUrl')],
+  ['PRODUCT_IMPORT', pick('products', 'AdminImportProducts')],
+  ['CUSTOMER_EXPORT', pick('customers', 'AdminExportCustomer')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
@@ -104,6 +126,7 @@ const REFINES = [
   ['return hasType !== hasTypeId', 'refines::at_most_one_type'],
   ['promo.campaign && promo.campaign_id', 'refines::promotion'],
   ['Automatic promotions cannot have a limit', 'refines::automatic_limit'],
+  ['items.every((item) => item.variant_id || item.title)', 'refines::variant_or_title'],
 ]
 
 const opaque = new Map()

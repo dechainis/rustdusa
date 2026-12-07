@@ -44,10 +44,11 @@
 use crate::{
     Shared,
     admin::admin_user,
-    auth_mfa::{json_object, medusa_error, without_cors, zod},
+    auth_mfa::{json_object, medusa_error, without_cors},
     auth_routes::with_body,
     background::{self, CustomerExport, LocalFiles},
     medusa_http,
+    validation::{self, Object, Outcome, schemas},
 };
 use axum::{
     body::Body,
@@ -404,25 +405,20 @@ async fn validated(
     state: &Shared,
     parts: &Parts,
     body: &[u8],
-    schema: &[zod::Field],
+    schema: &'static Object,
 ) -> Option<Result<Map<String, Value>, Response>> {
     let body = json_object(parts, body)?;
     if !admin_answerable(state, parts).await {
         return None;
     }
-    match zod::check(&body, schema) {
-        zod::Outcome::Valid => Some(Ok(body)),
-        zod::Outcome::Invalid(answer) => Some(Err(answer)),
-        zod::Outcome::Unknown => None,
+    match validation::check(&body, schema) {
+        Outcome::Valid => Some(Ok(body)),
+        Outcome::Invalid(answer) => Some(Err(answer)),
+        Outcome::Unknown => None,
     }
 }
 
-const PRESIGNED: &[zod::Field] = &[
-    zod::Field::required("originalname", zod::Kind::Str { min: 0 }),
-    zod::Field::required("mime_type", zod::Kind::Str { min: 0 }),
-    zod::Field::required("size", zod::Kind::Num),
-    zod::Field::optional("access", zod::Kind::Enum(&["public", "private"])),
-];
+const PRESIGNED: &Object = &schemas::UPLOAD_PRESIGNED;
 
 pub async fn presigned_urls(State(state): State<Shared>, req: Request<Body>) -> Response {
     with_body(
@@ -456,13 +452,7 @@ pub async fn presigned_urls(State(state): State<Shared>, req: Request<Body>) -> 
     .await
 }
 
-const IMPORTS: &[zod::Field] = &[
-    zod::Field::required("file_key", zod::Kind::Str { min: 0 }),
-    zod::Field::required("originalname", zod::Kind::Str { min: 0 }),
-    zod::Field::required("extension", zod::Kind::Str { min: 0 }),
-    zod::Field::required("size", zod::Kind::Num),
-    zod::Field::required("mime_type", zod::Kind::Str { min: 0 }),
-];
+const IMPORTS: &Object = &schemas::PRODUCT_IMPORT;
 
 pub async fn product_imports(State(state): State<Shared>, req: Request<Body>) -> Response {
     with_body(
@@ -479,10 +469,7 @@ pub async fn product_imports(State(state): State<Shared>, req: Request<Body>) ->
     .await
 }
 
-const CUSTOMER_EXPORT: &[zod::Field] = &[
-    zod::Field::optional("format", zod::Kind::Enum(&["csv", "json"])),
-    zod::Field::optional("batch_size", zod::Kind::NumOrStr),
-];
+const CUSTOMER_EXPORT: &Object = &schemas::CUSTOMER_EXPORT;
 
 /// `POST /admin/customers/export`: `validateAndTransformBody` (the zod messages, before the
 /// query is read), then `validateAndTransformQuery`; a valid request starts
@@ -499,10 +486,10 @@ pub async fn customer_export(State(state): State<Shared>, req: Request<Body>) ->
             let Some(admin) = admin_user(&state, &parts.headers).await else {
                 return Ok(None);
             };
-            match zod::check(&body, CUSTOMER_EXPORT) {
-                zod::Outcome::Valid => {}
-                zod::Outcome::Invalid(answer) => return Ok(Some(answer)),
-                zod::Outcome::Unknown => return Ok(None),
+            match validation::check(&body, CUSTOMER_EXPORT) {
+                Outcome::Valid => {}
+                Outcome::Invalid(answer) => return Ok(Some(answer)),
+                Outcome::Unknown => return Ok(None),
             }
             let (Some(files), Some(_)) = (LocalFiles::get(), state.events.as_ref()) else {
                 return Ok(None);

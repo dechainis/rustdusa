@@ -30,13 +30,14 @@
 //!   identity (the user creation workflow) goes to Medusa.
 //!
 //! Every route first runs `authenticate` (its 401s, the MFA requirement) and then the body's
-//! zod schema ([`zod`]: Medusa's messages for missing fields, wrong types, bounds and unknown
-//! keys); a body this port cannot judge goes to Medusa.
+//! zod schema ([`crate::validation`], with the schemas `tools/zod_schemas.js` generates from
+//! Medusa's validators); a body this port cannot judge goes to Medusa.
 
 use crate::{
     Shared,
     auth_routes::{bearer_claims, is_json, js_key_order, servable, with_body},
     medusa_http,
+    validation::{self, Object, Outcome, schemas},
 };
 use axum::{
     body::Body,
@@ -159,7 +160,7 @@ fn prelude(
     parts: &Parts,
     body: &[u8],
     require_mfa: bool,
-    schema: &[zod::Field],
+    schema: &'static Object,
 ) -> Result<(String, Map<String, Value>), Option<Response>> {
     if !servable(state, parts) {
         return Err(None);
@@ -170,10 +171,10 @@ fn prelude(
         Some(Ok(claims)) => claims,
     };
     let body = json_object(parts, body).ok_or(None)?;
-    match zod::check(&body, schema) {
-        zod::Outcome::Valid => {}
-        zod::Outcome::Invalid(answer) => return Err(Some(answer)),
-        zod::Outcome::Unknown => return Err(None),
+    match validation::check(&body, schema) {
+        Outcome::Valid => {}
+        Outcome::Invalid(answer) => return Err(Some(answer)),
+        Outcome::Unknown => return Err(None),
     }
     Ok((identity(&claims).ok_or(None)?, body))
 }
@@ -194,12 +195,7 @@ fn factor_not_found(id: &str) -> Response {
 // ---------------------------------------------------------------------------------------------
 // POST /auth/mfa/factors
 
-const CREATE_FACTOR: &[zod::Field] = &[
-    zod::Field::required("provider", zod::Kind::Str { min: 1 }),
-    zod::Field::optional("label", zod::Kind::NullableStr),
-    zod::Field::optional("issuer", zod::Kind::Str { min: 0 }),
-    zod::Field::optional("metadata", zod::Kind::NullableRecord),
-];
+const CREATE_FACTOR: &Object = &schemas::MFA_FACTOR_CREATE;
 
 /// `startAuthMfa`: the identity must exist (`authIdentityService.retrieve`), then the provider's
 /// `start`.
@@ -270,12 +266,9 @@ pub async fn create_factor(State(state): State<Shared>, req: Request<Body>) -> R
 // ---------------------------------------------------------------------------------------------
 // POST /auth/mfa/factors/:id/verify, DELETE /auth/mfa/factors/:id
 
-const VERIFY_FACTOR: &[zod::Field] = &[zod::Field::required("code", zod::Kind::Str { min: 1 })];
+const VERIFY_FACTOR: &Object = &schemas::MFA_FACTOR_VERIFY;
 
-const DISABLE_FACTOR: &[zod::Field] = &[
-    zod::Field::optional("method", zod::Kind::Str { min: 1 }),
-    zod::Field::optional("code", zod::Kind::Str { min: 1 }),
-];
+const DISABLE_FACTOR: &Object = &schemas::MFA_FACTOR_DISABLE;
 
 /// Whether the identity has a live factor with this id (`retrieveAuthMfa({ id, auth_identity_id })`).
 async fn own_factor(state: &Shared, id: &str, identity: &str) -> Result<bool, sqlx::Error> {
@@ -328,7 +321,7 @@ async fn factor_refusal(
     parts: &Parts,
     body: &[u8],
     id: &str,
-    schema: &[zod::Field],
+    schema: &'static Object,
 ) -> Result<Option<Response>, sqlx::Error> {
     if !plain_id(id) {
         return Ok(None);
@@ -346,10 +339,7 @@ async fn factor_refusal(
 // ---------------------------------------------------------------------------------------------
 // POST /auth/mfa/challenges/:id/verify
 
-const VERIFY_CHALLENGE: &[zod::Field] = &[
-    zod::Field::required("method", zod::Kind::Str { min: 1 }),
-    zod::Field::required("code", zod::Kind::Str { min: 1 }),
-];
+const VERIFY_CHALLENGE: &Object = &schemas::MFA_CHALLENGE_VERIFY;
 
 pub async fn verify_challenge(
     State(state): State<Shared>,
@@ -391,10 +381,7 @@ pub async fn verify_challenge(
 // ---------------------------------------------------------------------------------------------
 // POST /auth/mfa/recovery-codes
 
-const RECOVERY_CODES: &[zod::Field] = &[zod::Field::optional(
-    "count",
-    zod::Kind::Int { min: 1, max: 50 },
-)];
+const RECOVERY_CODES: &Object = &schemas::MFA_RECOVERY_CODES;
 
 pub async fn recovery_codes(State(state): State<Shared>, req: Request<Body>) -> Response {
     with_body(
@@ -532,247 +519,5 @@ async fn cloud_users_answer(
             "unauthorized",
             "Only cloud identities can create a user account",
         )))
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-
-/// A flat zod object schema as `validateAndTransformBody` runs it (`zodValidator`: the schema made
-/// strict, at most three issues, `Invalid request: ` and the messages of `formatError` joined by
-/// `; `). Only what was recorded against Medusa is written; anything else is `Unknown`.
-pub(crate) mod zod {
-    use crate::medusa_http;
-    use axum::{http::StatusCode, response::Response};
-    use serde_json::{Map, Value, json};
-
-    pub enum Kind {
-        /// `z.string()`, with `.min(n)` when `min > 0`.
-        Str { min: usize },
-        /// `z.string().nullable()`.
-        NullableStr,
-        /// `z.number()`.
-        Num,
-        /// `z.number().int().min(min).max(max)`.
-        Int { min: i64, max: i64 },
-        /// `z.enum([...])` of strings.
-        Enum(&'static [&'static str]),
-        /// `z.record(...).nullable()`: an object or null; another type is not written here.
-        NullableRecord,
-        /// `z.union([z.number(), z.string()])`; another type is not written here.
-        NumOrStr,
-    }
-
-    pub struct Field {
-        name: &'static str,
-        kind: Kind,
-        required: bool,
-    }
-
-    impl Field {
-        pub const fn required(name: &'static str, kind: Kind) -> Field {
-            Field {
-                name,
-                kind,
-                required: true,
-            }
-        }
-        pub const fn optional(name: &'static str, kind: Kind) -> Field {
-            Field {
-                name,
-                kind,
-                required: false,
-            }
-        }
-    }
-
-    pub enum Outcome {
-        Valid,
-        Invalid(Response),
-        Unknown,
-    }
-
-    /// How a template literal prints a received value, for the values this port writes.
-    fn printed(v: &Value) -> Option<String> {
-        match v {
-            Value::String(s) => Some(s.clone()),
-            Value::Bool(b) => Some(b.to_string()),
-            Value::Null => Some("null".into()),
-            Value::Object(_) => Some("[object Object]".into()),
-            Value::Number(n) => {
-                if let Some(i) = n.as_i64() {
-                    return (i.unsigned_abs() <= 1 << 53).then(|| i.to_string());
-                }
-                let f = n.as_f64()?;
-                // Rust's shortest form is JavaScript's between 1e-6 and 1e21.
-                (f.fract() != 0.0 && f.abs() >= 1e-6 && f.abs() < 1e21).then(|| f.to_string())
-            }
-            _ => None,
-        }
-    }
-
-    fn wrong_type(expected: &str, name: &str, v: &Value) -> Option<String> {
-        Some(format!(
-            "Expected type: '{expected}' for field '{name}', got: '{}'",
-            printed(v)?
-        ))
-    }
-
-    /// The issue of one field, `Some(None)` when it has one this port does not write.
-    fn issue(field: &Field, v: Option<&Value>) -> Option<Option<String>> {
-        let name = field.name;
-        let Some(v) = v else {
-            return Some(
-                field
-                    .required
-                    .then(|| format!("Field '{name}' is required")),
-            );
-        };
-        let message = match &field.kind {
-            Kind::NullableRecord => match v {
-                Value::Object(_) | Value::Null => return Some(None),
-                _ => return None,
-            },
-            Kind::NumOrStr => match v {
-                Value::Number(_) | Value::String(_) => return Some(None),
-                _ => return None,
-            },
-            Kind::Str { min } => match v {
-                Value::String(s) if s.encode_utf16().count() < *min => {
-                    format!("Value for field '{name}' too small, expected at least: '{min}'")
-                }
-                Value::String(_) => return Some(None),
-                _ => return wrong_type("string", name, v).map(Some),
-            },
-            Kind::NullableStr => match v {
-                Value::String(_) | Value::Null => return Some(None),
-                _ => return wrong_type("string", name, v).map(Some),
-            },
-            Kind::Num => match v {
-                Value::Number(_) => return Some(None),
-                _ => return wrong_type("number", name, v).map(Some),
-            },
-            Kind::Int { min, max } => match v {
-                Value::Number(n) => {
-                    if let Some(i) = n.as_i64() {
-                        if i.unsigned_abs() > 1 << 53 {
-                            return None;
-                        }
-                        if i < *min {
-                            format!(
-                                "Value for field '{name}' too small, expected at least: '{min}'"
-                            )
-                        } else if i > *max {
-                            format!("Value for field '{name}' too big, expected at most: '{max}'")
-                        } else {
-                            return Some(None);
-                        }
-                    } else {
-                        // A fraction fails the integer check alone, inside the bounds or not
-                        // (recorded: 1.5 and 0.5 with `min(1)`).
-                        return wrong_type("int", name, v).map(Some);
-                    }
-                }
-                _ => return wrong_type("number", name, v).map(Some),
-            },
-            Kind::Enum(values) => match v {
-                Value::String(s) if values.contains(&s.as_str()) => return Some(None),
-                Value::String(s) => format!(
-                    "Expected: '{}' for field '{name}', but got: '{s}'",
-                    values.join(", ")
-                ),
-                _ => return None,
-            },
-        };
-        Some(Some(message))
-    }
-
-    pub fn check(body: &Map<String, Value>, schema: &[Field]) -> Outcome {
-        let mut issues = Vec::new();
-        for field in schema {
-            match issue(field, body.get(field.name)) {
-                None => return Outcome::Unknown,
-                Some(Some(m)) => issues.push(m),
-                Some(None) => {}
-            }
-        }
-        let unknown: Vec<&str> = body
-            .keys()
-            .map(String::as_str)
-            .filter(|k| !schema.iter().any(|f| f.name == *k))
-            .collect();
-        if !unknown.is_empty() {
-            // The strict object's issue comes after the fields' (recorded).
-            issues.push(format!("Unrecognized fields: '{}'", unknown.join(", ")));
-        }
-        if issues.is_empty() {
-            return Outcome::Valid;
-        }
-        issues.truncate(3);
-        Outcome::Invalid(medusa_http::json(
-            StatusCode::BAD_REQUEST,
-            &json!({
-                "type": "invalid_data",
-                "message": format!("Invalid request: {}", issues.join("; ")),
-            }),
-        ))
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        fn message(body: Value, schema: &[Field]) -> Option<String> {
-            let Value::Object(body) = body else { panic!() };
-            match check(&body, schema) {
-                Outcome::Valid => Some(String::new()),
-                Outcome::Unknown => None,
-                Outcome::Invalid(r) => {
-                    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
-                    Some("invalid".into())
-                }
-            }
-        }
-
-        #[test]
-        fn issues_as_recorded() {
-            let count = [Field::optional("count", Kind::Int { min: 1, max: 50 })];
-            assert_eq!(message(json!({}), &count).unwrap(), "");
-            assert_eq!(message(json!({"count": 0}), &count).unwrap(), "invalid");
-            assert_eq!(message(json!({"count": 1.5}), &count).unwrap(), "invalid");
-            assert_eq!(message(json!({"count": 0.5}), &count).unwrap(), "invalid");
-            assert!(message(json!({"count": [1]}), &count).is_none());
-            assert_eq!(
-                issue(&count[0], Some(&json!("x"))).unwrap().unwrap(),
-                "Expected type: 'number' for field 'count', got: 'x'"
-            );
-            assert_eq!(
-                issue(&count[0], Some(&json!(1.5))).unwrap().unwrap(),
-                "Expected type: 'int' for field 'count', got: '1.5'"
-            );
-            assert_eq!(
-                issue(&count[0], Some(&json!(51))).unwrap().unwrap(),
-                "Value for field 'count' too big, expected at most: '50'"
-            );
-            let code = [Field::required("code", Kind::Str { min: 1 })];
-            assert!(message(json!({"code": "1", "x": 1}), &code).is_some());
-            assert_eq!(message(json!({"x": 1}), &code).unwrap(), "invalid");
-            assert_eq!(
-                issue(&code[0], None).unwrap().unwrap(),
-                "Field 'code' is required"
-            );
-            assert_eq!(
-                issue(&code[0], Some(&json!(""))).unwrap().unwrap(),
-                "Value for field 'code' too small, expected at least: '1'"
-            );
-            assert_eq!(
-                issue(&code[0], Some(&json!(123))).unwrap().unwrap(),
-                "Expected type: 'string' for field 'code', got: '123'"
-            );
-            let format = Field::optional("format", Kind::Enum(&["csv", "json"]));
-            assert_eq!(
-                issue(&format, Some(&json!("xml"))).unwrap().unwrap(),
-                "Expected: 'csv, json' for field 'format', but got: 'xml'"
-            );
-        }
     }
 }

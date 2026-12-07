@@ -31,7 +31,7 @@
 //! - `POST /admin/draft-orders/:id` and `/convert-to-order`: the refusals with no query or
 //!   `fields` alone, then [`drafts::update_draft`] and [`drafts::convert_draft`].
 //!
-//! Every body is validated with [`drafts::zod`] first: its 400s are answered once the token is
+//! Every body is validated with [`drafts::validate`] first: its 400s are answered once the token is
 //! an admin's. The other routes (confirm, items, item actions, promotions, shipping methods)
 //! answer their refusals only; their success stays Medusa's (their previews need actions the
 //! shared core does not build yet, pricing, tax lines, reservations, payment collections).
@@ -43,7 +43,7 @@
 
 use super::{
     admin_user,
-    drafts::{self, Validated, zod},
+    drafts::{self, Validated},
 };
 use crate::{
     Shared,
@@ -54,6 +54,7 @@ use crate::{
     order_changes::{self, Change, Group, NewAction, NewChange},
     order_totals::format_order,
     store::{is_id, orders, reply},
+    validation::{Object, schemas},
 };
 use axum::{
     body::{Body, Bytes},
@@ -90,7 +91,7 @@ async fn validated(
     state: &Shared,
     parts: &Parts,
     body: &[u8],
-    spec: &[zod::F],
+    spec: &'static Object,
 ) -> Result<Map<String, Value>, Option<Response>> {
     match drafts::validate(parts, body, spec) {
         Validated::Body(b) => Ok(b),
@@ -265,7 +266,7 @@ async fn emit(state: &Shared, group: Group, what: &str) {
 /// the refusals and [`drafts::update_draft`].
 pub async fn update(state: Shared, id: String, req: Request<Body>) -> Response {
     with_body(state, req, "admin draft order update", |s, p, b| async move {
-        let body = match validated(&s, &p, &b, zod::UPDATE_DRAFT).await {
+        let body = match validated(&s, &p, &b, &schemas::DRAFT_UPDATE).await {
             Ok(body) => body,
             Err(answer) => return Ok(answer),
         };
@@ -532,7 +533,7 @@ async fn update_item_quantity(
     if parts.uri.query().is_some() {
         return Ok(None);
     }
-    let body = match validated(state, parts, body, zod::UPDATE_ITEM).await {
+    let body = match validated(state, parts, body, &schemas::DRAFT_ITEM_UPDATE).await {
         Ok(body) => body,
         Err(answer) => return Ok(answer),
     };
@@ -617,7 +618,7 @@ async fn update_item_quantity(
 enum Schema {
     /// No `validateAndTransformBody` (confirm, the deletions): only an empty body is taken.
     None,
-    Zod(&'static [zod::F]),
+    Zod(&'static Object),
 }
 
 /// The shared refusals of a route whose success stays Medusa's, once its body validates.
@@ -662,7 +663,7 @@ pub async fn add_items(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    refusing(state, req, id, "draft order add items", Schema::Zod(zod::ADD_ITEMS)).await
+    refusing(state, req, id, "draft order add items", Schema::Zod(&schemas::DRAFT_ITEMS_ADD)).await
 }
 
 /// `POST` (`updateDraftOrderActionItemWorkflow`) and `DELETE`
@@ -674,7 +675,7 @@ pub async fn item_action(
 ) -> Response {
     match *req.method() {
         Method::POST => {
-            refusing(state, req, id, "draft order item action", Schema::Zod(zod::ACTION_ITEM)).await
+            refusing(state, req, id, "draft order item action", Schema::Zod(&schemas::DRAFT_ACTION_ITEM)).await
         }
         Method::DELETE => refusing(state, req, id, "draft order item action", Schema::None).await,
         _ => state.upstream.forward(req).await,
@@ -689,8 +690,13 @@ pub async fn promotions(
     req: Request<Body>,
 ) -> Response {
     match *req.method() {
-        Method::POST | Method::DELETE => {
-            refusing(state, req, id, "draft order promotions", Schema::Zod(zod::PROMO_CODES)).await
+        Method::POST => {
+            let schema = Schema::Zod(&schemas::DRAFT_PROMOTIONS_ADD);
+            refusing(state, req, id, "draft order promotions", schema).await
+        }
+        Method::DELETE => {
+            let schema = Schema::Zod(&schemas::DRAFT_PROMOTIONS_REMOVE);
+            refusing(state, req, id, "draft order promotions", schema).await
         }
         _ => state.upstream.forward(req).await,
     }
@@ -702,7 +708,7 @@ pub async fn add_shipping_method(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    refusing(state, req, id, "draft order add shipping method", Schema::Zod(zod::ADD_SHIPPING)).await
+    refusing(state, req, id, "draft order add shipping method", Schema::Zod(&schemas::DRAFT_SHIPPING_ADD)).await
 }
 
 /// `POST` (`updateDraftOrderActionShippingMethodWorkflow`) and `DELETE`
@@ -715,7 +721,7 @@ pub async fn shipping_action(
 ) -> Response {
     let what = "draft order shipping action";
     match *req.method() {
-        Method::POST => refusing(state, req, id, what, Schema::Zod(zod::ACTION_SHIPPING)).await,
+        Method::POST => refusing(state, req, id, what, Schema::Zod(&schemas::DRAFT_ACTION_SHIPPING)).await,
         Method::DELETE => refusing(state, req, id, what, Schema::None).await,
         _ => state.upstream.forward(req).await,
     }
@@ -731,7 +737,7 @@ pub async fn shipping_method(
 ) -> Response {
     let what = "draft order shipping method";
     match *req.method() {
-        Method::POST => refusing(state, req, id, what, Schema::Zod(zod::UPDATE_SHIPPING)).await,
+        Method::POST => refusing(state, req, id, what, Schema::Zod(&schemas::DRAFT_SHIPPING_UPDATE)).await,
         Method::DELETE => refusing(state, req, id, what, Schema::None).await,
         _ => state.upstream.forward(req).await,
     }
