@@ -21,8 +21,9 @@
 //! - `GET /admin/translations/entities` of an active type: its rows and their translations.
 //!
 //! Feature flags, plugins, search indexes and the translation settings and statistics are
-//! [`super::configuration`]. Left to Medusa: the views' entities and columns, view updates and
-//! `POST .../active`.
+//! [`super::configuration`]. Left to Medusa: the views' entities and columns (built at start from
+//! every module's joiner config by the settings module's `EntityDiscoveryService`) with the flag
+//! on, and view updates.
 //!
 //! A body Medusa's JSON parser would refuse, a missing credential (Medusa's 401), a session
 //! cookie, an API key and the RBAC module go to Medusa, as everywhere in this port.
@@ -547,19 +548,55 @@ fn cannot_get(path: &str) -> Response {
 pub async fn translation_entities(State(state): State<Shared>, req: Request<Body>) -> Response {
     let (req, body) = req.into_parts();
     let answer = async {
-        let Some(mut q) = plain_query(req.uri.query()) else {
+        let Some(mut q) = crate::query_filters::parse(req.uri.query()) else {
             return Ok(None);
         };
-        let Some(kind) = q.remove("type") else {
-            return Ok(None);
+        let kind = match crate::query_filters::take_text(&mut q, "type") {
+            Ok(kind) => kind,
+            Err(()) => return Ok(None),
         };
-        let Some(page) = crate::store::take_page(&mut q, 20) else {
+        // `id`: a string or a list of strings (`filters.id`).
+        let ids = match q.iter().position(|(k, _)| k == "id") {
+            None => None,
+            Some(i) => match q.remove(i).1 {
+                Value::String(s) => Some(vec![s]),
+                Value::Array(items) => {
+                    let Some(list) = items
+                        .into_iter()
+                        .map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<String>>>()
+                    else {
+                        return Ok(None);
+                    };
+                    Some(list)
+                }
+                _ => return Ok(None),
+            },
+        };
+        let Some(page) =
+            crate::query_filters::take_page(&mut q, 20).filter(|p| p.limit >= 1)
+        else {
             return Ok(None);
         };
         if !q.is_empty()
-            || kind.contains('\0')
             || req.headers.contains_key(header::COOKIE)
             || admin_user(&state, &req.headers).await.is_none()
+        {
+            return Ok(None);
+        }
+        let Some(kind) = kind else {
+            // The validator's only issue for a query of plain `limit`/`offset` and no `type`.
+            if ids.is_some() {
+                return Ok(None);
+            }
+            return Ok(Some(crate::validation::invalid(
+                "Invalid request: Field 'type' is required",
+            )));
+        };
+        if kind.contains('\0')
+            || ids
+                .as_ref()
+                .is_some_and(|ids| ids.is_empty() || ids.iter().any(|i| i.contains('\0')))
             || flag("caching") != Some(false)
         {
             return Ok(None);
@@ -577,7 +614,7 @@ pub async fn translation_entities(State(state): State<Shared>, req: Request<Body
                 json!({ "data": [], "count": 0, "offset": 0, "limit": 0 }),
             ));
         };
-        translated_entities(&state, &kind, &fields, &page).await
+        translated_entities(&state, &kind, &fields, &page, ids.as_deref()).await
     }
     .await;
     let req = Request::from_parts(req, body);
@@ -591,6 +628,7 @@ async fn translated_entities(
     kind: &str,
     fields: &Value,
     page: &crate::store::Page,
+    only: Option<&[String]>,
 ) -> Answer {
     let (Some((module, class)), Some(list)) =
         (super::configuration::graph_entity(kind), fields.as_array())
@@ -611,10 +649,18 @@ async fn translated_entities(
         }
         wanted.push(name.to_owned());
     }
-    let live = if entity.soft_delete {
-        " where deleted_at is null"
+    let mut wheres = Vec::new();
+    if entity.soft_delete {
+        wheres.push("deleted_at is null");
+    }
+    // The route's `filters.id`: one id or a list, `in (...)`.
+    if only.is_some() {
+        wheres.push("id = any($1)");
+    }
+    let live = if wheres.is_empty() {
+        String::new()
     } else {
-        ""
+        format!(" where {}", wheres.join(" and "))
     };
     let db = &state.db;
     let ids_sql = format!(
@@ -622,10 +668,13 @@ async fn translated_entities(
         entity.table, page.limit, page.offset
     );
     let count_sql = format!("select count(*) from \"{}\"{live}", entity.table);
-    let (ids, count) = tokio::try_join!(
-        sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(db),
-        sqlx::query_scalar::<_, i64>(&count_sql).fetch_one(db)
-    )?;
+    let mut ids_query = sqlx::query_scalar::<_, String>(&ids_sql);
+    let mut count_query = sqlx::query_scalar::<_, i64>(&count_sql);
+    if let Some(only) = only {
+        ids_query = ids_query.bind(only);
+        count_query = count_query.bind(only);
+    }
+    let (ids, count) = tokio::try_join!(ids_query.fetch_all(db), count_query.fetch_one(db))?;
     let node = crate::fields::Node {
         fields: wanted,
         children: Vec::new(),
@@ -714,40 +763,50 @@ async fn translated_entities(
     ))
 }
 
-/// One widget's preferences as `LayoutWidgetPreference` keeps them (unknown keys stripped), or
-/// `None` for anything zod would refuse or this port does not write the same way (a number
-/// JavaScript would print differently from Rust, a NUL Postgres refuses in `jsonb`).
-fn widget(v: &Value) -> Option<Value> {
-    let m = v.as_object()?;
-    if !m
-        .keys()
-        .all(|k| matches!(k.as_str(), "hidden" | "section" | "order"))
-    {
-        return None;
-    }
-    let mut out = Map::new();
-    if let Some(h) = m.get("hidden") {
-        out.insert("hidden".into(), Value::Bool(h.as_bool()?));
-    }
-    if let Some(s) = m.get("section") {
-        out.insert("section".into(), Value::String(writes::string(s)?));
-    }
-    if let Some(n) = m.get("order") {
-        let i = n.as_i64()?;
-        if i.unsigned_abs() > 1 << 53 {
-            return None;
+/// A JSON value this port stores in `jsonb` exactly as Medusa's `JSON.stringify` would: no NUL,
+/// no `__proto__` key, and numbers Rust prints as JavaScript does (integers within 2^53, plain
+/// fractions like `1.5`; not `2.0`, `-0.0` or exponents).
+fn js_storable(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(_) => true,
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                return i.unsigned_abs() <= 1 << 53;
+            }
+            let s = n.to_string();
+            n.as_f64().is_some_and(f64::is_finite)
+                && s.contains('.')
+                && !s.contains(['e', 'E'])
+                && !s.ends_with(".0")
         }
-        out.insert("order".into(), json!(i));
+        Value::String(s) => !s.contains('\0'),
+        Value::Array(a) => a.iter().all(js_storable),
+        Value::Object(m) => m
+            .iter()
+            .all(|(k, v)| !k.contains('\0') && k != "__proto__" && js_storable(v)),
     }
-    Some(Value::Object(out))
 }
 
-/// The body of `POST /admin/layouts/:zone/configuration` as `AdminSetLayoutConfiguration`
-/// parses it: `is_default` (default false) and the configuration the module stores,
-/// `{ widgets }` (`upsertLayoutConfiguration_` keeps nothing else).
+/// One widget's preferences when `LayoutWidgetPreference` passes them (`hidden` a boolean,
+/// `section` a string, `order` a number; other keys stripped by zod only in the validated body).
+/// The route stores the raw body's widgets, so the widget is kept as given; `None` for one this
+/// port would not store the same way ([`js_storable`]). Values zod refuses are its 400s, answered
+/// by [`crate::validation`] before the route.
+fn widget(v: &Value) -> Option<Value> {
+    let m = v.as_object()?;
+    let ok = m.get("hidden").is_none_or(Value::is_boolean)
+        && m.get("section").is_none_or(Value::is_string)
+        && m.get("order").is_none_or(Value::is_number)
+        && js_storable(v);
+    ok.then(|| v.clone())
+}
+
+/// The body of `POST /admin/layouts/:zone/configuration`: the route passes the raw body's
+/// `is_default` and `configuration` to the workflow (not the validated ones), and the module
+/// stores `{ widgets: configuration.widgets }` (`upsertLayoutConfiguration_` keeps nothing else).
 fn layout_body(body: &Map<String, Value>) -> Option<(bool, Value)> {
-    // The route's body validator refuses unknown keys at the top (`Unrecognized fields`); below,
-    // zod strips them, which is not checked here: such bodies go to Medusa too.
+    // The validator refuses unknown keys at the top (`Unrecognized fields`, a 400 of
+    // `crate::validation`).
     if !body
         .keys()
         .all(|k| matches!(k.as_str(), "is_default" | "configuration"))
@@ -755,9 +814,6 @@ fn layout_body(body: &Map<String, Value>) -> Option<(bool, Value)> {
         return None;
     }
     let configuration = body.get("configuration")?.as_object()?;
-    if configuration.len() != 1 {
-        return None;
-    }
     let is_default = match body.get("is_default") {
         None => false,
         Some(v) => v.as_bool()?,
@@ -790,8 +846,8 @@ fn layout_body(body: &Map<String, Value>) -> Option<(bool, Value)> {
 /// for the configuration row (an update is published even when the configuration is the same:
 /// `upsertWithReplace` always writes), then `settings.user-preference.<created|updated>` when
 /// the preference is created or its value changes (the same value writes and publishes
-/// nothing). Answered for a plain admin bearer token, no query string and a
-/// zone of plain characters; the validation errors (400) go to Medusa.
+/// nothing). Answered for a plain admin bearer token (with any query string: neither route reads
+/// one) and a zone of plain characters; the validation errors (400) are [`crate::validation`]'s.
 // ported: POST, DELETE
 pub async fn layout_write(State(state): State<Shared>, req: Request<Body>) -> Response {
     auth_routes::with_body(
@@ -807,10 +863,7 @@ async fn layout_write_inner(state: &Shared, parts: &Parts, body: &Bytes) -> Answ
     let Some(zone) = misc_reads::zone_of(parts.uri.path()) else {
         return Ok(None);
     };
-    if parts.uri.query().is_some()
-        || parts.headers.contains_key(header::COOKIE)
-        || !body_passes(parts, body)
-    {
+    if parts.headers.contains_key(header::COOKIE) || !body_passes(parts, body) {
         return Ok(None);
     }
     let set = match parts.method {
@@ -973,8 +1026,14 @@ mod tests {
             widget(&json!({"hidden": true, "order": 3})),
             Some(json!({"hidden": true, "order": 3}))
         );
-        assert_eq!(widget(&json!({"hidden": true, "x": 1})), None);
-        assert_eq!(widget(&json!({"order": 1.5})), None);
+        // The raw widget is stored: a key zod strips stays.
+        assert_eq!(
+            widget(&json!({"hidden": true, "x": 1})),
+            Some(json!({"hidden": true, "x": 1}))
+        );
+        assert_eq!(widget(&json!({"order": 1.5})), Some(json!({"order": 1.5})));
+        assert_eq!(widget(&json!({"order": 2.0})), None);
+        assert_eq!(widget(&json!({"order": 1e300})), None);
         assert_eq!(widget(&json!({"hidden": null})), None);
         assert_eq!(
             layout_body(

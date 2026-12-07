@@ -1,0 +1,1 @@
+{"type":"invalid_data","message":"Invalid request: Expected: 'swap, in_place' for field 'strategy', but got: 'all'"}

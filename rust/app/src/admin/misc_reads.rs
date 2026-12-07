@@ -61,9 +61,8 @@ pub(crate) fn zone_of(path: &str) -> Option<&str> {
 }
 
 pub async fn layout_configuration(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let zone = zone_of(req.uri().path())
-        .filter(|_| req.uri().query().is_none())
-        .map(str::to_owned);
+    // The GET route has no query validator and reads no query: any query string is ignored.
+    let zone = zone_of(req.uri().path()).map(str::to_owned);
     let user = match zone {
         Some(_) => admin_user(&state, req.headers()).await,
         None => None,

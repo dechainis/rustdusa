@@ -104,6 +104,10 @@ const SPECS = [
   ['STORE_CUSTOMER_CREATE', pickStore('customers', 'StoreCreateCustomer')],
   ['STORE_CUSTOMER_UPDATE', pickStore('customers', 'StoreUpdateCustomer')],
   ['INVITE_CREATE', pick('invites', 'AdminCreateInvite')],
+  ['LAYOUT_SET', pick('layouts/[zone]/configuration', 'AdminSetLayoutConfiguration')],
+  ['TRANSLATIONS_BATCH', pick('translations', 'AdminBatchTranslations')],
+  ['TRANSLATION_SETTINGS_BATCH', pick('translations', 'AdminBatchTranslationSettings')],
+  ['SEARCH_REINDEX', pick('search-indexes', 'AdminReindexSearchIndex')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
@@ -231,6 +235,12 @@ function kind(s) {
   const wrap = (k) => (cs.length && !['object'].includes(d.type) ? `Kind::Checked(&${k}, ${list(cs)})` : k)
   switch (d.type) {
     case 'string':
+      // `z.iso.datetime()`, `z.email()`...: the format is the schema's own def, not a check.
+      if (d.format) {
+        if (d.format === 'email') return `Kind::Str(${list(['Check::Email', ...cs])})`
+        note('format ' + d.format)
+        return `Kind::Str(${list(['Check::Opaque', ...cs])})`
+      }
       return `Kind::Str(${list(cs)})`
     case 'number':
       // `z.number().int()`: the safeint format is a check on a number.
