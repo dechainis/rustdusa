@@ -195,7 +195,7 @@ def main():
             results[side] = {
                 "answers": norm.value(answers),
                 "db": sd.db_changes(changes, norm, scenario.get("opaque_columns", [])),
-                "events": sd.read_events(events, norm),
+                "events": sd.read_events(events, norm)[0],
                 "event_names": [json.loads(l)["name"] for l in open(events).read().splitlines() if l]
                 if os.path.exists(events) else [],
                 "medusa_events": os.path.exists(medusa_events) and os.path.getsize(medusa_events) > 0,
