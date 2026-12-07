@@ -27,7 +27,7 @@
 //!   `setStepSuccess` throws `404 Transaction <id> could not be found.`. A waiting import goes
 //!   to Medusa.
 //! - `POST /admin/customers/export`: the body's zod messages (`format`); a valid body with no
-//!   query or an `email` filter, for customers without orders, answers
+//!   query or an `email` filter, whose customers' orders the order reader writes, answers
 //!   `202 { transaction_id: "auto-<ULID>" }` and runs the export in the background
 //!   ([`background::plan_customer_export`]).
 //! - `POST /hooks/payment/:provider`: a provider that is not an enabled, live payment provider
@@ -37,9 +37,9 @@
 //!   body (a serialized `Buffer`) and the request headers, delayed five seconds with three
 //!   attempts.
 //!
-//! Left to Medusa entirely: the product, order and inventory item exports (a workflow in the
-//! background writes a file and a notification) and the import confirmations of a waiting
-//! import (a step of a workflow in the workflow engine).
+//! The product, order and inventory item exports are in [`crate::admin::exports`]. Left to
+//! Medusa entirely: the import confirmations of a waiting import (a step of a workflow in the
+//! workflow engine).
 
 use crate::{
     Shared,
@@ -513,7 +513,7 @@ pub async fn customer_export(State(state): State<Shared>, req: Request<Body>) ->
             let Some(planned) = background::plan_customer_export(&state, &export).await? else {
                 return Ok(None);
             };
-            background::finish_customer_export(state.clone(), planned, files);
+            background::finish_export(state.clone(), planned, files);
             Ok(Some(medusa_http::json(
                 StatusCode::ACCEPTED,
                 &json!({ "transaction_id": format!("auto-{}", ulid::Ulid::new()) }),
