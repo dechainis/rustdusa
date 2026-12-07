@@ -380,7 +380,11 @@ pub async fn retrieve(
         ))
     });
     let answer = match parsed {
-        Some((q, with_categories)) if anonymous && answerable(&state, req.headers()).await => {
+        Some((q, with_categories))
+            if (anonymous
+                || (!q.with_price && super::cart_actor::anonymous_or_customer(req.headers())))
+                && answerable(&state, req.headers()).await =>
+        {
             let token = req
                 .headers()
                 .get("x-publishable-api-key")
@@ -390,7 +394,8 @@ pub async fn retrieve(
         }
         _ => Ok(None),
     };
-    or_forward(&state, req, "product", answer).await
+    let route = super::store_depth::Read::Product(&id);
+    super::store_depth::or_refuse(&state, route, req, "product", answer).await
 }
 
 async fn one(

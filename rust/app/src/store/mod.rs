@@ -28,6 +28,7 @@ pub mod search;
 pub mod shipping_calculate;
 pub mod shipping_options;
 pub mod simple;
+pub mod store_depth;
 pub mod variants;
 
 use crate::{Shared, medusa_http};

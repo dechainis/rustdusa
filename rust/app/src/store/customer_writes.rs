@@ -9,7 +9,8 @@
 //!   `setAuthAppMetadataStep` sets `app_metadata.customer_id` on the auth identity (no event);
 //! - `POST /store/customers/me`: `updateCustomersWorkflow` on the logged-in customer: names,
 //!   phone, company, and `metadata` merged as `mergeMetadata` does (`""` removes a key);
-//!   `customer.customer.updated` and `customer.updated`;
+//!   `customer.customer.updated` and `customer.updated` (an update that changes nothing writes
+//!   nothing and publishes `customer.updated` alone);
 //! - `POST /store/customers/me/addresses` and `POST .../addresses/:id`: the address workflows.
 //!   `is_default_shipping: true` (or billing) first sets the flag to `false` on every address of
 //!   the customer that has it (`maybeUnsetDefault*AddressesStep`, one
@@ -24,13 +25,18 @@
 //! locks the customer (or, on creation, the auth identity) row; the events are published after it
 //! commits ([`crate::events`]).
 //!
+//! Refusals answered on creation: a missing auth identity (`404`) and an email whose customer has
+//! an account (`422`), both read before anything is written; and, when these routes decline,
+//! the middlewares' ([`super::store_depth`]): no publishable key, the zod errors of the body and
+//! the query, a token with an actor on creation (`Request already authenticated as a customer.`).
+//!
 //! What stays Medusa's: cookies (sessions), a query other than `fields`, `fields` reaching beyond
 //! the customer and its addresses (`orders`), a body with any key or value these routes do not take
 //! as is (unknown keys, `additional_data`, a value that is not a string, `null` on creation or for
 //! `metadata` on an update, a string with NUL, metadata JavaScript would write differently or
-//! holding `__proto__`), every error the workflows raise (an email that is not the identity's, a
-//! customer with an account already, a token with an actor on creation, an identity already linked),
-//! an update that changes nothing (Medusa then publishes only `customer.updated`), customers or
+//! holding `__proto__`), the errors the workflows raise past the ones answered here (an email that
+//! is not the identity's, an identity already linked),
+//! customers or
 //! addresses that are soft deleted, and identities with more than one provider identity or with an
 //! `email` in their `user_metadata`. This assumes the plain workflows: no hook handlers
 //! (`validate`, `customersCreated`, `addressesCreated`...).
@@ -80,7 +86,12 @@ pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response
         state,
         req,
         "create customer",
-        |state, parts, body| async move { create_customer(&state, &parts, &body).await },
+        |state, parts, body| async move {
+            match create_customer(&state, &parts, &body).await? {
+                Some(answer) => Ok(Some(answer)),
+                None => super::store_depth::customer_create_refusal(&state, &parts, &body).await,
+            }
+        },
     )
     .await
 }
@@ -90,7 +101,12 @@ pub async fn update_me(State(state): State<Shared>, req: Request<Body>) -> Respo
         state,
         req,
         "update customer",
-        |state, parts, body| async move { update_customer(&state, &parts, &body).await },
+        |state, parts, body| async move {
+            match update_customer(&state, &parts, &body).await? {
+                Some(answer) => Ok(Some(answer)),
+                None => super::store_depth::customer_update_refusal(&state, &parts, &body).await,
+            }
+        },
     )
     .await
 }
@@ -425,8 +441,11 @@ async fn create_customer(
     .bind(&identity)
     .fetch_optional(&mut *tx)
     .await?;
+    // `retrieveAuthIdentity` of a missing (or deleted) identity, before anything is written.
     let Some((app_metadata,)) = found else {
-        return Ok(None);
+        return Ok(Some(medusa_http::not_found(format!(
+            "AuthIdentity with id: {identity} was not found"
+        ))));
     };
     let providers: Vec<(String, String, Option<Value>, bool)> = sqlx::query_as(
         "select provider, entity_id, user_metadata, deleted_at is not null \
@@ -460,7 +479,14 @@ async fn create_customer(
     .fetch_one(&mut *tx)
     .await?;
     if taken {
-        return Ok(None);
+        return Ok(Some(medusa_http::json(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({
+                "code": "invalid_request_error",
+                "type": "duplicate_error",
+                "message": "Customer with this email already has an account"
+            }),
+        )));
     }
     // `setAuthAppMetadataStep` throws when the key is defined at all (null included).
     let mut app = match app_metadata {
@@ -641,9 +667,17 @@ async fn update_customer(
         changed |= stored.as_ref() != Some(&m);
         metadata = Some(m);
     }
-    // Nothing to write: Medusa publishes `customer.updated` alone. Left to it.
+    // Nothing to write: the ORM finds no change and runs no UPDATE (`updated_at` stays), so the
+    // module publishes nothing and the workflow publishes `customer.updated` alone (recorded:
+    // `zzz-customer-writes-004-update-me-unchanged`).
     if !changed {
-        return Ok(None);
+        drop(tx);
+        let mut published = Published::new();
+        published.workflow("customer.updated", &id);
+        published
+            .emit(events, &format!("customer {id} updated (no change)"))
+            .await;
+        return answer(state, parts, &id, &node, |c| json!({ "customer": c })).await;
     }
     let value = |name: &str| {
         columns

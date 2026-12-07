@@ -12,6 +12,8 @@
 //! undo the shipping method, nor the order change of a failed `receive_now`).
 //!
 //! Ported here: only the refusals that come before any write, which read and write nothing:
+//! - the middlewares' (`super::store_depth::return_prelude`): no publishable key, the zod
+//!   errors of the body (`StorePostReturnsReqSchema`) and of the query (`ReturnsParams`);
 //! - `404 Order id not found: <id>` (`useRemoteQueryStep` with `throw_if_key_not_found`);
 //! - `400 Items with ids <ids> does not exist in order with id <order>.` (the request's item ids,
 //!   without repeats, that are not line items of the order's current version);
@@ -23,8 +25,8 @@
 //! the refusals that come after a write: items not fulfilled, an unknown shipping option, a
 //! missing stock location), a canceled or draft order, item ids this port cannot place for sure
 //! (in an earlier version of the order only), reasons it cannot judge (an item without a
-//! `reason_id` beside one with it, deleted children), a body the validator might refuse, any
-//! query string.
+//! `reason_id` beside one with it, deleted children), a body or query the validator does not
+//! judge here.
 
 use super::answerable;
 use crate::{Shared, auth_routes, medusa_http};
@@ -43,10 +45,13 @@ pub async fn create(State(state): State<Shared>, req: Request<Body>) -> Response
         req,
         "create return",
         |state, parts, body| async move {
-            if parts.uri.query().is_some()
-                || !auth_routes::is_json(&parts.headers)
-                || !answerable(&state, &parts.headers).await
-            {
+            // Medusa's middlewares first: the publishable key, the body's and the query's zod
+            // schemas (`super::store_depth`). The query (`ReturnsParams`) does not change what
+            // the checks below answer.
+            if let Err(answer) = super::store_depth::return_prelude(&state, &parts, &body).await {
+                return Ok(answer);
+            }
+            if !auth_routes::is_json(&parts.headers) || !answerable(&state, &parts.headers).await {
                 return Ok(None);
             }
             let Some(request) = parse(&body) else {
