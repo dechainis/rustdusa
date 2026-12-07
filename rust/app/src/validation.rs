@@ -993,6 +993,7 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             "POST /admin/workflows-executions/:workflow_id/steps/failure",
             &WORKFLOW_STEP,
             None,
+        ),
         // customers and inventory depth (batch 8)
         (
             "POST /admin/customer-groups",
@@ -1337,6 +1338,8 @@ pub(crate) mod refines {
                 .iter()
                 .all(|i| truthy(i.get("variant_id")) || truthy(i.get("title")))
         })
+    }
+
     /// `AdminCreateTaxRegion`: `data.parent_id || data.provider_id`.
     pub fn parent_or_provider(v: &Value) -> bool {
         truthy(v.get("parent_id")) || truthy(v.get("provider_id"))

@@ -202,6 +202,8 @@ fn schema(name: &str) -> &'static Object {
         "Q_PRICE_LIST_PRICE" => &Q_PRICE_LIST_PRICE,
         "Q_ORDER" => &Q_ORDER,
         "Q_PROMOTION_RULE_TYPE" => &Q_PROMOTION_RULE_TYPE,
+        "VERIFICATION_REQUEST" => &VERIFICATION_REQUEST,
+        "VERIFICATION_CONFIRM" => &VERIFICATION_CONFIRM,
         _ => panic!("no schema {name}"),
     }
 }

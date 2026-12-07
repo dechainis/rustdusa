@@ -3361,6 +3361,35 @@ pub(crate) static MFA_RECOVERY_CODES: Object = Object {
     checks: &[],
 };
 
+pub(crate) static VERIFICATION_REQUEST: Object = Object {
+    fields: &[
+        ("entity_id", Kind::Str(&[Check::MinLen(1)])),
+        ("entity_type", Kind::Str(&[Check::MinLen(1)])),
+        (
+            "code_provider",
+            Kind::Default(&Kind::Str(&[Check::MinLen(1)])),
+        ),
+        (
+            "metadata",
+            Kind::Default(&Kind::Optional(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static VERIFICATION_CONFIRM: Object = Object {
+    fields: &[
+        ("code", Kind::Str(&[Check::MinLen(1)])),
+        (
+            "code_provider",
+            Kind::Optional(&Kind::Str(&[Check::MinLen(1)])),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
 pub(crate) static UPLOAD_PRESIGNED: Object = Object {
     fields: &[
         ("originalname", Kind::Str(&[])),

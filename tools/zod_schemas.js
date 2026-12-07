@@ -100,6 +100,8 @@ const SPECS = [
   ['MFA_FACTOR_VERIFY', auth('AuthMfaVerifyFactorRequest')],
   ['MFA_FACTOR_DISABLE', auth('AuthMfaDisableFactorRequest')],
   ['MFA_RECOVERY_CODES', auth('AuthMfaGenerateRecoveryCodesRequest')],
+  ['VERIFICATION_REQUEST', auth('VerificationRequest')],
+  ['VERIFICATION_CONFIRM', auth('VerificationConfirmRequest')],
   ['UPLOAD_PRESIGNED', pick('uploads', 'AdminUploadPreSignedUrl')],
   ['PRODUCT_IMPORT', pick('products', 'AdminImportProducts')],
   ['CUSTOMER_EXPORT', pick('customers', 'AdminExportCustomer')],

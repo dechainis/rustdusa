@@ -281,26 +281,18 @@ async fn request_answer(
     )))
 }
 
-use crate::auth_mfa::zod;
+use crate::validation::{self, Outcome, schemas};
 
 /// `VerificationRequest` (its `metadata` record is not nullable: [`schema_answer`] declines a
-/// value that is not an object before the flat schema sees it).
-const REQUEST_SCHEMA: &[zod::Field] = &[
-    zod::Field::required("entity_id", zod::Kind::Str { min: 1 }),
-    zod::Field::required("entity_type", zod::Kind::Str { min: 1 }),
-    zod::Field::optional("code_provider", zod::Kind::Str { min: 1 }),
-    zod::Field::optional("metadata", zod::Kind::NullableRecord),
-];
+/// value that is not an object before the schema sees it).
+const REQUEST_SCHEMA: &validation::Object = &schemas::VERIFICATION_REQUEST;
 
 /// `VerificationConfirmRequest`.
-const CONFIRM_SCHEMA: &[zod::Field] = &[
-    zod::Field::required("code", zod::Kind::Str { min: 1 }),
-    zod::Field::optional("code_provider", zod::Kind::Str { min: 1 }),
-];
+const CONFIRM_SCHEMA: &validation::Object = &schemas::VERIFICATION_CONFIRM;
 
 /// `validateAndTransformBody`'s 400 for a body object the schema refuses; `None` when it passes
 /// or when this port cannot judge it (`Some(None)` would forward: not used).
-fn schema_answer(body: &[u8], schema: &[zod::Field], record: bool) -> Option<Option<Response>> {
+fn schema_answer(body: &[u8], schema: &'static validation::Object, record: bool) -> Option<Option<Response>> {
     let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(body) else {
         return None;
     };
@@ -310,9 +302,9 @@ fn schema_answer(body: &[u8], schema: &[zod::Field], record: bool) -> Option<Opt
     if record && body.get("metadata").is_some_and(|m| !m.is_object()) {
         return None;
     }
-    match zod::check(&body, schema) {
-        zod::Outcome::Invalid(answer) => Some(Some(answer)),
-        zod::Outcome::Valid | zod::Outcome::Unknown => None,
+    match validation::check(&body, schema) {
+        Outcome::Invalid(answer) => Some(Some(answer)),
+        Outcome::Valid | Outcome::Unknown => None,
     }
 }
 
