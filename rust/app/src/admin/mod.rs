@@ -54,6 +54,7 @@ pub mod stores;
 pub mod tax_regions;
 pub mod tax_writes;
 pub mod taxes;
+pub mod translation_writes;
 pub mod translations;
 pub mod user_writes;
 pub mod users;

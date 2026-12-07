@@ -1544,6 +1544,29 @@ fn router(state: Shared) -> Router {
             "/admin/translations/statistics",
             read(admin::configuration::translation_statistics),
         )
+        // configuration (batch 8): search, reindex, translation batches, views active, labels
+        .route("/admin/search", read(admin::configuration::search))
+        .route(
+            "/admin/search-indexes/{id}/reindex",
+            write("POST", admin::configuration::search_index_reindex),
+        )
+        .route(
+            "/admin/translations/batch",
+            write("POST", admin::translation_writes::translations_batch),
+        )
+        .route(
+            "/admin/translations/settings/batch",
+            write("POST", admin::translation_writes::settings_batch),
+        )
+        // ported: GET, POST
+        .route(
+            "/admin/views/{entity}/configurations/active",
+            axum::routing::any(admin::settings_reads::view_configurations),
+        )
+        .route(
+            "/admin/property-labels/batch",
+            write("POST", admin::settings_reads::view_configurations),
+        )
         // files and background work
         // ported: GET, DELETE
         .route(

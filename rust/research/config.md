@@ -112,9 +112,99 @@ See the module comment of `rust/app/src/admin/view_writes.rs`. Quirks kept:
 - `GET /admin/views/entities` and `/columns` stay Medusa's: they are built at start from every
   module's joiner config (`EntityDiscoveryService`), a large part of Medusa's runtime.
 
+## Batch 8: the rest of the configuration routes
+
+### `GET /admin/search` (`api/admin/search/route.js`, `fallback-search.js`, `search-entities.js`)
+
+- Validator (strict): `q`, `entity` (a string split on `,`, trimmed, empties dropped, or
+  `entity[]`), `limit` (`z.coerce.number().int().positive().max(100)`), `offset`. Defaults: take
+  20, skip 0.
+- With the search module installed and no index: an `entity` list goes to the second branch,
+  `searchWithGraphFallback` over every name. It maps all names to their config first: the first
+  unknown name is `404 No search entity registered for "<name>". Registered entities: <22 names>`
+  before any query. Each group is `query.graph({ entity, fields, filters: {...config.filters,
+  q}, pagination })` → `{entity, data, count, offset, limit}`; the answer keeps the names asked,
+  a repeated name repeating its group (`resultsByEntity.get`). No `entity` (or one that splits to
+  nothing): all 22 defaults.
+- `query.graph` of a plain module entity: `applyDefaultOrdering` (`id` ASC) and the free text
+  filter (`mikro-orm-free-text-search-filter.js`: `q.split(/\s+/)`, each token must `ilike
+  '%token%'` one searchable scalar column or a searchable relation). rustdusa answers 15 of the 22
+  (`SEARCH_ENTITIES`), those with no searchable relation and no `list` of their own; `order`,
+  `product`, `product_variant` (searchable relations), `product_category` (tree repository),
+  `inventory_item`, `promotion`, `price_list` (module lists not checked) and the default list go
+  to Medusa.
+
+### `POST /admin/search-indexes/:id/reindex`
+
+- `authenticate`, `authorize` (no-op), `AdminReindexSearchIndex` (strict: `since` an ISO datetime,
+  `filters` a record, `strategy` `swap`/`in_place`), then `404 The Search Module is not enabled`
+  without the module, else `reindexSearchIndexesWorkflow`, whose first step throws the same 404
+  as the delete for an index the options do not define. Recorded: nothing written (no workflow
+  execution row) for an undefined index. The body's 400s are `crate::validation`'s now
+  (`SEARCH_REINDEX`); `since` is opaque to it (a format), checked by the route for the plain UTC
+  form.
+- `GET /admin/search-indexes` and `DELETE /admin/search-indexes/:id` read no query (no
+  validator): any query string gets the same answer.
+
+### Translations batch (`batchTranslationsWorkflow`)
+
+- `create`, `update`, `delete` run as three nested workflows in parallel. Recorded:
+  - an empty body: `{"created": [], "updated": [], "deleted": {"ids": [], "object":
+    "translation", "deleted": true}}`, nothing written, no event;
+  - a create: one row, `translation.translation.created` (module) and `translation.created`
+    (workflow); `locale_code` normalized, `translated_field_count` from the active fields,
+    `translations` stored with keys the settings do not list, the answer filtered to the active
+    fields (`{}` for a reference with none);
+  - two creates in one request: their ids are made in one millisecond, and the answer's order
+    (`id` order) changes between runs: left to Medusa;
+  - a duplicate: `400 Translation with reference_id: <id>, locale_code: <locale>, already exists.`;
+  - deleting a missing id: `translation.deleted {id}` per id given, nothing written;
+  - updating a missing id: `404 Translation with id "<id>" not found`.
+- The route ignores the query (`?fields=id` changes nothing).
+- `GET /admin/translations` goes through the module's `listTranslations`, which filters each
+  row's `translations` (`filterTranslationFields`); rustdusa's list reads rows as stored, so it
+  declines while any live translation would be filtered or reordered (`declines_when`).
+
+### Translation settings batch (`batchTranslationSettingsWorkflow`)
+
+- `createTranslationSettings`/`updateTranslationSettings` run `ensureEntityType_` (an update
+  without `entity_type` takes the row's) and `validateSettings`: `400 Invalid translation
+  settings:\n- <type> is not a translatable entity` or `- <type> doesn't have the following
+  fields set as translatable: <fields>` (one line per invalid item). A create of a type with a
+  row: `400 Translation settings with entity_type: <type>, already exists.`
+- An update writes the row (`translation.translation-settings.updated`), then recounts
+  `translated_field_count` of every live translation of the type, with
+  `translation.translation.updated` for the rows that change. Recorded oddity: reactivating
+  `product_tag` changed four translation rows but published three update events; until that is
+  understood, updates of a type with live translations go to Medusa.
+- Deleting a missing id writes nothing and publishes nothing.
+
+### `POST /admin/views/:entity/configurations/active`
+
+- Express runs the routes in `RoutesSorter` order (static before params): `/active`'s handler
+  answers before the `:id` routes' middlewares are reached, so only the flag check,
+  `authenticate` and `AdminSetActiveViewConfiguration` run. `null` → `clearActiveViewConfiguration`,
+  an id → `setActiveViewConfiguration` (retrieve, same entity, same user or system default);
+  both `setUserPreference`, called outside a workflow (events without a group).
+
+### `GET /admin/modules`
+
+Still no route (see above): three dumps gave three orders. Answering needs the user to accept
+that the order is not part of the contract.
+
+### Layouts
+
+- `GET /admin/layouts/:zone/configuration` has no validator: a query string is ignored.
+- `POST` passes the raw body's `configuration` to the workflow and the module stores
+  `{widgets: configuration.widgets}` raw: a widget key zod strips is stored, fractions too
+  (`order: 1.5`). The body's 400s are `crate::validation`'s (`LAYOUT_SET`).
+- `GET /admin/layouts/configurations`: `id` and `zone` given once filter next to the `$or`.
+
 ## Checked by
 
-- `cargo test` (`config::tests`, `configuration::tests`, `view_writes::tests`).
+- `cargo test` (`config::tests`, `configuration::tests`, `view_writes::tests`,
+  `translation_writes::tests`).
+- Recorded cases `rust/inputs/zzzzzzzzzz-config.jsonl` and `scenarios/config-batch.json` (batch 8).
 - Recorded cases `rust/inputs/zzzzzzzzz-config.jsonl` (flags off: the reference's defaults).
 - `scenarios/config-views.json`: both Medusas and rustdusa start with
   `MEDUSA_FF_VIEW_CONFIGURATIONS=true` (`tools/scenario_diff.py` now passes `medusa_env` to

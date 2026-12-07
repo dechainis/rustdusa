@@ -2899,6 +2899,135 @@ pub(crate) static PAYMENT_CAPTURE: Object = Object {
     checks: &[],
 };
 
+pub(crate) static LAYOUT_SET: Object = Object {
+    fields: &[
+        ("is_default", Kind::Default(&Kind::Optional(&Kind::Bool))),
+        (
+            "configuration",
+            Kind::Object(&Object {
+                fields: &[(
+                    "widgets",
+                    Kind::Record(&Kind::Object(&Object {
+                        fields: &[
+                            ("hidden", Kind::Optional(&Kind::Bool)),
+                            ("section", Kind::Optional(&Kind::Str(&[]))),
+                            ("order", Kind::Optional(&Kind::Num(&[]))),
+                        ],
+                        extra: Extra::Strip,
+                        checks: &[],
+                    })),
+                )],
+                extra: Extra::Strip,
+                checks: &[],
+            }),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static TRANSLATIONS_BATCH: Object = Object {
+    fields: &[
+        (
+            "create",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("reference_id", Kind::Str(&[])),
+                        ("reference", Kind::Str(&[])),
+                        ("locale_code", Kind::Str(&[])),
+                        ("translations", Kind::Record(&Kind::Str(&[]))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        (
+            "update",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("id", Kind::Str(&[])),
+                        ("reference_id", Kind::Optional(&Kind::Str(&[]))),
+                        ("reference", Kind::Optional(&Kind::Str(&[]))),
+                        ("locale_code", Kind::Optional(&Kind::Str(&[]))),
+                        (
+                            "translations",
+                            Kind::Optional(&Kind::Record(&Kind::Str(&[]))),
+                        ),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        ("delete", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static TRANSLATION_SETTINGS_BATCH: Object = Object {
+    fields: &[
+        (
+            "create",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("entity_type", Kind::Str(&[])),
+                        ("fields", Kind::Array(&Kind::Str(&[]), &[])),
+                        ("is_active", Kind::Optional(&Kind::Bool)),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        (
+            "update",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("id", Kind::Str(&[])),
+                        ("entity_type", Kind::Optional(&Kind::Str(&[]))),
+                        ("fields", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                        ("is_active", Kind::Optional(&Kind::Bool)),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        ("delete", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static SEARCH_REINDEX: Object = Object {
+    fields: &[
+        (
+            "since",
+            Kind::Optional(&Kind::Union(&[
+                Kind::Str(&[Check::Opaque]),
+                Kind::Str(&[Check::Opaque]),
+            ])),
+        ),
+        ("filters", Kind::Optional(&Kind::Record(&Kind::Any))),
+        (
+            "strategy",
+            Kind::Optional(&Kind::Enum(&["swap", "in_place"])),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
 pub(crate) static Q_CUSTOMER: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,

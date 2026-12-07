@@ -420,7 +420,19 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         q: false,
         ignores_with_deleted: false,
     };
+    // admin/translations/validators.js `AdminGetTranslationParamsFields` (its `q` is the
+    // module's own, `translations::text ILIKE`, left to Medusa).
+    static TRANSLATIONS: Spec<'static> = Spec {
+        filters: &[
+            f("reference_id", TextOrList),
+            f("reference", Text),
+            f("locale_code", Text),
+        ],
+        q: false,
+        ignores_with_deleted: true,
+    };
     Some(match config {
+        "admin/translations#listTransformQueryConfig" => &TRANSLATIONS,
         "admin/products#listProductQueryConfig" => &ADMIN_PRODUCTS,
         "store/product-variants#listProductVariantConfig" => &STORE_VARIANTS,
         "admin/payments#listTransformQueryConfig" => &PAYMENTS,

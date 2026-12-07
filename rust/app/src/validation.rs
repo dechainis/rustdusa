@@ -922,6 +922,15 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             &PAYMENT_CAPTURE,
             Some(&Q_PAYMENT),
         ),
+        // configuration (batch 8): no query validators.
+        ("POST /admin/layouts/:zone/configuration", &LAYOUT_SET, None),
+        ("POST /admin/translations/batch", &TRANSLATIONS_BATCH, None),
+        (
+            "POST /admin/translations/settings/batch",
+            &TRANSLATION_SETTINGS_BATCH,
+            None,
+        ),
+        ("POST /admin/search-indexes/:id/reindex", &SEARCH_REINDEX, None),
     ]
 };
 

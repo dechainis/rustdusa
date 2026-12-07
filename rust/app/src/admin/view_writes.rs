@@ -22,10 +22,13 @@
 //!   found`, or the row deleted (a hard delete) with `settings.view-configuration.deleted` and
 //!   `{"id", "object": "view_configuration", "deleted": true}`.
 //!
+//! - `POST /admin/views/:entity/configurations/active`: the user preference
+//!   `active_view.<entity>`, see [`view_set_active`].
+//!
 //! Left to Medusa: every validation error (400) and refusal (another user's view, a second system
-//! default, a duplicate label), view updates and `POST .../configurations/active` (its path also
-//! matches the `:id` routes' middlewares), and any body this port would not store byte for byte
-//! (a number JavaScript prints differently, a NUL, a `__proto__` key).
+//! default, a duplicate label, a missing view to set active), view updates, and any body this
+//! port would not store byte for byte (a number JavaScript prints differently, a NUL, a
+//! `__proto__` key).
 
 use super::writes::{self, Published};
 use crate::Shared;
@@ -92,6 +95,12 @@ pub async fn write(state: &Shared, parts: &Parts, body: &Bytes) -> Answer {
             Some(entity) => view_create(state, parts, body, entity).await,
             None => Ok(None),
         },
+        (&Method::POST, ["admin", "views", entity, "configurations", "active"]) => {
+            match plain(entity) {
+                Some(entity) => view_set_active(state, parts, body, entity).await,
+                None => Ok(None),
+            }
+        }
         (&Method::DELETE, ["admin", "views", entity, "configurations", id]) if *id != "active" => {
             match (plain(entity), plain(id)) {
                 (Some(entity), Some(id)) => view_delete(state, parts, body, entity, id).await,
@@ -610,6 +619,114 @@ async fn view_create(state: &Shared, parts: &Parts, body: &Bytes, entity: &str) 
     get.headers_mut().remove(axum::http::header::CONTENT_TYPE);
     get.headers_mut().remove(axum::http::header::CONTENT_LENGTH);
     Ok(Some(state.upstream.forward(get).await))
+}
+
+/// `POST /admin/views/:entity/configurations/active` (`active/route.js`). Its static path is
+/// registered before the `:id` routes (`RoutesSorter`: static before params), so only its own
+/// middlewares run: `AdminSetActiveViewConfiguration` (strict, `view_configuration_id` a string
+/// or `null`), no query validator. `null` is `clearActiveViewConfiguration`, an id
+/// `setActiveViewConfiguration`, which first retrieves the view: one of this entity, the user's
+/// or a system default. Both end in `setUserPreference(user, "active_view.<entity>",
+/// {viewConfigurationId})`: the user's first preference of that key (`id` order) updated, or one
+/// created, with `settings.user-preference.<updated|created>`; the module is called outside any
+/// workflow, so the event has no group. The same value writes and publishes nothing. The answer
+/// is `{"success": true}`.
+///
+/// Left to Medusa: a missing view, one of another entity or user (their errors), and bodies zod
+/// refuses.
+async fn view_set_active(state: &Shared, parts: &Parts, body: &Bytes, entity: &str) -> Answer {
+    let Some(raw) = writes::object_body(parts, body) else {
+        return Ok(None);
+    };
+    if raw.len() != 1 {
+        return Ok(None);
+    }
+    let wanted = match raw.get("view_configuration_id") {
+        Some(Value::Null) => None,
+        Some(v) => match writes::string(v).filter(|s| !s.is_empty()) {
+            Some(id) => Some(id),
+            None => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    let Some(events) = state.events.as_ref() else {
+        return Ok(None);
+    };
+    if parts
+        .headers
+        .contains_key(axum::http::header::COOKIE)
+    {
+        return Ok(None);
+    }
+    let Some(user) = super::admin_user(state, &parts.headers).await else {
+        return Ok(None);
+    };
+    let mut tx = state.db.begin().await?;
+    if let Some(id) = &wanted {
+        let view: Option<(String, Option<String>)> = sqlx::query_as(
+            "select entity, user_id from view_configuration where deleted_at is null and id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match view {
+            Some((e, owner))
+                if e == entity && owner.as_ref().is_none_or(|o| *o == user.actor_id) => {}
+            _ => return Ok(None),
+        }
+    }
+    let key = format!("active_view.{entity}");
+    let value = json!({ "viewConfigurationId": wanted });
+    let existing: Option<(String, Value)> = sqlx::query_as(
+        "select id, value from user_preference where deleted_at is null and user_id = $1 \
+         and key = $2 order by id asc limit 1 for update",
+    )
+    .bind(&user.actor_id)
+    .bind(&key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let now = writes::now();
+    let event = match existing {
+        Some((_, stored)) if stored == value => None,
+        Some((pref, _)) => {
+            sqlx::query("update user_preference set value = $2::jsonb, updated_at = $3 where id = $1")
+                .bind(&pref)
+                .bind(value.to_string())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            Some((PREFERENCE_UPDATED, "updated", pref))
+        }
+        None => {
+            let pref = crate::store::new_id("usrpref");
+            sqlx::query(
+                "insert into user_preference (id, user_id, key, value, created_at, updated_at) \
+                 values ($1, $2, $3, $4::jsonb, $5, $5)",
+            )
+            .bind(&pref)
+            .bind(&user.actor_id)
+            .bind(&key)
+            .bind(value.to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            Some((PREFERENCE_CREATED, "created", pref))
+        }
+    };
+    tx.commit().await?;
+    if let Some((name, action, pref)) = event {
+        let mut event = crate::store::payment_collections::module_event(
+            name,
+            &pref,
+            preference_event(action),
+            "",
+        );
+        event.metadata.remove("eventGroupId");
+        if let Err(err) = events.emit(vec![event]).await {
+            eprintln!("rustdusa: active view set, but its event was not published: {err}");
+        }
+    }
+    Ok(crate::store::reply(StatusCode::OK, json!({ "success": true })))
 }
 
 async fn view_delete(
