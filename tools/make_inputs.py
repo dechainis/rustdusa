@@ -3942,3 +3942,20 @@ write("zzzzzzzzz-files.jsonl", [
      MFA, {"format": "xml"}),
     ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
 ])
+
+# The product, inventory item and order exports (rust/app/src/admin/exports.rs). A started export
+# answers a new transaction id and writes its file, notification and events in the background, so
+# every export rustdusa answers is checked by scenarios/exports.json (files compared). Recorded
+# here: the requests that are the same on every run, all forwarded (validation errors of queries
+# rustdusa does not read), and the answers to other methods. Queries Medusa accepts (an unknown
+# key on the product and order exports, `fields=__proto__`) start an export whose writes land
+# after the answer, so they are left out. Named zzzzzzzzzz- to record after every other file;
+# nothing here writes.
+write("zzzzzzzzzz-exports.jsonl", [
+    ("inventory export unknown query", "POST", "/admin/inventory-items/export?nope=1", MFA, None),
+    ("order export bad offset", "POST", "/admin/orders/export?offset=x", MFA, {}),
+    ("product export get", "GET", "/admin/products/export", MFA, None),
+    ("order export get", "GET", "/admin/orders/export", MFA, None),
+    ("inventory export get", "GET", "/admin/inventory-items/export", MFA, None),
+    ("customer export unknown query", "POST", "/admin/customers/export?nope=1", MFA, {}),
+])

@@ -1,0 +1,66 @@
+{
+  "headers": { "x-publishable-api-key": null },
+  "settle_seconds": 9,
+  "opaque_patterns": [
+    "(?<![0-9A-Z])1[0-9]{12}(?![0-9A-Z])",
+    "(?!Fri Dec 04 2026 )(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [0-9]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT[+-][0-9]{4} \\([A-Za-z ]+\\)"
+  ],
+  "compare_files": { "dir": "reference/static", "pattern": ".*" },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    { "name": "sales channels", "path": "/admin/sales-channels?fields=id", "headers": { "authorization": "Bearer ${admin}" }, "capture": { "sc": "sales_channels.0.id" } },
+    { "name": "shipping profiles", "path": "/admin/shipping-profiles?fields=id", "headers": { "authorization": "Bearer ${admin}" }, "capture": { "sp": "shipping_profiles.0.id" } },
+    { "name": "export the fixture's products", "method": "POST", "path": "/admin/products/export", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "export the fixture's inventory items", "method": "POST", "path": "/admin/inventory-items/export", "headers": { "authorization": "Bearer ${admin}" }, "body": {} },
+    { "name": "export the fixture's orders", "method": "POST", "path": "/admin/orders/export", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "export every customer as csv (one has an order)", "method": "POST", "path": "/admin/customers/export", "headers": { "authorization": "Bearer ${admin}" }, "body": { "format": "csv" } },
+    { "name": "export every customer as json", "method": "POST", "path": "/admin/customers/export", "headers": { "authorization": "Bearer ${admin}" }, "body": {} },
+    { "name": "export the customer with the order", "method": "POST", "path": "/admin/customers/export?email=buyer@example.com", "headers": { "authorization": "Bearer ${admin}" }, "body": { "format": "csv", "batch_size": 1 } },
+    {
+      "name": "create a product with quotes, a formula, decimals and variant metadata",
+      "method": "POST",
+      "path": "/admin/products?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {
+        "title": "=Tools, \"Pro\" kit",
+        "subtitle": "line one\nline two",
+        "status": "published",
+        "weight": 1.25,
+        "shipping_profile_id": "${sp}",
+        "options": [{ "title": "Size", "values": ["S", "M"] }],
+        "sales_channels": [{ "id": "${sc}" }],
+        "variants": [
+          { "title": "S", "sku": "KIT-S", "options": { "Size": "S" }, "metadata": { "color": "red", "n": 2 }, "prices": [{ "currency_code": "eur", "amount": 12.5 }, { "currency_code": "usd", "amount": 15 }] },
+          { "title": "M", "sku": "+KIT-M", "options": { "Size": "M" }, "prices": [{ "currency_code": "usd", "amount": 16 }] }
+        ]
+      },
+      "capture": { "product": "product.id" }
+    },
+    { "name": "export the products again", "method": "POST", "path": "/admin/products/export", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "create an inventory item with no variant",
+      "method": "POST",
+      "path": "/admin/inventory-items?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "sku": "LOOSE-1", "title": "@loose, item", "weight": 2.5, "requires_shipping": false, "metadata": { "a": 1 } }
+    },
+    { "name": "export the inventory items again", "method": "POST", "path": "/admin/inventory-items/export", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "export drafts only (filter: forwarded)", "method": "POST", "path": "/admin/products/export?status=draft", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "export orders with fields (forwarded)", "method": "POST", "path": "/admin/orders/export?fields=id,total", "headers": { "authorization": "Bearer ${admin}" } },
+    { "name": "export one inventory sku (filter: forwarded)", "method": "POST", "path": "/admin/inventory-items/export?sku=LOOSE-1", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "a second location named with an accent",
+      "method": "POST",
+      "path": "/admin/stock-locations?fields=id",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "name": "Almacén Sur" }
+    },
+    { "name": "export the inventory items (accented location: forwarded)", "method": "POST", "path": "/admin/inventory-items/export", "headers": { "authorization": "Bearer ${admin}" } }
+  ]
+}

@@ -288,7 +288,11 @@ fn remapped(list: Vec<String>) -> Vec<String> {
 
 /// The product tree, or `None` when it asks for something left to Medusa.
 pub(super) fn product_tree(requested: Option<&str>, config: &str) -> Option<Node> {
-    let list = fields::select(requested, model::route(config));
+    product_tree_of(fields::select(requested, model::route(config)))
+}
+
+/// [`product_tree`] of a final field list (the product export's).
+pub(crate) fn product_tree_of(list: Vec<String>) -> Option<Node> {
     // A product has no prices of its own: Medusa would ask the product module for them.
     if list.iter().any(|f| f.starts_with("prices")) {
         return None;
@@ -382,7 +386,7 @@ fn variant_children_ok(node: &Node, under_product: bool) -> bool {
 // Reading
 
 /// The products with these ids, in this order, or `None` when one holds a case left to Medusa.
-pub(super) async fn products(
+pub(crate) async fn products(
     db: &PgPool,
     ids: &[String],
     node: &Node,

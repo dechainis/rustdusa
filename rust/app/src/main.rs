@@ -1513,11 +1513,17 @@ fn router(state: Shared) -> Router {
             "/admin/customers/export",
             write("POST", admin::files_exports::customer_export),
         )
-        // Exports Medusa runs as background workflows: these paths must not reach the
+        // exports (batch 8): background workflows; these paths must not reach the
         // `/admin/<entity>/{id}` handlers above.
-        .route("/admin/products/export", axum::routing::any(forward))
-        .route("/admin/orders/export", axum::routing::any(forward))
-        .route("/admin/inventory-items/export", axum::routing::any(forward))
+        .route(
+            "/admin/products/export",
+            write("POST", admin::exports::products),
+        )
+        .route("/admin/orders/export", write("POST", admin::exports::orders))
+        .route(
+            "/admin/inventory-items/export",
+            write("POST", admin::exports::inventory_items),
+        )
         .route(
             "/hooks/payment/{provider}",
             write("POST", admin::files_exports::payment_hook),
