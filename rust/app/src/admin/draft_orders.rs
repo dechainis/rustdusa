@@ -227,13 +227,10 @@ async fn delete(
         .map(|t| format!("(select count(*) from \"{t}\" where order_id = $1)"))
         .collect::<Vec<_>>()
         .join(" + ");
-    let extra: i64 = sqlx::query_scalar(&format!(
-        "select {blockers} \
-         + (select count(*) from order_line_item_tax_line t join order_item i on i.item_id = t.item_id \
-             where i.order_id = $1) \
-         + (select count(*) from order_line_item_adjustment a join order_item i on i.item_id = a.item_id \
-             where i.order_id = $1)"
-    ))
+    // The items' tax lines and adjustments go with their line items: `deleteOrders` deletes the
+    // line items with a plain `delete ... returning id` (events for those ids only) and the
+    // foreign keys of both tables cascade, as they do for the delete below.
+    let extra: i64 = sqlx::query_scalar(&format!("select {blockers}"))
     .bind(&id)
     .fetch_one(&mut *tx)
     .await?;

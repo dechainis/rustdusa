@@ -576,6 +576,79 @@ const SHIPPING_METHOD: [(&str, Kind); 15] = [
     ("amount", Getter),
 ];
 
+/// The keys of an order line item tax line as the module serializes it (`item` not populated).
+const ITEM_TAX_LINE: [(&str, Kind); 13] = [
+    ("id", Plain),
+    ("description", Plain),
+    ("tax_rate_id", Plain),
+    ("code", Plain),
+    ("provider_id", Plain),
+    ("metadata", Plain),
+    ("data", Plain),
+    ("item_id", Plain),
+    ("raw_rate", Plain),
+    ("created_at", Date),
+    ("updated_at", Date),
+    ("deleted_at", Date),
+    ("rate", Getter),
+];
+
+/// The keys of an order shipping method tax line (`shipping_method` not populated).
+const SHIPPING_TAX_LINE: [(&str, Kind); 13] = [
+    ("id", Plain),
+    ("description", Plain),
+    ("tax_rate_id", Plain),
+    ("code", Plain),
+    ("provider_id", Plain),
+    ("metadata", Plain),
+    ("data", Plain),
+    ("shipping_method_id", Plain),
+    ("raw_rate", Plain),
+    ("created_at", Date),
+    ("updated_at", Date),
+    ("deleted_at", Date),
+    ("rate", Getter),
+];
+
+/// The tax lines of `owners` (line items or shipping methods), by owner, as the module
+/// populates them (`items.item.tax_lines`, `shipping_methods.shipping_method.tax_lines`): no
+/// ORDER BY, so `None` unless Postgres stores each owner's lines in id order, and `None` for a
+/// `rate` JavaScript would print otherwise than its raw decimal.
+async fn tax_lines(
+    db: &PgPool,
+    table: &str,
+    owner: &str,
+    owners: &[String],
+    spec: &[(&str, Kind)],
+) -> Result<Option<HashMap<String, Vec<Value>>>, sqlx::Error> {
+    let rows = sqlx::query(&format!(
+        "select {owner} as owner, id, to_jsonb(t) as line from {table} t \
+         where {owner} = any($1) and deleted_at is null order by ctid"
+    ))
+    .bind(owners)
+    .fetch_all(db)
+    .await?;
+    let mut out: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut last: HashMap<String, String> = HashMap::new();
+    for r in &rows {
+        let (key, id): (String, String) = (r.get("owner"), r.get("id"));
+        if last.get(&key).is_some_and(|before| *before >= id) {
+            return Ok(None);
+        }
+        last.insert(key.clone(), id);
+        let Some(line) = shaped(&r.get::<Value, _>("line"), spec) else {
+            return Ok(None);
+        };
+        let printed = line.get("rate").map(Value::to_string);
+        let raw = line.get("raw_rate").and_then(|r| r.get("value")).and_then(Value::as_str);
+        if printed.as_deref() != raw {
+            return Ok(None);
+        }
+        out.entry(key).or_default().push(Value::Object(line));
+    }
+    Ok(Some(out))
+}
+
 /// The keys of an order's shipping version row, `shipping_method` left out (`formatOrder`
 /// moves it out).
 const ORDER_SHIPPING: [(&str, Kind); 10] = [
@@ -737,7 +810,24 @@ async fn load(
 /// after `order_id`, `shipping_methods` as `order_shipping` rows with `return`, `exchange` and
 /// `claim` (`null`) after their keys and the method under `shipping_method`, then
 /// `currency_code` (read for the totals, not part of the entity's answer).
+///
+/// An order with tax lines is declined here: an order change's preview adds the tax lines of
+/// new items and methods itself (`includeTaxLinesAndAdjustmentsToPreview`), not ported.
 pub(crate) async fn raw_order(db: &PgPool, row: &PgRow) -> Result<Option<Obj>, sqlx::Error> {
+    let id: String = row.get("id");
+    let taxed: bool = sqlx::query_scalar(
+        "select exists (select 1 from order_line_item_tax_line t join order_item i \
+           on i.item_id = t.item_id where i.order_id = $1 and t.deleted_at is null) \
+         or exists (select 1 from order_shipping_method_tax_line t join order_shipping s \
+           on s.shipping_method_id = t.shipping_method_id where s.order_id = $1 \
+           and t.deleted_at is null)",
+    )
+    .bind(&id)
+    .fetch_one(db)
+    .await?;
+    if taxed {
+        return Ok(None);
+    }
     raw_order_with(db, row, false).await
 }
 
@@ -757,16 +847,12 @@ pub(crate) async fn raw_order_with(
     let Some(shipping_ids) = version_rows(db, "order_shipping", &id, version).await? else {
         return Ok(None);
     };
-    // Tax lines, adjustments (of any version), credit lines and transactions are not ported.
+    // Adjustments (of any version), credit lines and transactions are not ported; tax lines are
+    // read below.
     let blockers: i64 = sqlx::query_scalar(
         "select \
-           (select count(*) from order_line_item_tax_line t join order_item i on i.item_id = t.item_id \
-             where i.order_id = $1 and i.version = $2 and t.deleted_at is null) \
-         + (select count(*) from order_line_item_adjustment a join order_item i on i.item_id = a.item_id \
+           (select count(*) from order_line_item_adjustment a join order_item i on i.item_id = a.item_id \
              where i.order_id = $1 and a.deleted_at is null) \
-         + (select count(*) from order_shipping_method_tax_line t \
-             join order_shipping s on s.shipping_method_id = t.shipping_method_id \
-             where s.order_id = $1 and s.version = $2 and t.deleted_at is null) \
          + (select count(*) from order_shipping_method_adjustment a \
              join order_shipping s on s.shipping_method_id = a.shipping_method_id \
              where s.order_id = $1 and a.deleted_at is null) \
@@ -811,11 +897,38 @@ pub(crate) async fn raw_order_with(
     if items.len() != item_ids.len() || methods.len() != shipping_ids.len() {
         return Ok(None);
     }
+    let line_ids: Vec<String> = items
+        .iter()
+        .filter_map(|r| r.get::<Value, _>("line")["id"].as_str().map(str::to_owned))
+        .collect();
+    let method_ids: Vec<String> = methods
+        .iter()
+        .filter_map(|r| r.get::<Value, _>("method")["id"].as_str().map(str::to_owned))
+        .collect();
+    let Some(mut item_taxes) =
+        tax_lines(db, "order_line_item_tax_line", "item_id", &line_ids, &ITEM_TAX_LINE).await?
+    else {
+        return Ok(None);
+    };
+    let Some(mut method_taxes) = tax_lines(
+        db,
+        "order_shipping_method_tax_line",
+        "shipping_method_id",
+        &method_ids,
+        &SHIPPING_TAX_LINE,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
     let mut item_values = Vec::new();
     for r in &items {
-        let Some(line) = shaped(&r.get::<Value, _>("line"), &LINE_ITEM) else {
+        let Some(mut line) = shaped(&r.get::<Value, _>("line"), &LINE_ITEM) else {
             return Ok(None);
         };
+        if let Some(taxes) = line["id"].as_str().and_then(|id| item_taxes.remove(id)) {
+            line.insert("tax_lines".into(), Value::Array(taxes));
+        }
         let Some(detail) = shaped(&r.get::<Value, _>("detail"), &ORDER_ITEM) else {
             return Ok(None);
         };
@@ -831,12 +944,15 @@ pub(crate) async fn raw_order_with(
     }
     let mut method_values = Vec::new();
     for r in &methods {
-        let (Some(method), Some(detail)) = (
+        let (Some(mut method), Some(detail)) = (
             shaped(&r.get::<Value, _>("method"), &SHIPPING_METHOD),
             shaped(&r.get::<Value, _>("detail"), &ORDER_SHIPPING),
         ) else {
             return Ok(None);
         };
+        if let Some(taxes) = method["id"].as_str().and_then(|id| method_taxes.remove(id)) {
+            method.insert("tax_lines".into(), Value::Array(taxes));
+        }
         let mut row = Map::new();
         for (k, v) in detail {
             let relation = match k.as_str() {

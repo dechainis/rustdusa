@@ -1,5 +1,4 @@
 use super::*;
-use crate::auth_mfa::zod;
 
 fn answer(outcome: Outcome) -> Option<Option<String>> {
     match outcome {
@@ -79,6 +78,25 @@ fn schema(name: &str) -> &'static Object {
         "SERVICE_ZONE_CREATE" => &SERVICE_ZONE_CREATE,
         "SERVICE_ZONE_UPDATE" => &SERVICE_ZONE_UPDATE,
         "PAYMENT_CAPTURE" => &PAYMENT_CAPTURE,
+        "DRAFT_UPDATE" => &DRAFT_UPDATE,
+        "DRAFT_ITEMS_ADD" => &DRAFT_ITEMS_ADD,
+        "DRAFT_ITEM_UPDATE" => &DRAFT_ITEM_UPDATE,
+        "DRAFT_ACTION_ITEM" => &DRAFT_ACTION_ITEM,
+        "DRAFT_PROMOTIONS_ADD" => &DRAFT_PROMOTIONS_ADD,
+        "DRAFT_PROMOTIONS_REMOVE" => &DRAFT_PROMOTIONS_REMOVE,
+        "DRAFT_SHIPPING_ADD" => &DRAFT_SHIPPING_ADD,
+        "DRAFT_ACTION_SHIPPING" => &DRAFT_ACTION_SHIPPING,
+        "DRAFT_SHIPPING_UPDATE" => &DRAFT_SHIPPING_UPDATE,
+        "ORDER_UPDATE" => &ORDER_UPDATE,
+        "ORDER_COMPLETE" => &ORDER_COMPLETE,
+        "MFA_CHALLENGE_VERIFY" => &MFA_CHALLENGE_VERIFY,
+        "MFA_FACTOR_CREATE" => &MFA_FACTOR_CREATE,
+        "MFA_FACTOR_VERIFY" => &MFA_FACTOR_VERIFY,
+        "MFA_FACTOR_DISABLE" => &MFA_FACTOR_DISABLE,
+        "MFA_RECOVERY_CODES" => &MFA_RECOVERY_CODES,
+        "UPLOAD_PRESIGNED" => &UPLOAD_PRESIGNED,
+        "PRODUCT_IMPORT" => &PRODUCT_IMPORT,
+        "CUSTOMER_EXPORT" => &CUSTOMER_EXPORT,
         "Q_CUSTOMER" => &Q_CUSTOMER,
         "Q_USER" => &Q_USER,
         "Q_PRODUCT" => &Q_PRODUCT,
@@ -203,80 +221,102 @@ fn emails_as_zod() {
     }
 }
 
-/// The flat schemas of `auth_mfa` give the same answers here.
+/// The messages the route modules' own validators (`drafts::zod`, `auth_mfa::zod`, folded in
+/// here in batch 8) were checked against, on the generated schemas the routes now use.
 #[test]
-fn mfa_schemas_alike() {
-    static FLAT: Object = Object {
-        fields: &[
-            ("code", Kind::Str(&[Check::MinLen(1)])),
-            ("label", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
-            (
-                "count",
-                Kind::Optional(&Kind::Num(&[
-                    Check::SafeInt,
-                    Check::Above(1.0, true, "1"),
-                    Check::Below(50.0, true, "50"),
-                ])),
-            ),
-            ("format", Kind::Optional(&Kind::Enum(&["csv", "json"]))),
-            (
-                "metadata",
-                Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
-            ),
-            (
-                "size",
-                Kind::Optional(&Kind::Union(&[Kind::Num(&[]), Kind::Str(&[])])),
-            ),
-            ("n", Kind::Optional(&Kind::Num(&[]))),
-        ],
-        extra: Extra::Strip,
-        checks: &[],
-    };
-    const MINI: &[zod::Field] = &[
-        zod::Field::required("code", zod::Kind::Str { min: 1 }),
-        zod::Field::optional("label", zod::Kind::NullableStr),
-        zod::Field::optional("count", zod::Kind::Int { min: 1, max: 50 }),
-        zod::Field::optional("format", zod::Kind::Enum(&["csv", "json"])),
-        zod::Field::optional("metadata", zod::Kind::NullableRecord),
-        zod::Field::optional("size", zod::Kind::NumOrStr),
-        zod::Field::optional("n", zod::Kind::Num),
-    ];
-    let probes = [
-        json!(null),
-        json!(1),
-        json!(0),
-        json!(51),
-        json!(1.5),
-        json!(0.5),
-        json!(""),
-        json!("x"),
-        json!(true),
-        json!({}),
-        json!([1]),
-    ];
-    let mut bodies = vec![
-        json!({}),
-        json!({"x": 1}),
-        json!({"code": "c", "x": 1, "y": 2}),
-    ];
-    for (name, _) in FLAT.fields {
-        for p in &probes {
-            bodies.push(json!({"code": "c", *name: p}));
-            bodies.push(json!({*name: p, "zz": 1}));
-        }
+fn route_schemas_as_recorded() {
+    use schemas::*;
+    let run = |body: Value, schema: &'static Object| answer(check(&object(body), schema));
+    let invalid = |m: &str| Some(Some(format!("Invalid request: {m}")));
+    assert_eq!(
+        run(json!({"status": "pending"}), &DRAFT_UPDATE),
+        invalid("Unrecognized fields: 'status'")
+    );
+    assert_eq!(
+        run(json!({"items": [{"quantity": 1}]}), &DRAFT_ITEMS_ADD),
+        invalid("Items must have either a variant_id or a title")
+    );
+    assert_eq!(
+        run(json!({"unit_price": 2}), &DRAFT_ACTION_ITEM),
+        invalid("Field 'quantity' is required")
+    );
+    assert_eq!(
+        run(json!({"quantity": 1, "internal_note": null}), &DRAFT_ITEM_UPDATE),
+        invalid("Expected type: 'string' for field 'internal_note', got: 'null'")
+    );
+    assert_eq!(
+        run(json!({}), &DRAFT_PROMOTIONS_ADD),
+        invalid("Field 'promo_codes' is required")
+    );
+    assert_eq!(
+        run(json!({"custom_amount": 2}), &DRAFT_SHIPPING_ADD),
+        invalid("Field 'shipping_option_id' is required")
+    );
+    assert_eq!(
+        run(json!({"note": "x"}), &ORDER_UPDATE),
+        invalid("Unrecognized fields: 'note'")
+    );
+    assert_eq!(
+        run(json!({"shipping_address": {"city": "Lima"}}), &DRAFT_UPDATE),
+        Some(None)
+    );
+    assert_eq!(
+        run(
+            json!({"items": [{"title": "a"}, {"title": 1, "quantity": 1}], "x": 1}),
+            &DRAFT_ITEMS_ADD
+        ),
+        invalid(
+            "Field 'items, 0, quantity' is required; Field 'items, 1, title' is required; \
+             Unrecognized fields: 'x'"
+        )
+    );
+    assert_eq!(
+        run(
+            json!({"shipping_address": {"city": 2, "zip": "1"}, "email": 1}),
+            &ORDER_UPDATE
+        ),
+        invalid(
+            "Expected type: 'string' for field 'email', got: '1'; Expected type: 'string' for \
+             field 'shipping_address, city', got: '2'; Unrecognized fields: 'zip'"
+        )
+    );
+    assert_eq!(
+        run(json!({"metadata": 1}), &ORDER_UPDATE),
+        invalid("Expected type: 'record' for field 'metadata', got: '1'")
+    );
+    assert_eq!(
+        run(json!({"promo_codes": [1]}), &DRAFT_PROMOTIONS_REMOVE),
+        invalid("Field 'promo_codes, 0' is required")
+    );
+    assert_eq!(run(json!({}), &MFA_RECOVERY_CODES), Some(None));
+    for (count, message) in [
+        (json!(0), "Value for field 'count' too small, expected at least: '1'"),
+        (json!(51), "Value for field 'count' too big, expected at most: '50'"),
+        (json!(1.5), "Expected type: 'int' for field 'count', got: '1.5'"),
+        (json!(0.5), "Expected type: 'int' for field 'count', got: '0.5'"),
+        (json!("x"), "Expected type: 'number' for field 'count', got: 'x'"),
+    ] {
+        assert_eq!(
+            run(json!({ "count": count }), &MFA_RECOVERY_CODES),
+            invalid(message)
+        );
     }
-    let mut compared = 0;
-    for body in bodies {
-        let body = object(body);
-        let mini = match zod::check(&body, MINI) {
-            zod::Outcome::Valid => Outcome::Valid,
-            zod::Outcome::Invalid(r) => Outcome::Invalid(r),
-            zod::Outcome::Unknown => continue,
-        };
-        compared += 1;
-        assert_eq!(answer(mini), answer(check(&body, &FLAT)), "{body:?}");
-    }
-    assert!(compared > 100, "{compared}");
+    assert_eq!(
+        run(json!({"x": 1}), &MFA_FACTOR_VERIFY),
+        invalid("Field 'code' is required; Unrecognized fields: 'x'")
+    );
+    assert_eq!(
+        run(json!({"code": ""}), &MFA_FACTOR_VERIFY),
+        invalid("Value for field 'code' too small, expected at least: '1'")
+    );
+    assert_eq!(
+        run(json!({"code": 123}), &MFA_FACTOR_VERIFY),
+        invalid("Expected type: 'string' for field 'code', got: '123'")
+    );
+    assert_eq!(
+        run(json!({"format": "xml"}), &CUSTOMER_EXPORT),
+        invalid("Expected: 'csv, json' for field 'format', but got: 'xml'")
+    );
 }
 
 #[test]

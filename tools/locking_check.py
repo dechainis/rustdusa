@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Checks that rustdusa's cart writes and Medusa's share Medusa's Redis cart lock.
+"""Checks that rustdusa's cart writes and Medusa's share Medusa's cart lock.
 
 Runs the plain reference Medusa with `@medusajs/locking-redis` (LOCKING_REDIS_URL, read by
 reference/medusa-config.ts) and rustdusa in front of it with RUSTDUSA_LOCKING=redis, on a copy of
-the fixture, and checks:
+the fixture; with `--provider postgres`, Medusa with `@medusajs/locking-postgres`
+(LOCKING_POSTGRES=true, its `locking` table made by `medusa db:migrate` on the copy) and rustdusa
+with RUSTDUSA_LOCKING=postgres. It checks:
 
-1. A lock held as Medusa's cart workflows hold it (`medusa_lock:<cart>` = `*`, EX 10) makes a
-   write sent to rustdusa wait; once the key is deleted rustdusa answers it itself (header
-   `x-rustdusa-served`) and the item's quantity changes only then.
+1. A lock held as Medusa's cart workflows hold it (Redis: `medusa_lock:<cart>` = `*`, EX 10;
+   Postgres: a `locking` row for the cart with no owner, expiring in 10 s) makes a write sent to
+   rustdusa wait; once the lock is deleted rustdusa answers it itself (header `x-rustdusa-served`)
+   and the item's quantity changes only then.
 2. A lock that stays held: rustdusa gives up after 2 s and forwards; Medusa, blocked by the same
-   key, fails with `Failed to acquire lock for key "<cart>"`, answered as its generic 409 conflict
-   (proof that Medusa locks in Redis).
+   lock, fails with `Failed to acquire lock for key "<cart>"`, answered as its generic 409 conflict
+   (Redis: the provider throws a CONFLICT) or its generic 500 (Postgres: a plain Error), proof that
+   Medusa locks in that store.
 3. Concurrent writes on one cart, half to Medusa and half to rustdusa, each adding to the same
    line item (Medusa's merge reads the quantity and writes the sum): the final quantity is the
    start plus every quantity a 200 answered, so no write overwrote another.
 4. With --control, the same as 3 with rustdusa started without RUSTDUSA_LOCKING (row lock only),
    to show the race the shared lock prevents (reported, not asserted: it depends on timing).
 
-  tools/locking-check.sh [--rounds N] [--control]
+  tools/locking-check.sh [--provider redis|postgres] [--rounds N] [--control]
 """
 
 import argparse
@@ -36,6 +40,7 @@ import scenario_diff as sd  # noqa: E402
 
 CONFLICT = ("The request conflicted with another request. You may retry the request with the "
             "provided Idempotency-Key.")
+UNKNOWN = "An unknown error occurred."
 
 
 def http(base, method, path, pk, body=None, timeout=60):
@@ -101,6 +106,7 @@ def main():
     ap.add_argument("--logs", default="target/locking-check")
     ap.add_argument("--rounds", type=int, default=20)
     ap.add_argument("--control", action="store_true")
+    ap.add_argument("--provider", choices=["redis", "postgres"], default="redis")
     a = ap.parse_args()
     a.logs = os.path.abspath(a.logs)
     os.makedirs(a.logs, exist_ok=True)
@@ -123,8 +129,28 @@ def main():
         print(f"{'ok  ' if ok else 'FAIL'} {text}")
         failures += not ok
 
+    pg = a.provider == "postgres"
+
+    def held(key):
+        """Takes the lock as `acquireLockStep` does for a cart workflow (no owner, ttl 10)."""
+        if pg:
+            return sd.psql(a.container, db, "insert into locking (id, owner_id, expiration) values "
+                           f"('{key}', null, now() + interval '10 seconds') on conflict do nothing").strip()
+        return redis_cli(a.redis_container, n, "SET", f"medusa_lock:{key}", "*", "NX", "EX", "10")
+
+    def free(key):
+        if pg:
+            sd.psql(a.container, db, f"delete from locking where id = '{key}'")
+        else:
+            redis_cli(a.redis_container, n, "DEL", f"medusa_lock:{key}")
+
+    def exists(key):
+        if pg:
+            return sd.psql(a.container, db, f"select count(*) from locking where id = '{key}'").strip() != "0"
+        return redis_cli(a.redis_container, n, "EXISTS", f"medusa_lock:{key}") != "0"
+
     def start_rust(locking):
-        env = "RUSTDUSA_LOCKING=redis " if locking else ""
+        env = f"RUSTDUSA_LOCKING={a.provider} " if locking else ""
         log = open(os.path.join(a.logs, f"{a.prefix}-rust-{'lock' if locking else 'nolock'}.log"), "w")
         p = sd.start(f"{env}{rust_sh} {p_rust} {shlex.quote(url)} {shlex.quote(med)} {shlex.quote(redis)}", log)
         sd.wait_ready(rust, 30)
@@ -140,7 +166,16 @@ def main():
         sd.clone(a.container, a.template, db)
         redis_cli(a.redis_container, n, "flushdb")
         med_log = open(os.path.join(a.logs, f"{a.prefix}-medusa.log"), "w")
-        procs.append(sd.start(f"LOCKING_REDIS_URL={shlex.quote(redis)} {medusa_sh} {p_med} "
+        if pg:
+            migrate = shlex.quote(os.path.join(root, "tools", "ref-migrate.sh"))
+            with open(os.path.join(a.logs, f"{a.prefix}-migrate.log"), "w") as log:
+                if sd.subprocess.run(f"LOCKING_POSTGRES=true {migrate} {shlex.quote(url)}", shell=True,
+                                     stdout=log, stderr=sd.subprocess.STDOUT).returncode != 0:
+                    raise RuntimeError(f"migrating {db} failed: see {log.name}")
+            locking_env = "LOCKING_POSTGRES=true"
+        else:
+            locking_env = f"LOCKING_REDIS_URL={shlex.quote(redis)}"
+        procs.append(sd.start(f"{locking_env} {medusa_sh} {p_med} "
                               f"{shlex.quote(url)} {shlex.quote(redis)}", med_log))
         sd.wait_ready(med, 180)
         rust_proc = start_rust(True)
@@ -153,9 +188,8 @@ def main():
 
         # 1. Medusa's lock makes rustdusa wait, then rustdusa serves the write.
         cart, item = fresh_cart()
-        key = f"medusa_lock:{cart}"
-        check(redis_cli(a.redis_container, n, "SET", key, "*", "NX", "EX", "10") == "OK",
-              f"held {key} as acquireLockStep does (owner *, EX 10)")
+        check(held(cart) in ("OK", "INSERT 0 1"),
+              f"held the lock of {cart} as acquireLockStep does ({a.provider}: no owner, ttl 10)")
         result = {}
         started = time.time()
         t = threading.Thread(target=lambda: result.update(
@@ -166,30 +200,31 @@ def main():
         check(quantity(a.container, db, item) == 1 and t.is_alive(),
               "1 s later the write sent to rustdusa still waits and the item is untouched")
         released_at = time.time()
-        redis_cli(a.redis_container, n, "DEL", key)
+        free(cart)
         t.join()
         status, served, _ = result["res"]
         check(status == 200 and served is not None and result["at"] >= released_at,
-              f"after the key is deleted rustdusa answers it itself ({status}, served={served}, "
+              f"after the lock is deleted rustdusa answers it itself ({status}, served={served}, "
               f"{result['at'] - started:.2f} s after it was sent)")
         check(quantity(a.container, db, item) == 2, "and the quantity changed only then (1 -> 2)")
-        check(redis_cli(a.redis_container, n, "EXISTS", key) == "0", "rustdusa released the lock")
+        check(not exists(cart), "rustdusa released the lock")
 
         # 2. A lock that stays held: rustdusa forwards, Medusa answers 409.
-        redis_cli(a.redis_container, n, "SET", key, "*", "EX", "10")
+        held(cart)
         started = time.time()
         status, served, doc = http(rust, "POST", f"/store/carts/{cart}/line-items", pk,
                                    {"variant_id": wrap, "quantity": 1})
         took = time.time() - started
         msg = doc.get("message") if isinstance(doc, dict) else doc
-        # The step throws `Failed to acquire lock for key "<cart>"` (a CONFLICT), which Medusa's
-        # error handler answers with its generic conflict message.
-        check(status == 409 and served is None and took >= 4
-              and msg == CONFLICT,
+        # The step rethrows the provider's `Failed to acquire lock for key "<cart>"`: the Redis
+        # provider's is a CONFLICT, which Medusa's error handler answers with its generic conflict
+        # message; the Postgres provider's is a plain Error, Medusa's generic 500.
+        expected = (500, UNKNOWN) if pg else (409, CONFLICT)
+        check((status, msg) == expected and served is None and took >= 4,
               f"held for good: rustdusa forwarded after 2 s and Medusa answered {status} {msg!r} "
               f"({took:.1f} s in all)")
         check(quantity(a.container, db, item) == 2, "and nothing was written")
-        redis_cli(a.redis_container, n, "DEL", key)
+        free(cart)
 
         # 3. Concurrent writes through both servers on one item.
         def run_race(label):

@@ -24,8 +24,13 @@
 //! What the generator could not model ([`Kind::Opaque`], [`Check::Opaque`]: transforms,
 //! preprocess, dates, other formats, unknown refinements), a number JavaScript would print in
 //! another form, or a key JavaScript treats specially is [`Outcome::Unknown`]: the request goes to
-//! Medusa. The flat schemas of `auth_mfa` ([`crate::auth_mfa::zod`]) are a subset; a test checks
-//! both give the same answers.
+//! Medusa.
+//!
+//! Besides [`layer`], route modules that validate after their own first steps call [`check`]
+//! with a generated schema: the draft order and order writes ([`crate::admin::drafts::validate`]),
+//! the MFA routes ([`crate::auth_mfa`]), uploads, product imports and customer exports
+//! (`admin::files_exports`). Their former hand-written validators (`drafts::zod`,
+//! `auth_mfa::zod`) were folded in here in batch 8.
 
 pub(crate) mod schemas;
 
@@ -1078,6 +1083,15 @@ pub(crate) mod refines {
     /// Automatic promotions cannot have a limit.
     pub fn automatic_limit(v: &Value) -> bool {
         !(truthy(v.get("is_automatic")) && !matches!(v.get("limit"), None | Some(Value::Null)))
+    }
+
+    /// `AdminAddDraftOrderItems`' `items`: `items.every((item) => item.variant_id || item.title)`.
+    pub fn variant_or_title(v: &Value) -> bool {
+        v.as_array().is_some_and(|items| {
+            items
+                .iter()
+                .all(|i| truthy(i.get("variant_id")) || truthy(i.get("title")))
+        })
     }
 }
 

@@ -158,7 +158,7 @@ async fn status_action(
     let refusal = match action {
         Action::Archive if !empty_body(parts, body) => return Ok(None),
         Action::Archive => None,
-        Action::Complete => match drafts::validate(parts, body, drafts::zod::COMPLETE_ORDER) {
+        Action::Complete => match drafts::validate(parts, body, &crate::validation::schemas::ORDER_COMPLETE) {
             Validated::Body(b) if b.is_empty() => None,
             Validated::Body(_) | Validated::Decline => return Ok(None),
             Validated::Answer(r) => Some(r),
@@ -388,7 +388,7 @@ async fn update_order(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> A
         return Ok(None);
     }
     // `validateAndTransformBody(AdminUpdateOrder)` runs after the token and before the query.
-    let input = match drafts::validate(parts, body, drafts::zod::UPDATE_ORDER) {
+    let input = match drafts::validate(parts, body, &crate::validation::schemas::ORDER_UPDATE) {
         Validated::Body(b) => b,
         Validated::Decline => return Ok(None),
         Validated::Answer(refusal) => {

@@ -2,8 +2,8 @@
 //! `core-flows/dist/draft-order`), and the zod schemas of the draft order and order update
 //! routes. See `rust/research/drafts.md`.
 //!
-//! - [`zod`]: the body validation of `validateAndTransformBody` for the nested schemas these
-//!   routes use (addresses, item lists with a refinement), so that their 400s are answered here.
+//! - [`validate`]: the body validation of `validateAndTransformBody` ([`crate::validation`], with
+//!   the schemas `tools/zod_schemas.js` generates), so that their 400s are answered here.
 //! - [`update_draft`]: the success of `POST /admin/draft-orders/:id` (`updateDraftOrderWorkflow`)
 //!   for one of `email`, `metadata`, `customer_id` or `sales_channel_id`.
 //! - [`convert_draft`]: the success of `POST /admin/draft-orders/:id/convert-to-order`
@@ -28,6 +28,7 @@ use crate::{
         orders::{self, Mode, Shape},
         reply,
     },
+    validation,
 };
 use axum::{
     http::{StatusCode, header, request::Parts},
@@ -37,398 +38,6 @@ use serde_json::{Map, Value, json};
 use sqlx::Row;
 
 type Answer = Result<Option<Response>, sqlx::Error>;
-
-/// A flat or nested zod object schema as `validateAndTransformBody` runs it (`zodValidator`): the
-/// top level made strict, nested objects as their own schema says, every issue in the order zod
-/// finds it (the shape's keys in order, a strict object's unknown keys last), at most three,
-/// joined by `; ` after `Invalid request: ` (`formatError`). Only the issues whose messages are
-/// certain are written; anything else is [`Check::Unknown`] and the request goes to Medusa.
-pub(crate) mod zod {
-    use serde_json::{Map, Value};
-
-    #[derive(Clone, Copy)]
-    pub enum Ty {
-        /// `z.string()`.
-        Str,
-        /// `z.number()`.
-        Num,
-        /// `z.boolean()`.
-        Bool,
-        /// `z.record(z.string(), z.unknown())`.
-        Record,
-        /// `z.array(z.string())`.
-        StrArray,
-        /// A nested `z.object`, strict (`.strict()`, unknown keys an issue) or not (stripped).
-        Object(&'static [F], bool),
-        /// `z.array(z.object(...))` (each object not strict), with an optional refinement.
-        Objects(&'static [F], Option<Refine>),
-    }
-
-    /// The refinements these schemas use.
-    #[derive(Clone, Copy)]
-    pub enum Refine {
-        /// `AdminAddDraftOrderItems`: every item with a `variant_id` or a `title`.
-        VariantOrTitle,
-    }
-
-    #[derive(Clone, Copy, PartialEq)]
-    pub enum Opt {
-        Required,
-        /// `.optional()`.
-        Optional,
-        /// `.nullish()` (or `.nullable().optional()`).
-        Nullish,
-    }
-
-    pub struct F {
-        pub name: &'static str,
-        pub ty: Ty,
-        pub opt: Opt,
-    }
-
-    pub const fn req(name: &'static str, ty: Ty) -> F {
-        F {
-            name,
-            ty,
-            opt: Opt::Required,
-        }
-    }
-    pub const fn opt(name: &'static str, ty: Ty) -> F {
-        F {
-            name,
-            ty,
-            opt: Opt::Optional,
-        }
-    }
-    pub const fn nullish(name: &'static str, ty: Ty) -> F {
-        F {
-            name,
-            ty,
-            opt: Opt::Nullish,
-        }
-    }
-
-    #[derive(Debug, PartialEq)]
-    pub enum Check {
-        Valid,
-        /// The 400's message, `Invalid request: ...`.
-        Invalid(String),
-        Unknown,
-    }
-
-    /// How a template literal prints a received value, for the values written here.
-    fn printed(v: &Value) -> Option<String> {
-        match v {
-            Value::String(s) => Some(s.clone()),
-            Value::Bool(b) => Some(b.to_string()),
-            Value::Null => Some("null".into()),
-            Value::Object(_) => Some("[object Object]".into()),
-            Value::Number(n) => {
-                if let Some(i) = n.as_i64() {
-                    return (i.unsigned_abs() <= 1 << 53).then(|| i.to_string());
-                }
-                let f = n.as_f64()?;
-                (f.fract() != 0.0 && f.abs() >= 1e-6 && f.abs() < 1e21).then(|| f.to_string())
-            }
-            Value::Array(_) => None,
-        }
-    }
-
-    fn path_of(path: &[String], last: &str) -> String {
-        path.iter()
-            .map(String::as_str)
-            .chain([last])
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
-
-    /// A wrong type. `formatInvalidType` reads the received value from the body by the issue's
-    /// path with `isObject` at each level, which an array fails: below an array the value reads
-    /// as missing and the issue is written as a required field (recorded: `items, 1, title`,
-    /// `promo_codes, 0`).
-    fn wrong(expected: &str, path: &str, v: &Value, in_array: bool) -> Option<String> {
-        if in_array {
-            return Some(format!("Field '{path}' is required"));
-        }
-        Some(format!(
-            "Expected type: '{expected}' for field '{path}', got: '{}'",
-            printed(v)?
-        ))
-    }
-
-    /// The issues of one object, in zod's order; `None` when one of them is not written here.
-    fn object(
-        body: &Map<String, Value>,
-        spec: &[F],
-        strict: bool,
-        path: &[String],
-        in_array: bool,
-        issues: &mut Vec<String>,
-    ) -> Option<()> {
-        for field in spec {
-            let at = path_of(path, field.name);
-            let v = match body.get(field.name) {
-                None => {
-                    if field.opt == Opt::Required {
-                        issues.push(format!("Field '{at}' is required"));
-                    }
-                    continue;
-                }
-                Some(Value::Null) if field.opt == Opt::Nullish => continue,
-                Some(v) => v,
-            };
-            let mut inner = path.to_vec();
-            inner.push(field.name.to_owned());
-            match field.ty {
-                Ty::Str if !v.is_string() => issues.push(wrong("string", &at, v, in_array)?),
-                Ty::Num if !v.is_number() => issues.push(wrong("number", &at, v, in_array)?),
-                Ty::Bool if !v.is_boolean() => issues.push(wrong("boolean", &at, v, in_array)?),
-                Ty::Record if !v.is_object() => issues.push(wrong("record", &at, v, in_array)?),
-                Ty::Str | Ty::Num | Ty::Bool | Ty::Record => {}
-                Ty::StrArray => {
-                    for (i, s) in v.as_array()?.iter().enumerate() {
-                        if !s.is_string() {
-                            issues.push(wrong("string", &path_of(&inner, &i.to_string()), s, true)?);
-                        }
-                    }
-                }
-                Ty::Object(spec, strict) => object(v.as_object()?, spec, strict, &inner, in_array, issues)?,
-                Ty::Objects(spec, refine) => {
-                    let before = issues.len();
-                    let list = v.as_array()?;
-                    for (i, item) in list.iter().enumerate() {
-                        let mut at_item = inner.clone();
-                        at_item.push(i.to_string());
-                        object(item.as_object()?, spec, false, &at_item, true, issues)?;
-                    }
-                    if issues.len() == before
-                        && let Some(Refine::VariantOrTitle) = refine
-                        && !list.iter().all(|item| {
-                            ["variant_id", "title"].iter().any(|k| {
-                                item.get(*k)
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|s| !s.is_empty())
-                            })
-                        })
-                    {
-                        issues.push("Items must have either a variant_id or a title".into());
-                    }
-                }
-            }
-        }
-        if strict {
-            let unknown: Vec<&str> = body
-                .keys()
-                .map(String::as_str)
-                .filter(|k| !spec.iter().any(|f| f.name == *k))
-                .collect();
-            if !unknown.is_empty() {
-                issues.push(format!("Unrecognized fields: '{}'", unknown.join(", ")));
-            }
-        }
-        Some(())
-    }
-
-    /// `zodValidator(schema, body)` for a body object (the top level is made strict).
-    pub fn check(body: &Map<String, Value>, spec: &[F]) -> Check {
-        let mut issues = Vec::new();
-        if object(body, spec, true, &[], false, &mut issues).is_none() {
-            return Check::Unknown;
-        }
-        if issues.is_empty() {
-            return Check::Valid;
-        }
-        issues.truncate(3);
-        Check::Invalid(format!("Invalid request: {}", issues.join("; ")))
-    }
-
-    /// `AddressPayload` (`common-validators`), strict.
-    pub const ADDRESS: &[F] = &[
-        nullish("first_name", Ty::Str),
-        nullish("last_name", Ty::Str),
-        nullish("phone", Ty::Str),
-        nullish("company", Ty::Str),
-        nullish("address_1", Ty::Str),
-        nullish("address_2", Ty::Str),
-        nullish("city", Ty::Str),
-        nullish("country_code", Ty::Str),
-        nullish("province", Ty::Str),
-        nullish("postal_code", Ty::Str),
-        nullish("metadata", Ty::Record),
-    ];
-
-    /// `AdminUpdateDraftOrder`.
-    pub const UPDATE_DRAFT: &[F] = &[
-        opt("email", Ty::Str),
-        opt("customer_id", Ty::Str),
-        opt("sales_channel_id", Ty::Str),
-        opt("shipping_address", Ty::Object(ADDRESS, true)),
-        opt("billing_address", Ty::Object(ADDRESS, true)),
-        nullish("metadata", Ty::Record),
-        opt("locale", Ty::Str),
-    ];
-
-    /// `AdminUpdateOrder` (`POST /admin/orders/:id`).
-    pub const UPDATE_ORDER: &[F] = &[
-        opt("email", Ty::Str),
-        opt("shipping_address", Ty::Object(ADDRESS, true)),
-        opt("billing_address", Ty::Object(ADDRESS, true)),
-        nullish("locale", Ty::Str),
-        nullish("metadata", Ty::Record),
-    ];
-
-    /// `AdminCompleteOrder`: `WithAdditionalData(z.object({}))`.
-    pub const COMPLETE_ORDER: &[F] = &[opt("additional_data", Ty::Record)];
-
-    /// `AdminUpdateDraftOrderItem`.
-    pub const UPDATE_ITEM: &[F] = &[
-        req("quantity", Ty::Num),
-        nullish("unit_price", Ty::Num),
-        nullish("compare_at_unit_price", Ty::Num),
-        opt("internal_note", Ty::Str),
-        nullish("metadata", Ty::Record),
-    ];
-
-    /// `AdminUpdateDraftOrderActionItem`.
-    pub const ACTION_ITEM: &[F] = &[
-        req("quantity", Ty::Num),
-        nullish("unit_price", Ty::Num),
-        nullish("compare_at_unit_price", Ty::Num),
-        opt("internal_note", Ty::Str),
-    ];
-
-    const NEW_ITEM: &[F] = &[
-        opt("variant_id", Ty::Str),
-        opt("title", Ty::Str),
-        req("quantity", Ty::Num),
-        nullish("unit_price", Ty::Num),
-        nullish("compare_at_unit_price", Ty::Num),
-        nullish("internal_note", Ty::Str),
-        opt("allow_backorder", Ty::Bool),
-        opt("metadata", Ty::Record),
-    ];
-
-    /// `AdminAddDraftOrderItems`.
-    pub const ADD_ITEMS: &[F] = &[req(
-        "items",
-        Ty::Objects(NEW_ITEM, Some(Refine::VariantOrTitle)),
-    )];
-
-    /// `AdminAddDraftOrderPromotions` and `AdminRemoveDraftOrderPromotions`.
-    pub const PROMO_CODES: &[F] = &[req("promo_codes", Ty::StrArray)];
-
-    /// `AdminAddDraftOrderShippingMethod`.
-    pub const ADD_SHIPPING: &[F] = &[
-        req("shipping_option_id", Ty::Str),
-        opt("custom_amount", Ty::Num),
-        opt("description", Ty::Str),
-        opt("internal_note", Ty::Str),
-        opt("metadata", Ty::Record),
-    ];
-
-    /// `AdminUpdateDraftOrderActionShippingMethod`.
-    pub const ACTION_SHIPPING: &[F] = &[
-        req("shipping_option_id", Ty::Str),
-        nullish("custom_amount", Ty::Num),
-        nullish("description", Ty::Str),
-        nullish("internal_note", Ty::Str),
-        nullish("metadata", Ty::Record),
-    ];
-
-    /// `AdminUpdateDraftOrderShippingMethod`.
-    pub const UPDATE_SHIPPING: &[F] = &[
-        opt("shipping_option_id", Ty::Str),
-        opt("custom_amount", Ty::Num),
-        nullish("internal_note", Ty::Str),
-    ];
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use serde_json::json;
-
-        fn run(body: Value, spec: &[F]) -> Check {
-            let Value::Object(body) = body else { panic!() };
-            check(&body, spec)
-        }
-
-        fn invalid(m: &str) -> Check {
-            Check::Invalid(format!("Invalid request: {m}"))
-        }
-
-        #[test]
-        fn issues_as_recorded() {
-            assert_eq!(
-                run(json!({"status": "pending"}), UPDATE_DRAFT),
-                invalid("Unrecognized fields: 'status'")
-            );
-            assert_eq!(
-                run(json!({"items": [{"quantity": 1}]}), ADD_ITEMS),
-                invalid("Items must have either a variant_id or a title")
-            );
-            assert_eq!(
-                run(json!({"unit_price": 2}), ACTION_ITEM),
-                invalid("Field 'quantity' is required")
-            );
-            assert_eq!(
-                run(json!({"quantity": 1, "internal_note": null}), UPDATE_ITEM),
-                invalid("Expected type: 'string' for field 'internal_note', got: 'null'")
-            );
-            assert_eq!(
-                run(json!({}), PROMO_CODES),
-                invalid("Field 'promo_codes' is required")
-            );
-            assert_eq!(
-                run(json!({"custom_amount": 2}), ADD_SHIPPING),
-                invalid("Field 'shipping_option_id' is required")
-            );
-            assert_eq!(
-                run(json!({"note": "x"}), UPDATE_ORDER),
-                invalid("Unrecognized fields: 'note'")
-            );
-            assert_eq!(
-                run(json!({"shipping_address": {"city": "Lima"}}), UPDATE_DRAFT),
-                Check::Valid
-            );
-        }
-
-        #[test]
-        fn nested_paths_and_order() {
-            assert_eq!(
-                run(
-                    json!({"items": [{"title": "a"}, {"title": 1, "quantity": 1}], "x": 1}),
-                    ADD_ITEMS
-                ),
-                invalid(
-                    "Field 'items, 0, quantity' is required; Field 'items, 1, title' is \
-                     required; Unrecognized fields: 'x'"
-                )
-            );
-            assert_eq!(
-                run(
-                    json!({"shipping_address": {"city": 2, "zip": "1"}, "email": 1}),
-                    UPDATE_ORDER
-                ),
-                invalid(
-                    "Expected type: 'string' for field 'email', got: '1'; Expected type: \
-                     'string' for field 'shipping_address, city', got: '2'; Unrecognized \
-                     fields: 'zip'"
-                )
-            );
-            assert_eq!(
-                run(json!({"metadata": 1}), UPDATE_ORDER),
-                invalid("Expected type: 'record' for field 'metadata', got: '1'")
-            );
-            assert_eq!(
-                run(json!({"promo_codes": [1]}), PROMO_CODES),
-                invalid("Field 'promo_codes, 0' is required")
-            );
-            // An array where an object or a string is expected is not written here.
-            assert_eq!(run(json!({"items": {}}), ADD_ITEMS), Check::Unknown);
-            assert_eq!(run(json!({"quantity": [1]}), UPDATE_ITEM), Check::Unknown);
-        }
-    }
-}
 
 /// The body as `validateAndTransformBody` sees it: an empty body is `{}`, else a JSON object
 /// sent as JSON. `None` for anything else (Medusa's parser answers it).
@@ -445,23 +54,21 @@ pub(crate) fn body_object(parts: &Parts, body: &[u8]) -> Option<Map<String, Valu
     }
 }
 
-/// What [`zod::check`] gives a route: go on with the body, answer its 400, or decline.
+/// What [`validation::check`] gives a route: go on with the body, answer its 400, or decline.
 pub(crate) enum Validated {
     Body(Map<String, Value>),
     Answer(Response),
     Decline,
 }
 
-pub(crate) fn validate(parts: &Parts, body: &[u8], spec: &[zod::F]) -> Validated {
+pub(crate) fn validate(parts: &Parts, body: &[u8], schema: &'static validation::Object) -> Validated {
     let Some(object) = body_object(parts, body) else {
         return Validated::Decline;
     };
-    match zod::check(&object, spec) {
-        zod::Check::Valid => Validated::Body(object),
-        zod::Check::Invalid(message) => {
-            Validated::Answer(super::writes::error(400, "invalid_data", message))
-        }
-        zod::Check::Unknown => Validated::Decline,
+    match validation::check(&object, schema) {
+        validation::Outcome::Valid => Validated::Body(object),
+        validation::Outcome::Invalid(answer) => Validated::Answer(answer),
+        validation::Outcome::Unknown => Validated::Decline,
     }
 }
 

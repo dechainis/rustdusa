@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that rustdusa's cart writes (RUSTDUSA_LOCKING=redis) and a Medusa that locks with
-# @medusajs/locking-redis share the cart lock. See tools/locking_check.py; extra arguments
-# (--rounds N, --control) are passed on.
+# @medusajs/locking-redis share the cart lock; with --provider postgres, RUSTDUSA_LOCKING=postgres
+# and @medusajs/locking-postgres. See tools/locking_check.py; extra arguments (--provider,
+# --rounds N, --control) are passed on.
 #
 # Same setup and environment as tools/check.sh. With RUSTDUSA_SLOT=N it uses the database
 # lockcheckN_lock, Redis database 7 of RUSTDUSA_REDIS_URL, and ports 9700 + 10 * N + 1..2.
