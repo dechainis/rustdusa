@@ -23,7 +23,8 @@ A scenario is JSON:
               "direct": false, "capture_event": {"var": "event.name:data.token"}}]}
 
 `${var}` in a path, header or body is replaced by a `--var`, a `--var-sql` or a value captured
-from an earlier answer (a dotted path into the JSON; `items.0.id` indexes a list). A step with
+from an earlier answer (a dotted path into the JSON; `items.0.id` indexes a list);
+`${totp:var}` is the current TOTP code of a captured base32 secret (an MFA factor's). A step with
 `"direct": true` goes straight to the candidate's Medusa, bypassing rustdusa: it checks that
 Medusa accepts what rustdusa wrote (a token, a password hash). `opaque_columns` names values
 that are random on both sides (a salted hash): only their presence is compared.
@@ -48,6 +49,7 @@ import argparse
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -145,8 +147,19 @@ def stop(proc):
             os.killpg(proc.pid, signal.SIGKILL)
 
 
+def totp(secret, at=None):
+    """The RFC 6238 code (SHA-1, 6 digits, 30 s) of a base32 secret now: `${totp:var}` in a step
+    sends the current code of the TOTP secret an earlier step captured (each side its own)."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    counter = int((time.time() if at is None else at) // 30)
+    digest = hmac.new(key, counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    return f"{(int.from_bytes(digest[offset:offset + 4], 'big') & 0x7FFFFFFF) % 1000000:06d}"
+
+
 def subst(value, env):
     if isinstance(value, str):
+        value = re.sub(r"\$\{totp:(\w+)\}", lambda m: totp(env[m.group(1)]), value)
         return re.sub(r"\$\{(\w+)\}", lambda m: str(env[m.group(1)]), value)
     if isinstance(value, list):
         return [subst(v, env) for v in value]

@@ -243,6 +243,12 @@ fn revoke_in(body: &Map<String, Value>) -> Option<i64> {
     }
 }
 
+/// A body `AdminRevokeApiKey` accepts whose `revoke_in` this port does not compute with (a
+/// fraction, a negative or huge number): fine for a key that is not there, where nothing is read.
+fn revoke_in_any_number(body: &Map<String, Value>) -> bool {
+    body.len() == 1 && body.get("revoke_in").is_some_and(Value::is_number)
+}
+
 pub async fn revoke(
     State(state): State<Shared>,
     Path(id): Path<String>,
@@ -255,9 +261,13 @@ pub async fn revoke(
 }
 
 async fn revoke_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
-    let Some(seconds) = object_body(parts, body).and_then(|b| revoke_in(&b)) else {
+    let Some(object) = object_body(parts, body) else {
         return Ok(None);
     };
+    let seconds = revoke_in(&object);
+    if seconds.is_none() && !revoke_in_any_number(&object) {
+        return Ok(None);
+    }
     let Some(p) = prelude(state, parts, CONFIG).await else {
         return Ok(None);
     };
@@ -270,6 +280,9 @@ async fn revoke_key(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
     .await?
     else {
         return Ok(Some(empty()));
+    };
+    let Some(seconds) = seconds else {
+        return Ok(None);
     };
     let at = writes::now();
     let kind: String = row.get("type");

@@ -4020,3 +4020,41 @@ write("zzzzzzzzzz-store.jsonl", [
     ("update me no key", "POST", "/store/customers/me", {"authorization": AUTH["authorization"]},
      {"first_name": "Ana"}),
 ])
+
+# --- Batch 8: MFA and the rest of auth, users, invites, API keys (auth_mfa_key.rs, users_writes.rs,
+# api_key_writes.rs) -------------------------------------------------------------------------------
+# Recorded without an MFA key (the reference sets none): the factor routes past their refusals
+# with a key, the login challenge and its verification are in scenarios/auth-mfa-flow.json. Here: a
+# token whose MFA challenge was completed (it passes `authenticate` like a plain one), the
+# refusals that need no key, and the users/invites/API keys errors that write nothing (or only
+# the workflow's event). Named zzzzzzzzzz- to record after every other file; nothing here changes
+# what an earlier file's case reads.
+M8 = MFA
+M8_DONE = MFA_DONE
+M8_PENDING = MFA_PENDING
+write("zzzzzzzzzz-mfa.jsonl", [
+    ("factors with a completed challenge", "GET", "/auth/mfa/factors", M8_DONE, None),
+    ("recovery codes with a completed challenge", "POST", "/auth/mfa/recovery-codes", M8_DONE, {"count": 3}),
+    ("disable a factor that is not there", "DELETE", "/auth/mfa/factors/authmfa_none", M8_DONE,
+     {"method": "totp", "code": "123456"}),
+    ("verify a factor that is not there", "POST", "/auth/mfa/factors/authmfa_none/verify", M8, {"code": "123456"}),
+    ("challenge nobody made", "POST", "/auth/mfa/challenges/authmfachal_none/verify", M8_PENDING,
+     {"method": "totp", "code": "123456"}),
+    ("enrol without a key, completed challenge", "POST", "/auth/mfa/factors", M8_DONE, {"provider": "totp"}),
+    ("me with a completed challenge", "GET", "/admin/users/me?fields=id,email", M8_DONE, None),
+    ("me with a pending challenge", "GET", "/admin/users/me", M8_PENDING, None),
+    ("api keys with a completed challenge", "GET", "/admin/api-keys?fields=id,type&order=id", M8_DONE, None),
+    ("update a user that is not there", "POST", "/admin/users/user_none_b8", M8, {"last_name": "Y"}),
+    ("delete a user that is not there", "DELETE", "/admin/users/user_none_b8", M8, None),
+    ("delete an invite that is not there", "DELETE", "/admin/invites/invite_none_b8", M8, None),
+    ("resend an invite that is not there", "POST", "/admin/invites/invite_none_b8/resend", M8, None),
+    ("invite with an unknown key", "POST", "/admin/invites", M8, {"email": "b8-invite@example.com", "y": 2}),
+    ("invite with a number for the email", "POST", "/admin/invites", M8, {"email": 5}),
+    ("invite without an email", "POST", "/admin/invites", M8, {"metadata": None}),
+    ("invite the admin's email", "POST", "/admin/invites", M8, {"email": "admin@example.com", "metadata": {"a": 1}}),
+    ("invite the admin's email with fields", "POST", "/admin/invites?fields=id", M8, {"email": "admin@example.com"}),
+    ("accept without credentials", "POST", "/admin/invites/accept?token=abc", {}, {"first_name": "Z"}),
+    ("accept without credentials or body", "POST", "/admin/invites/accept", {}, None),
+    ("revoke a missing key in a fraction", "POST", "/admin/api-keys/apk_none_b8/revoke", M8, {"revoke_in": 2.5}),
+    ("revoke a missing key negative", "POST", "/admin/api-keys/apk_none_b8/revoke", M8, {"revoke_in": -3}),
+])

@@ -25,10 +25,15 @@
 //! Answered for a plain admin bearer token ([`crate::admin_customers::admin_actor`]) with Medusa's
 //! bus configured, and only `fields` in the query. This assumes the user module's default
 //! options (`jwt_secret` is `http.jwtSecret`, no `http.jwtOptions`, no `valid_duration`) and no
-//! RBAC module (checked: the admin routes forward when its table exists). Left to Medusa: every
-//! error a workflow raises (a missing user or invite, an email taken by a user or a live invite,
-//! an invalid or rotated token, an identity already linked), roles on an invite, `null` or `{}`
-//! metadata on an update, a user whose identity has another actor or who has rows in the
+//! RBAC module (checked: the admin routes forward when its table exists). The errors that write
+//! nothing are answered too: a missing user on update (`404 User with id "<id>" not found`), a
+//! missing user or invite on delete (`200`, only the workflow's `user.deleted` / `invite.deleted`),
+//! a missing invite on resend (`400 The following invites do not exist`), an invite for a live
+//! user's email (`400 User account for following email(s) already exist`), and the accept route's
+//! `401` without credentials. Left to Medusa: the other errors a workflow raises (an email taken
+//! by a live invite, an invalid or rotated token, an identity already linked), roles on an
+//! invite, `null` or `{}` metadata on an update, a user whose identity has another actor or who
+//! has rows in the
 //! user's link tables, and an accept whose token or identity this port would not read alike.
 
 use super::{NotFound, Resource};
@@ -175,9 +180,15 @@ pub(crate) async fn update_user(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    // A missing user is the internal service's 404, left to Medusa.
+    // A missing user: the internal service's update throws its 404 (nothing written).
     let Some(row) = row else {
-        return Ok(None);
+        return Ok(Some(medusa_http::json(
+            StatusCode::NOT_FOUND,
+            &json!({
+                "type": "not_found",
+                "message": format!("User with id \"{id}\" not found"),
+            }),
+        )));
     };
     if read(&state.db, "user", "User", id, &admin.node)
         .await?
@@ -271,9 +282,6 @@ async fn delete_user(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    if live.is_none() {
-        return Ok(None);
-    }
     for table in USER_LINKS {
         let linked: Option<bool> = sqlx::query_scalar(&format!(
             "select exists(select 1 from \"{table}\" where user_id = $1) \
@@ -308,6 +316,23 @@ async fn delete_user(
             Some(identity.clone())
         }
         _ => return Ok(None),
+    };
+    // A user that is not there (or already deleted): `softDeleteUsers` deletes nothing and no
+    // module event; the workflow's `user.deleted` is still published, and the answer is the same.
+    let Some(_) = live else {
+        if identity.is_some() {
+            return Ok(None);
+        }
+        drop(tx);
+        let mut published = Published::of("user");
+        published.workflow("user.deleted", id);
+        published
+            .emit(admin.events, &format!("user {id} deleted (none)"))
+            .await;
+        return Ok(reply(
+            StatusCode::OK,
+            json!({ "id": id, "object": "user", "deleted": true }),
+        ));
     };
     let now = now();
     sqlx::query("update \"user\" set deleted_at = $2, updated_at = $2 where id = $1")
@@ -482,7 +507,24 @@ async fn create_invite(
     .fetch_one(&mut *tx)
     .await?;
     if taken {
-        return Ok(None);
+        // `createInvites_`: a live user with the email is the module's 400 (nothing written); a
+        // live invite with it, the unique index's error, left to Medusa.
+        let user: bool = sqlx::query_scalar(
+            "select exists(select 1 from \"user\" where email = $1 and deleted_at is null)",
+        )
+        .bind(&email)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !user {
+            return Ok(None);
+        }
+        return Ok(Some(medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({
+                "type": "invalid_data",
+                "message": format!("User account for following email(s) already exist: {email}"),
+            }),
+        )));
     }
     let id = new_id("invite");
     let Some((token, expires_at)) = invite_token(secret, &id, &email) else {
@@ -539,9 +581,15 @@ async fn resend_invite(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    // A missing invite is the module's 400, left to Medusa.
+    // A missing invite: `refreshInviteTokens_` throws its 400 before writing.
     let Some(email) = email else {
-        return Ok(None);
+        return Ok(Some(medusa_http::json(
+            StatusCode::BAD_REQUEST,
+            &json!({
+                "type": "invalid_data",
+                "message": format!("The following invites do not exist: {id}"),
+            }),
+        )));
     };
     if read(&state.db, "user", "Invite", id, &admin.node)
         .await?
@@ -590,12 +638,12 @@ async fn delete_invite(
     .bind(now())
     .execute(&state.db)
     .await?;
-    // `softDeleteInvites` of a missing id deletes nothing and answers the same; left to Medusa.
-    if deleted.rows_affected() != 1 {
-        return Ok(None);
-    }
+    // `softDeleteInvites` of a missing id deletes nothing and publishes no module event; the
+    // workflow's `invite.deleted` still goes out and the answer is the same.
     let mut published = Published::of("user");
-    published.module("user.invite.deleted", "invite", "deleted", id);
+    if deleted.rows_affected() == 1 {
+        published.module("user.invite.deleted", "invite", "deleted", id);
+    }
     published.workflow("invite.deleted", id);
     published
         .emit(admin.events, &format!("invite {id} deleted"))
@@ -641,6 +689,21 @@ async fn accept_invite(
     parts: &Parts,
     body: &[u8],
 ) -> Result<Option<Response>, sqlx::Error> {
+    // The route's own `authenticate`: no credentials at all is its plain 401 (after the body
+    // parsers, which take an empty body or a JSON one).
+    let parsed = body.is_empty()
+        || (auth_routes::is_json(&parts.headers) && serde_json::from_slice::<Value>(body).is_ok());
+    if state.ported
+        && parsed
+        && !parts.headers.contains_key(header::AUTHORIZATION)
+        && !parts.headers.contains_key(header::COOKIE)
+        && !medusa_http::needs_medusa(&parts.headers)
+    {
+        return Ok(Some(medusa_http::json(
+            StatusCode::UNAUTHORIZED,
+            &json!({ "message": "Unauthorized" }),
+        )));
+    }
     let (Some(events), Some(secret), true) = (
         state.events.as_ref(),
         state.jwt_secret.as_deref(),

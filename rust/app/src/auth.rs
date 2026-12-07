@@ -35,17 +35,29 @@ pub fn bearer(headers: &HeaderMap, secret: Option<&str>, actor_type: &str) -> Op
     if claims.get("actor_type")?.as_str()? != actor_type {
         return None;
     }
-    // A token with MFA pending or enabled goes through Medusa's MFA checks.
-    if claims
-        .get("mfa_enabled")
-        .is_some_and(|v| v != &Value::Bool(false) && !v.is_null())
-    {
+    // A token with MFA pending goes through Medusa's MFA checks; one whose challenge was
+    // completed passes `getMfaRequirementError` (no route of Medusa's sets `maxAgeSeconds`).
+    if !mfa_passed(&claims) {
         return None;
     }
     let actor_id = claims.get("actor_id")?.as_str()?;
     (!actor_id.is_empty()).then(|| AuthContext {
         actor_id: actor_id.to_owned(),
     })
+}
+
+/// Whether a verified token passes the `requireMfa` check of `authenticate`: MFA off
+/// (`mfa_enabled` false or absent), or on with a completed challenge (a non-empty
+/// `mfa_challenge_completed_at`). Other values are not judged here.
+pub(crate) fn mfa_passed(claims: &Value) -> bool {
+    match claims.get("mfa_enabled") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => true,
+        Some(Value::Bool(true)) => claims
+            .get("mfa_challenge_completed_at")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty()),
+        Some(_) => false,
+    }
 }
 
 pub(crate) fn now() -> i64 {

@@ -47,9 +47,56 @@ const RESET_TTL: i64 = 15 * 60;
 pub async fn reset_route(State(state): State<Shared>, req: Request<Body>) -> Response {
     match auth_routes::actor_and_provider(req.uri().path(), Some("reset-password")) {
         Some((actor, provider)) if provider == PROVIDER => reset_as(state, req, actor).await,
-        Some((actor, provider)) => other_provider(state, req, actor, provider).await,
+        Some((actor, provider)) => {
+            with_body(
+                state,
+                req,
+                "password reset",
+                move |state, parts, body| async move {
+                    if let Some(answer) =
+                        auth_routes::other_provider(&state, &parts, &body, &actor, &provider, false)
+                    {
+                        return Ok(Some(answer));
+                    }
+                    reset_other_provider(&state, &parts, &body, &provider).await
+                },
+            )
+            .await
+        }
         None => state.upstream.forward(req).await,
     }
+}
+
+/// The reset of an actor type that may use any provider, with a provider other than `emailpass`
+/// (the only one registered by default): the body's schema, then the workflow, whose
+/// `createPasswordResetTokenStep` finds no provider identity of that provider and throws; with
+/// `throwOnError: false` the answer is `201` all the same. A provider identity of that provider
+/// with the identifier (a store with other providers) is left to Medusa.
+async fn reset_other_provider(
+    state: &Shared,
+    parts: &Parts,
+    body: &[u8],
+    provider: &str,
+) -> Result<Option<Response>, sqlx::Error> {
+    if !auth_routes::servable_any_query(state, parts)
+        || parts.headers.contains_key(header::AUTHORIZATION)
+    {
+        return Ok(None);
+    }
+    let identifier = match reset_body(parts, body) {
+        ResetBody::Valid(identifier, _) => identifier,
+        ResetBody::Invalid(answer) => return Ok(Some(answer)),
+        ResetBody::Unknown => return Ok(None),
+    };
+    let known: bool = sqlx::query_scalar(
+        "select exists (select 1 from provider_identity where provider = $1 and entity_id = $2 \
+           and deleted_at is null)",
+    )
+    .bind(provider)
+    .bind(&identifier)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(if known { None } else { created() })
 }
 
 /// `POST /auth/:actor_type/:auth_provider/update` for `emailpass` with any actor type: the reset
@@ -105,6 +152,31 @@ async fn update_as(state: Shared, req: Request<Body>, actor: String) -> Response
     .await
 }
 
+/// How a template literal prints a value, for the ones this port writes: an array is its
+/// elements joined by `,` (`null` inside one is empty), an object `[object Object]`, numbers
+/// only when whole and safe.
+fn template_literal(v: &Value, in_array: bool) -> Option<String> {
+    match v {
+        Value::Null => Some(if in_array {
+            String::new()
+        } else {
+            "null".to_owned()
+        }),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => n
+            .as_i64()
+            .filter(|i| i.unsigned_abs() <= 1 << 53)
+            .map(|i| i.to_string()),
+        Value::Object(_) => Some("[object Object]".to_owned()),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| template_literal(item, true))
+            .collect::<Option<Vec<_>>>()
+            .map(|parts| parts.join(",")),
+    }
+}
+
 /// What `validateAndTransformBody(ResetPasswordRequest)` makes of a reset body.
 enum ResetBody {
     /// The identifier and the metadata (`{}` by default).
@@ -130,16 +202,7 @@ fn reset_body(parts: &Parts, body: &[u8]) -> ResetBody {
     } else {
         return ResetBody::Unknown;
     };
-    let printed = |v: &Value| match v {
-        Value::Null => Some("null".to_owned()),
-        Value::Bool(b) => Some(b.to_string()),
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => n
-            .as_i64()
-            .filter(|i| i.unsigned_abs() <= 1 << 53)
-            .map(|i| i.to_string()),
-        _ => None,
-    };
+    let printed = |v: &Value| template_literal(v, false);
     let mut issues = Vec::new();
     let identifier = match fields.get("identifier") {
         None => {

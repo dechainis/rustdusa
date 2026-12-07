@@ -710,6 +710,7 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
         ),
         ("POST /admin/users/me", &USER_UPDATE, Some(&Q_USER)),
         ("POST /admin/users/:id", &USER_UPDATE, Some(&Q_USER)),
+        ("POST /admin/invites", &INVITE_CREATE, Some(&Q_INVITE)),
         ("POST /admin/products", &PRODUCT_CREATE, Some(&Q_PRODUCT)),
         (
             "POST /admin/products/batch",

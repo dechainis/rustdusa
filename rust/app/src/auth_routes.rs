@@ -195,8 +195,10 @@ pub async fn callback(State(state): State<Shared>, req: Request<Body>) -> Respon
             req,
             "auth callback",
             move |state, parts, body| async move {
+                // `validateAuthCallbackWorkflow`: the module cannot resolve the provider and
+                // returns its message as the failure, the route's 401 (as on login).
                 Ok(other_provider(
-                    &state, &parts, &body, &actor, &provider, false,
+                    &state, &parts, &body, &actor, &provider, true,
                 ))
             },
         )
@@ -615,7 +617,15 @@ async fn authenticate(
         Some(true) => {}
     }
     if has_mfa(&state.db, &identity.id).await? {
-        return Ok(None);
+        // `applyMfaRequirement_`: a challenge and the actorless token (`auth_mfa_key`).
+        return crate::auth_mfa_key::login_challenge(
+            state,
+            &identity.id,
+            actor,
+            &identity.app_metadata,
+            &identity.user_metadata,
+        )
+        .await;
     }
     let claims = claims(
         &identity.id,
@@ -824,7 +834,7 @@ fn is_present(v: &Value) -> bool {
 /// as `jsonwebtoken` appends them. The actor id is the identity's `app_metadata.<actor>_id`
 /// (none yet on a registration token). `None` for metadata whose JavaScript key order or numbers
 /// this port would not reproduce.
-fn claims(
+pub(crate) fn claims(
     auth_identity_id: &str,
     actor_type: &str,
     app_metadata: &Value,
@@ -917,7 +927,7 @@ fn scrypt_key(password: &str, salt: &[u8], log_n: u8, r: u32, p: u32) -> Option<
 
 /// `Scrypt.verify(Buffer.from(hash, "base64"), password)`. `None` when the stored value is not a
 /// canonical base64 96-byte key with parameters this port runs (Medusa may answer an error).
-fn verify_password(stored: &str, password: &str) -> Option<bool> {
+pub(crate) fn verify_password(stored: &str, password: &str) -> Option<bool> {
     let key = base64::engine::general_purpose::STANDARD
         .decode(stored)
         .ok()?;

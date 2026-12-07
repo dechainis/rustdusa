@@ -103,9 +103,11 @@ const SPECS = [
   ['STORE_RETURN_CREATE', pickStore('returns', 'StorePostReturnsReqSchema')],
   ['STORE_CUSTOMER_CREATE', pickStore('customers', 'StoreCreateCustomer')],
   ['STORE_CUSTOMER_UPDATE', pickStore('customers', 'StoreUpdateCustomer')],
+  ['INVITE_CREATE', pick('invites', 'AdminCreateInvite')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
+  ['Q_INVITE', pick('invites', 'AdminGetInviteParams')],
   ['Q_PRODUCT', pick('products', 'AdminGetProductParams')],
   ['Q_VARIANT', pick('products', 'AdminGetProductVariantParams')],
   ['Q_TAG', pick('product-tags', 'AdminGetProductTagParams')],

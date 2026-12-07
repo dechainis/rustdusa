@@ -3421,6 +3421,45 @@ pub(crate) static STORE_CUSTOMER_UPDATE: Object = Object {
     checks: &[],
 };
 
+pub(crate) static INVITE_CREATE: Object = Object {
+    fields: &[
+        ("email", Kind::Str(&[])),
+        (
+            "roles",
+            Kind::Optional(&Kind::Nullable(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("role_id", Kind::Str(&[Check::MinLen(1)])),
+                        (
+                            "scopes",
+                            Kind::Optional(&Kind::Nullable(&Kind::Array(
+                                &Kind::Object(&Object {
+                                    fields: &[
+                                        ("type", Kind::Str(&[Check::MinLen(1)])),
+                                        ("id", Kind::Str(&[Check::MinLen(1)])),
+                                    ],
+                                    extra: Extra::Strip,
+                                    checks: &[],
+                                }),
+                                &[],
+                            ))),
+                        ),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            ))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
 pub(crate) static Q_CUSTOMER: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,
@@ -3428,6 +3467,12 @@ pub(crate) static Q_CUSTOMER: Object = Object {
 };
 
 pub(crate) static Q_USER: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_INVITE: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,
     checks: &[],
