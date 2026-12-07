@@ -2,7 +2,7 @@
 # The migration's final measure (ADR-014, ADR-023): what rustdusa answers with no Medusa at all.
 #
 #   tools/no-node-check.sh                      # every recorded case, then every scenario
-#   tools/no-node-check.sh --replay-only
+#   tools/no-node-check.sh --replay-only [--case <name>]   # other arguments go to `app replay`
 #   tools/no-node-check.sh --scenarios-only [scenarios/x.json ...]
 #
 # 1. Replays every recorded case (rust/app-cases) against tools/no-node-door.sh: rustdusa alone,
@@ -29,7 +29,10 @@ mkdir -p "$OUT/scenarios"
 cargo build --release -q
 if [ $replay = 1 ]; then
   echo "== replay without Node"
-  rust-anything app replay . --build tools/no-node-door.sh --json > "$OUT/replay.json" || true
+  replay_args=()
+  if [ $scenarios = 0 ]; then replay_args=("$@"); fi
+  rust-anything app replay . --build tools/no-node-door.sh --json ${replay_args[@]+"${replay_args[@]}"} \
+    > "$OUT/replay.json" || true
   # The replay writes its report into the cases; keep it here and leave the committed one.
   cp rust/app-cases/replay-report.md "$OUT/replay-report.md"
   git checkout -- rust/app-cases/replay-report.md 2> /dev/null || true

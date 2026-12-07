@@ -92,10 +92,14 @@ def replay_section(out_dir):
     report = json.load(open(path))
     cases = case_requests()
     failed = {f["case"]: f for f in report.get("failures", [])}
-    forwarded = set(report.get("fallback", {}).get("names", []))
+    forwarded = set((report.get("fallback") or {}).get("names", []))
     total, passed = report["total"], report["passed"]
+    # A partial run (`--case`): only the failures are known by name, so only they are counted.
+    partial = total < len(cases)
     per = collections.defaultdict(lambda: {"cases": 0, "forwarded": [], "different": []})
     for name, (method, p) in cases.items():
+        if partial and name not in failed:
+            continue
         ep = endpoint(method, p)
         per[ep]["cases"] += 1
         if name in failed:
@@ -118,8 +122,11 @@ def replay_section(out_dir):
         ok = v["cases"] - len(v["forwarded"]) - len(v["different"])
         lines.append(f"| `{ep}` | {v['cases']} | {ok} | {len(v['forwarded'])} | {len(v['different'])} |")
     full = sum(1 for v in per.values() if not v["forwarded"] and not v["different"])
-    lines += ["", f"The other {full} endpoints with cases pass every case without Node.", "",
-              "### Failing cases by endpoint", ""]
+    lines += ["", f"Partial run ({total} cases): only the failing ones are listed." if partial
+              else f"The other {full} endpoints with cases pass every case without Node.", "",
+              "### Failing cases by endpoint", "",
+              "A case's effects are cumulative (one reset for the whole chain): a `--case` run of "
+              "a case after the first writes fails on its effects even when its answer matches.", ""]
     for ep, v in bad:
         lines.append(f"- `{ep}`")
         for kind in ("forwarded", "different"):
