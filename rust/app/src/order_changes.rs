@@ -724,6 +724,18 @@ impl Group {
         ));
     }
 
+    /// A link module's `attached` event for one link row (`LinkOrderPaymentCollection.attached`).
+    pub fn link(&mut self, link: &crate::admin::writes::Link, id: &str) {
+        let mut event = crate::store::payment_collections::module_event(
+            link.attached,
+            "",
+            (link.source, link.object, "attached"),
+            &self.id,
+        );
+        event.data = json!({ "id": id });
+        self.events.push(event);
+    }
+
     /// A workflow's `emitEventStep` with its data (`order-edit.requested`).
     pub fn workflow(&mut self, name: &'static str, data: Value) {
         self.events.push(Event {
@@ -2039,4 +2051,487 @@ pub async fn action_kind(
     .bind(change_id)
     .fetch_optional(db)
     .await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Confirmations (batch 8): see `rust/research/order-confirmations.md`.
+
+/// What `createOrUpdateOrderPaymentCollectionWorkflow` does after a confirmation, decided
+/// before anything is written.
+enum CollectionPlan {
+    /// Nothing: no collection to update and nothing pending, or an authorized collection with
+    /// nothing pending (it is neither updated nor recreated).
+    Nothing,
+    /// `createOrderPaymentCollectionWorkflow` for the pending amount, after canceling the order's
+    /// authorized collection when there is one (`cancelPaymentCollectionWorkflow`).
+    Create { cancel: Option<String> },
+}
+
+/// The payment collection branch of `createOrUpdateOrderPaymentCollectionWorkflow` for an order
+/// whose new summary leaves `pending` to pay. Its query reads the order's collections in the
+/// statuses `not_paid`, `awaiting`, `authorized`, `partially_authorized` with `isList: false`
+/// (the first row). Ported: none of them, or one `authorized` with nothing captured (its
+/// cancellation sets the status `canceled` and the payments not captured get `canceled_at`,
+/// seen on Medusa 2.23.1 in `scenarios/admin-return-writes.json`). An
+/// amount to update (`not_paid`, `awaiting`), a partial authorization, several collections and
+/// currencies whose rounding is not checked are `None`.
+async fn collection_plan(
+    db: &PgPool,
+    order_id: &str,
+    pending: &Dec,
+) -> Result<Option<CollectionPlan>, sqlx::Error> {
+    let rows: Vec<(String, String, bool)> = sqlx::query_as(
+        "select c.id, c.status::text, coalesce(c.captured_amount, 0) = 0 \
+         from order_payment_collection l \
+         join payment_collection c on c.id = l.payment_collection_id and c.deleted_at is null \
+         where l.order_id = $1 and l.deleted_at is null \
+           and c.status in ('not_paid', 'awaiting', 'authorized', 'partially_authorized')",
+    )
+    .bind(order_id)
+    .fetch_all(db)
+    .await?;
+    let positive = !pending.le(&Dec::zero());
+    Ok(match rows.as_slice() {
+        [] if positive => Some(CollectionPlan::Create { cancel: None }),
+        [] => Some(CollectionPlan::Nothing),
+        [(id, status, nothing_captured)] if status == "authorized" && *nothing_captured => {
+            Some(if positive {
+                CollectionPlan::Create {
+                    cancel: Some(id.clone()),
+                }
+            } else {
+                CollectionPlan::Nothing
+            })
+        }
+        _ => None,
+    })
+}
+
+/// An item of the order's new version: the current row's figures with the change's quantities.
+struct NewItem<'a> {
+    item: &'a Item,
+    return_requested: i64,
+}
+
+/// The rows `applyOrderChanges_` upserts for a new version `current.version + 1`: one
+/// `order_item` per item (`unit_price` the formatted item's, `compare_at_unit_price` null: both
+/// checked by [`versioned_with`]), the shipping rows copied with their own dates, the summary
+/// `totals` (`getSummaryFromOrder`, here the preview's), and the order's `version`.
+async fn write_version(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: &str,
+    current: &Versioned,
+    items: &[NewItem<'_>],
+    totals: &Obj,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<(Vec<String>, Vec<String>, String), sqlx::Error> {
+    let version = current.version + 1;
+    let n = |v: i64| v.to_string();
+    let mut item_ids = Vec::new();
+    let mut shipping_ids = Vec::new();
+    for new in items {
+        let item = new.item;
+        let item_id = new_id("orditem");
+        item_ids.push(item_id.clone());
+        sqlx::query(
+            "insert into order_item (id, order_id, version, item_id, quantity, raw_quantity, \
+               fulfilled_quantity, raw_fulfilled_quantity, shipped_quantity, raw_shipped_quantity, \
+               return_requested_quantity, raw_return_requested_quantity, \
+               return_received_quantity, raw_return_received_quantity, \
+               return_dismissed_quantity, raw_return_dismissed_quantity, \
+               written_off_quantity, raw_written_off_quantity, metadata, created_at, updated_at, \
+               delivered_quantity, raw_delivered_quantity, unit_price, raw_unit_price) \
+             values ($1, $2, $3, $4, $5::numeric, $6, $7::numeric, $8, $9::numeric, $10, \
+               $11::numeric, $12, $13::numeric, $14, $15::numeric, $16, $17::numeric, $18, $19, \
+               $20, $20, $21::numeric, $22, $23::numeric, $24)",
+        )
+        .bind(&item_id)
+        .bind(order_id)
+        .bind(version)
+        .bind(&item.line_item_id)
+        .bind(n(item.quantity))
+        .bind(raw_text(&n(item.quantity)))
+        .bind(n(item.fulfilled))
+        .bind(raw_text(&n(item.fulfilled)))
+        .bind(n(item.shipped))
+        .bind(raw_text(&n(item.shipped)))
+        .bind(n(new.return_requested))
+        .bind(raw_text(&n(new.return_requested)))
+        .bind(n(item.return_received))
+        .bind(raw_text(&n(item.return_received)))
+        .bind(n(item.return_dismissed))
+        .bind(raw_text(&n(item.return_dismissed)))
+        .bind(n(item.written_off))
+        .bind(raw_text(&n(item.written_off)))
+        .bind(item.metadata.clone())
+        .bind(at)
+        .bind(n(item.delivered))
+        .bind(raw_text(&n(item.delivered)))
+        .bind(&item.unit_price)
+        .bind(raw_text(&item.unit_price))
+        .execute(&mut **tx)
+        .await?;
+    }
+    for s in &current.shipping {
+        let shipping_id = new_id("ordspmv");
+        sqlx::query(
+            "insert into order_shipping (id, order_id, version, shipping_method_id, created_at, \
+               updated_at) values ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(&shipping_id)
+        .bind(order_id)
+        .bind(version)
+        .bind(s.get::<String, _>("shipping_method_id"))
+        .bind(s.get::<chrono::DateTime<chrono::Utc>, _>("created_at"))
+        .bind(s.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"))
+        .execute(&mut **tx)
+        .await?;
+        shipping_ids.push(shipping_id);
+    }
+    // The summary's numbers as JavaScript writes them (`40`, not `40.0`).
+    let totals: Obj = totals
+        .iter()
+        .map(|(k, v)| {
+            let v = match v.as_f64() {
+                Some(f) if !v.is_i64() && f.fract() == 0.0 && f.abs() < 1e15 => json!(f as i64),
+                _ => v.clone(),
+            };
+            (k.clone(), v)
+        })
+        .collect();
+    let summary_id = new_id("ordsum");
+    sqlx::query(
+        "insert into order_summary (id, order_id, version, totals, created_at, updated_at) \
+         values ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(&summary_id)
+    .bind(order_id)
+    .bind(version)
+    .bind(Value::Object(totals))
+    .bind(at)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("update \"order\" set version = $2, updated_at = $3 where id = $1")
+        .bind(order_id)
+        .bind(version)
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+    Ok((item_ids, shipping_ids, summary_id))
+}
+
+/// A `RETURN_ITEM` action of the return's request as the confirmation reads it: the order item
+/// (line item id), the quantity, the reason, the metadata and the action's note.
+struct ReturnAction {
+    id: String,
+    item_id: String,
+    quantity: i64,
+    reason_id: Option<String>,
+    metadata: Value,
+    note: Option<String>,
+}
+
+fn return_action(row: &Value, return_id: &str, version: i32) -> Option<ReturnAction> {
+    if row.get("action")?.as_str()? != "RETURN_ITEM"
+        || row.get("return_id")?.as_str()? != return_id
+        || row.get("applied")?.as_bool()?
+        || !row.get("amount")?.is_null()
+        || row.get("version")?.as_i64()? != i64::from(version)
+    {
+        return None;
+    }
+    let details = row.get("details")?.as_object()?;
+    if details
+        .keys()
+        .any(|k| !matches!(k.as_str(), "reference_id" | "quantity" | "reason_id" | "metadata"))
+    {
+        return None;
+    }
+    let reason_id = match details.get("reason_id") {
+        None => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return None,
+    };
+    let metadata = match details.get("metadata") {
+        None | Some(Value::Null) => json!({}),
+        Some(m @ Value::Object(_)) => m.clone(),
+        Some(_) => return None,
+    };
+    let note = match row.get("internal_note")? {
+        Value::Null => None,
+        Value::String(s) => Some(s.clone()),
+        _ => return None,
+    };
+    Some(ReturnAction {
+        id: row.get("id")?.as_str()?.to_owned(),
+        item_id: details.get("reference_id")?.as_str()?.to_owned(),
+        quantity: whole(details.get("quantity")?)?,
+        reason_id,
+        metadata,
+        note,
+    })
+}
+
+/// `confirmReturnRequestWorkflow` past its refusals, for the return's one active change, a
+/// `return_request` holding only `RETURN_ITEM` actions (at least one) and no shipping method:
+/// the preview (the answer's `order_preview`, worked out before anything is written), the return
+/// items (`createReturnItemsFromActionsStep`: the action's item, quantity, reason, note, and
+/// `metadata` or `{}`), the return `requested` (`updateReturnsStep`), the change confirmed and
+/// its actions applied (`confirmOrderChange`: the new order version of
+/// `applyOrderChanges_`), `order.return_requested`, then
+/// `createOrUpdateOrderPaymentCollectionWorkflow` ([`collection_plan`]).
+///
+/// Returns the preview once written; `None` (nothing written) for anything not ported: a
+/// preview or a version the core does not build ([`preview_with`], [`versioned_with`]), another
+/// action, an action already applied, a payment collection branch not checked.
+pub async fn confirm_return_request(
+    state: &Shared,
+    return_id: &str,
+    order_id: &str,
+    change_id: &str,
+    confirmed_by: &str,
+) -> Result<Option<Obj>, sqlx::Error> {
+    let Some(events) = state.events.as_ref() else {
+        return Ok(None);
+    };
+    let db = &state.db;
+    let Some(change) = find(db, change_id).await? else {
+        return Ok(None);
+    };
+    if change.order_id != order_id
+        || change.change_type.as_deref() != Some("return_request")
+        || change.row.get("return_id").and_then(Value::as_str) != Some(return_id)
+        || !matches!(
+            change.row.get("status").and_then(Value::as_str),
+            Some("pending" | "requested")
+        )
+    {
+        return Ok(None);
+    }
+    let rows = live_actions(db, change_id).await?;
+    let Some(actions) = rows
+        .iter()
+        .map(|r| return_action(r, return_id, change.version))
+        .collect::<Option<Vec<_>>>()
+        .filter(|a| !a.is_empty())
+    else {
+        return Ok(None);
+    };
+    let Some(order) = order_state(db, order_id).await? else {
+        return Ok(None);
+    };
+    if change.version != order.version + 1 {
+        return Ok(None);
+    }
+    let Some(preview) = preview_with(db, order_id, &change, &rows).await? else {
+        return Ok(None);
+    };
+    let Some(current) = versioned_with(state, order_id, order.version, Some(change_id)).await?
+    else {
+        return Ok(None);
+    };
+    let Some(totals) = preview.get("summary").and_then(Value::as_object).cloned() else {
+        return Ok(None);
+    };
+    // `getOrderPendingAmountStep` reads the order's `summary` through the query, which
+    // `decorateCartTotals` rewrites: the new total less the items' requested return totals less
+    // the transactions (none here). A difference within the currency's epsilon would be `0`:
+    // only whole amounts are taken.
+    let Some(total) = preview.get("raw_total").and_then(raw_value) else {
+        return Ok(None);
+    };
+    let mut pending = total;
+    for item in preview.get("items").and_then(Value::as_array).into_iter().flatten() {
+        let Some(requested) = item.get("raw_return_requested_total").and_then(raw_value) else {
+            return Ok(None);
+        };
+        pending = pending.sub(&requested);
+    }
+    if pending.to_raw().is_none_or(|t| t.contains('.')) {
+        return Ok(None);
+    }
+    let Some(plan) = collection_plan(db, order_id, &pending).await? else {
+        return Ok(None);
+    };
+    let pending_text = pending.to_raw();
+    let currency: String =
+        sqlx::query_scalar("select currency_code from \"order\" where id = $1")
+            .bind(order_id)
+            .fetch_one(db)
+            .await?;
+    let currency = currency.to_lowercase();
+    if matches!(plan, CollectionPlan::Create { .. })
+        && (pending_text.is_none() || !crate::admin::payment_writes::currency_ok(&currency))
+    {
+        return Ok(None);
+    }
+    // The new version's items: every action's quantity added to its item's requested quantity
+    // (the preview validated them in this order).
+    let mut items = Vec::new();
+    for item in &current.items {
+        let added: i64 = actions
+            .iter()
+            .filter(|a| a.item_id == item.line_item_id)
+            .map(|a| a.quantity)
+            .sum();
+        items.push(NewItem {
+            item,
+            return_requested: item.return_requested + added,
+        });
+    }
+    if actions
+        .iter()
+        .any(|a| !current.items.iter().any(|i| i.line_item_id == a.item_id))
+    {
+        return Ok(None);
+    }
+
+    let at = crate::admin::writes::now();
+    let mut tx = db.begin().await?;
+    let mut return_items = Vec::new();
+    for a in &actions {
+        let id = new_id("retitem");
+        let q = a.quantity.to_string();
+        sqlx::query(
+            "insert into return_item (id, return_id, reason_id, item_id, quantity, raw_quantity, \
+               note, metadata, created_at, updated_at) \
+             values ($1, $2, $3, $4, $5::numeric, $6, $7, $8, $9, $9)",
+        )
+        .bind(&id)
+        .bind(return_id)
+        .bind(&a.reason_id)
+        .bind(&a.item_id)
+        .bind(&q)
+        .bind(raw_text(&q))
+        .bind(&a.note)
+        .bind(&a.metadata)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+        return_items.push(id);
+    }
+    sqlx::query(
+        "update \"return\" set status = 'requested', requested_at = $2, updated_at = $2 \
+         where id = $1",
+    )
+    .bind(return_id)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "update order_change set status = 'confirmed', confirmed_at = $2, confirmed_by = $3, \
+           updated_at = $2 where id = $1",
+    )
+    .bind(change_id)
+    .bind(at)
+    .bind(confirmed_by)
+    .execute(&mut *tx)
+    .await?;
+    let action_ids: Vec<String> = actions.iter().map(|a| a.id.clone()).collect();
+    sqlx::query(
+        "update order_change_action set applied = true, updated_at = $2 where id = any($1)",
+    )
+    .bind(&action_ids)
+    .bind(at)
+    .execute(&mut *tx)
+    .await?;
+    let (item_ids, shipping_ids, summary_id) =
+        write_version(&mut tx, order_id, &current, &items, &totals, at).await?;
+    let mut created_collection = None;
+    let mut canceled_payments: Vec<String> = Vec::new();
+    if let CollectionPlan::Create { cancel } = &plan {
+        if let Some(old) = cancel {
+            sqlx::query(
+                "update payment_collection set status = 'canceled', updated_at = $2 where id = $1",
+            )
+            .bind(old)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+            // `cancelPaymentStep` on the collection's payments not captured (the system
+            // provider's `cancelPayment` hands its data back unchanged).
+            canceled_payments = sqlx::query_scalar(
+                "update payment set canceled_at = $2, updated_at = $2 \
+                 where payment_collection_id = $1 and captured_at is null and canceled_at is null \
+                   and deleted_at is null returning id",
+            )
+            .bind(old)
+            .bind(at)
+            .fetch_all(&mut *tx)
+            .await?;
+        }
+        let amount = pending_text.clone().unwrap_or_default();
+        let id = new_id("pay_col");
+        let link = new_id(crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION.prefix);
+        sqlx::query(
+            "insert into payment_collection (id, currency_code, amount, raw_amount, status, \
+               created_at, updated_at) values ($1, $2, $3::numeric, $4, 'not_paid', $5, $5)",
+        )
+        .bind(&id)
+        .bind(&currency)
+        .bind(&amount)
+        .bind(raw_text(&amount))
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "insert into order_payment_collection (id, order_id, payment_collection_id) \
+             values ($1, $2, $3)",
+        )
+        .bind(&link)
+        .bind(order_id)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+        created_collection = Some((id, link));
+    }
+    tx.commit().await?;
+
+    let mut group = Group::default();
+    for id in &return_items {
+        group.module("order.return-item.created", ("order", "return_item"), "created", id);
+    }
+    group.module("order.return.updated", ("order", "return"), "updated", return_id);
+    group.module("order.order-change.updated", CHANGE_EVENT, "updated", change_id);
+    for id in &action_ids {
+        group.module("order.order-change-action.updated", ACTION_EVENT, "updated", id);
+    }
+    for id in &item_ids {
+        group.module("order.order-item.created", ("order", "order_item"), "created", id);
+    }
+    for id in &shipping_ids {
+        group.module("order.order-shipping.created", ("order", "order_shipping"), "created", id);
+    }
+    group.module("order.order-summary.created", ("order", "order_summary"), "created", &summary_id);
+    group.module("order.order.updated", ("order", "order"), "updated", order_id);
+    group.workflow(
+        "order.return_requested",
+        json!({ "order_id": order_id, "return_id": return_id }),
+    );
+    if let CollectionPlan::Create { cancel } = &plan {
+        if let Some(old) = cancel {
+            group.module(
+                "payment.payment-collection.updated",
+                ("payment", "payment_collection"),
+                "updated",
+                old,
+            );
+        }
+        for id in &canceled_payments {
+            group.module("payment.payment.updated", ("payment", "payment"), "updated", id);
+        }
+        if let Some((id, link)) = &created_collection {
+            group.module(
+                "payment.payment-collection.created",
+                ("payment", "payment_collection"),
+                "created",
+                id,
+            );
+            group.link(&crate::admin::payment_writes::ORDER_PAYMENT_COLLECTION, link);
+        }
+    }
+    if let Err(e) = events.emit(group.events).await {
+        eprintln!("rustdusa: return {return_id} requested, but its events were not published: {e}");
+    }
+    Ok(Some(preview))
 }
