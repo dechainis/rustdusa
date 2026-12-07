@@ -149,6 +149,9 @@ async fn remove_prices(
 }
 
 async fn batch(state: &Shared, parts: &Parts, body: &[u8], list: &str) -> Answer {
+    if let Some(answer) = super::pricing_depth::prices_batch(state, parts, body, list).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };
@@ -178,6 +181,9 @@ async fn batch(state: &Shared, parts: &Parts, body: &[u8], list: &str) -> Answer
 }
 
 async fn remove_products(state: &Shared, parts: &Parts, body: &[u8], list: &str) -> Answer {
+    if let Some(answer) = super::pricing_depth::products(state, parts, body, list).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };

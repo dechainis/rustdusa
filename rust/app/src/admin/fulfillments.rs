@@ -140,6 +140,9 @@ struct Draw {
 }
 
 async fn create(state: &Shared, parts: &Parts, body: &[u8], order_id: &str) -> Answer {
+    if let Some(answer) = super::order_refusals::fulfillment(state, parts, body, order_id).await? {
+        return Ok(Some(answer));
+    }
     if !is_id(order_id) {
         return Ok(None);
     }

@@ -235,6 +235,9 @@ async fn update_list(
     body: &[u8],
     id: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
+    if let Some(answer) = super::pricing_depth::price_list_update(state, parts, body, id).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };

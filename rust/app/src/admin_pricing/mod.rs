@@ -24,6 +24,7 @@ pub mod campaigns;
 pub mod price_list_prices;
 pub mod price_lists;
 pub mod pricing_batches;
+pub mod pricing_depth;
 pub mod promotion_rules;
 pub mod promotions;
 pub mod rule_options;

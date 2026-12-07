@@ -300,6 +300,22 @@ async fn page(
         count = count.bind(v);
     }
     let (ids, count) = tokio::try_join!(ids.fetch_all(db), count.fetch_one(db))?;
+    // A promotion with a target or buy rule of several values: their order is that of Medusa's
+    // joined statement (see `admin_pricing::promotions::multi_valued_rules`), left to Medusa.
+    let reads_rules = node.children.iter().any(|(name, method)| {
+        name == "application_method"
+            && method
+                .children
+                .iter()
+                .any(|(rule, _)| rule == "target_rules" || rule == "buy_rules")
+    });
+    if res.entity == "Promotion" && reads_rules {
+        for id in &ids {
+            if crate::admin_pricing::promotions::multi_valued_rules(db, id).await? {
+                return Ok(None);
+            }
+        }
+    }
     // Medusa orders by that column alone: rows with the same value come in the order of its
     // own statement's plan, which this one may not share. Left to Medusa when any value repeats
     // (NULLs included).

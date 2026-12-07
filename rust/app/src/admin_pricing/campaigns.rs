@@ -266,6 +266,9 @@ async fn update_campaign(
     body: &[u8],
     id: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
+    if let Some(answer) = super::pricing_depth::campaign_update(state, parts, body, id).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };

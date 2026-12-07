@@ -71,6 +71,11 @@ pub async fn promotions(
 }
 
 async fn change(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
+    if let Some(answer) =
+        crate::admin_pricing::pricing_depth::campaign_promotions(state, parts, body, id).await?
+    {
+        return Ok(Some(answer));
+    }
     if !is_id(id) {
         return Ok(None);
     }

@@ -14,8 +14,9 @@
 //!   answered only when there is none (`{ "order_changes": [] }`, whatever the id), with no
 //!   query but the default fields.
 //!
-//! Every route answers only the plain bearer token of a user ([`super::admin_user`]); an unknown
-//! order (404) is left to Medusa.
+//! Every route answers only the plain bearer token of a user ([`super::admin_user`]). The
+//! detail answers the 404 of an unknown or deleted order (with a query the reader takes); the
+//! other routes leave it to Medusa.
 
 use super::admin_user;
 use crate::{
@@ -89,11 +90,23 @@ pub async fn retrieve(
         .and_then(|node| Shape::of(&node, &orders::defaults(RETRIEVE_CONFIG)));
     let answer = match shape {
         Some(shape) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
-            orders::read(&state.db, &id, shape, Mode::Detail, true)
-                .await
-                .map(|found| {
-                    found.and_then(|order| reply(StatusCode::OK, json!({ "order": order })))
-                })
+            async {
+                if let Some(order) = orders::read(&state.db, &id, shape, Mode::Detail, true).await?
+                {
+                    return Ok(reply(StatusCode::OK, json!({ "order": order })));
+                }
+                // `getOrderDetailWorkflow`'s `useRemoteQueryStep` (`throw_if_key_not_found`):
+                // an order that does not exist or is deleted, drafts included.
+                let live: bool = sqlx::query_scalar(
+                    "select exists(select 1 from \"order\" where id = $1 and deleted_at is null)",
+                )
+                .bind(&id)
+                .fetch_one(&state.db)
+                .await?;
+                Ok((!live)
+                    .then(|| crate::medusa_http::not_found(format!("Order id not found: {id}"))))
+            }
+            .await
         }
         _ => Ok(None),
     };

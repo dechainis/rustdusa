@@ -13,8 +13,9 @@
 //!   product module through the `product_variant_price_set` link. Both are written by the
 //!   generic reader ([`crate::graph`]), which declines what it was not checked against.
 //!
-//! Answered here for a plain admin bearer token with `fields`, `limit` and `offset`. Left to
-//! Medusa: `order`, `with_deleted`, filters and anything else in the query. The batch of prices
+//! Answered here for a plain admin bearer token with `fields`, `limit` and `offset`, and with an
+//! `order` on one of the price's own columns when the page is empty (no row, no tie to break).
+//! Left to Medusa: other orders, `with_deleted`, filters and anything else in the query. The batch of prices
 //! (`POST /:id/prices/batch`) and the removal of a product's prices (`POST /:id/products`) are
 //! forwarded as they come.
 
@@ -38,10 +39,21 @@ pub async fn list(
     let parsed = plain_query(req.uri().query()).and_then(|mut q| {
         let page = take_page(&mut q, DEFAULT_LIMIT)?;
         let node = take_fields(&mut q, CONFIG);
-        q.is_empty().then_some((page, node))
+        let ordered = match q.remove("order") {
+            Some(o) => {
+                let name = o.strip_prefix('-').unwrap_or(&o);
+                let entity = crate::model::entity("pricing", "Price");
+                entity
+                    .prop(name)
+                    .filter(|p| p.is_scalar() && p.persist && !p.getter)?;
+                true
+            }
+            None => false,
+        };
+        q.is_empty().then_some((page, node, ordered))
     });
     let answer = match parsed {
-        Some((page, node)) if super::admin(&state, req.headers()) && is_id(&id) => {
+        Some((page, node, ordered)) if super::admin(&state, req.headers()) && is_id(&id) => {
             async {
                 let ids_sql = format!(
                     "select id from price where deleted_at is null and price_list_id = $1 \
@@ -58,6 +70,9 @@ pub async fn list(
                     .bind(&id)
                     .fetch_one(&state.db)
                 )?;
+                if ordered && count != 0 {
+                    return Ok(None);
+                }
                 let Some(prices) = Graph::new(&state.db, "pricing")
                     .with_joiner_aliases(PRICING_ALIASES)
                     .fetch("Price", &ids, &node)

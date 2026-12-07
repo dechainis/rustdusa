@@ -1,0 +1,21 @@
+[request]
+method = "POST"
+path = "/admin/orders/order_01M91E1PAEP3MDJMVC84GG09QT/transfer"
+body = '{"customer_id": "cus_01M91E1MKV9PN51TFQ76YV5ACZ", "zz": 1}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6InVzZXJfMDFNOTFFOFoyMEdOTURBUktTR1NZTkc0ME4iLCJhY3Rvcl90eXBlIjoidXNlciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfMDFNOTFFOFozODA5VzBRMldKMktCOENON0ciLCJhdXRoX3Byb3ZpZGVyIjoiZW1haWxwYXNzIiwibWZhX2VuYWJsZWQiOmZhbHNlLCJtZmFfY2hhbGxlbmdlX2NvbXBsZXRlZF9hdCI6bnVsbCwiYXBwX21ldGFkYXRhIjp7InVzZXJfaWQiOiJ1c2VyXzAxTTkxRThaMjBHTk1EQVJLU0dTWU5HNDBOIn0sInVzZXJfbWV0YWRhdGEiOnt9LCJpYXQiOjE3OTY0MDAwMDAsImV4cCI6NDEwMjQ0NDgwMH0.g_5oOYz2HETGF5pFZQ5xIMvqUmn5NeUS_sRC9ZitTOM"
+content-type = "application/json"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

@@ -301,6 +301,11 @@ pub fn searchable(module: &str, entity: &str) -> Option<&'static [&'static str]>
         ("payment", "RefundReason") => &["label", "code", "description"],
         // tax/dist/models/tax-region.js
         ("tax", "TaxRegion") => &["country_code", "province_code"],
+        // currency/dist/models/currency.js
+        ("currency", "Currency") => &["code", "name"],
+        // promotion/dist/models/promotion.js, campaign.js (their relations are not searchable)
+        ("promotion", "Promotion") => &["code"],
+        ("promotion", "Campaign") => &["name", "description"],
         _ => return None,
     })
 }
@@ -430,11 +435,13 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         ignores_with_deleted: true,
     };
     // admin/orders/validators.js `AdminGetOrdersParams` (`q` searches the order's addresses
-    // with a join, `sales_channel_id` and `total` are left to Medusa).
+    // with a join, `total` filters the summary's json: left to Medusa; `sales_channel_id` is the
+    // order's own column, a list only, as on draft orders).
     static ADMIN_ORDERS: Spec<'static> = Spec {
         filters: &[
             f("id", Operators),
             f("status", Operators),
+            f("sales_channel_id", List),
             f("region_id", TextOrList),
             f("customer_id", TextOrList),
             DATES[0],
@@ -545,6 +552,20 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         q: true,
         ignores_with_deleted: true,
     };
+    // admin/promotions/validators.js `AdminGetPromotionsParamsFields` (`application_method`
+    // filters through the relation and `deleted_at` turns the soft-delete filter off: left to
+    // Medusa). The route passes only the pagination.
+    static PROMOTIONS: Spec<'static> = Spec {
+        filters: &[
+            f("code", Operators),
+            f("id", Operators),
+            f("campaign_id", TextOrList),
+            DATES[0],
+            DATES[1],
+        ],
+        q: true,
+        ignores_with_deleted: true,
+    };
     // admin/customers/validators.js `AdminCustomerAddressesParams` (the route adds
     // `customer_id`).
     static CUSTOMER_ADDRESSES: Spec<'static> = Spec {
@@ -617,6 +638,13 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         q: false,
         ignores_with_deleted: true,
     };
+    // admin/campaigns/validators.js `AdminGetCampaignsParamsFields` (`budget` filters through
+    // the relation: left to Medusa).
+    static CAMPAIGNS: Spec<'static> = Spec {
+        filters: &[f("campaign_identifier", Text)],
+        q: true,
+        ignores_with_deleted: true,
+    };
     Some(match config {
         "admin/translations#listTransformQueryConfig" => &TRANSLATIONS,
         "admin/customer-groups#listTransformQueryConfig" => &CUSTOMER_GROUPS,
@@ -626,6 +654,8 @@ pub fn spec(config: &str) -> Option<&'static Spec<'static>> {
         "admin/regions#listTransformQueryConfig" => &REGIONS,
         "admin/tax-regions#listTransformQueryConfig" => &TAX_REGIONS,
         "admin/shipping-profiles#listTransformQueryConfig" => &SHIPPING_PROFILES,
+        "admin/promotions#listTransformQueryConfig" => &PROMOTIONS,
+        "admin/campaigns#listTransformQueryConfig" => &CAMPAIGNS,
         "admin/products#listProductQueryConfig" => &ADMIN_PRODUCTS,
         "store/product-variants#listProductVariantConfig" => &STORE_VARIANTS,
         "admin/payments#listTransformQueryConfig" => &PAYMENTS,

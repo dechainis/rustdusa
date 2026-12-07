@@ -13,8 +13,8 @@
 //! the route's default fields. The rule attributes are `getRuleAttributesMap` (see
 //! [`super::rule_options`]) for the promotion's own type, application method type and target
 //! type, or the query's when there is no promotion, read with the type **as sent**:
-//! `target_rules` passes the check, finds no attributes and throws a `TypeError` (a 500), left to
-//! Medusa.
+//! `target_rules` passes the check, finds no attributes and throws a `TypeError` (a 500, answered
+//! here with Medusa's generic body). An unknown query key is the validator's 400.
 //!
 //! The answer: first one entry per "disguised" attribute (`currency_code` on `rules`,
 //! `apply_to_quantity` and `buy_rules_min_quantity` on buy-get target and buy rules) that is
@@ -38,10 +38,11 @@
 //! `application_method_target_type` alone (`400 Invalid rule attribute - <id>`), then
 //! `query.graph` on the attribute's entity with its label and value columns: rows not deleted,
 //! ordered by the primary key, `limit` 100 by default, the answer `{ values: [{ label, value }],
-//! count, offset, limit }`. `value=<v>` filters the value column. The product attribute adds
-//! `estimate_count` when the `index_engine` feature flag is on, a setting of Medusa's this port
-//! cannot see: `product` goes to Medusa. Also left to Medusa: `q`, a repeated or bracketed
-//! `value`, `fields`, `order` and anything else in the query.
+//! count, offset, limit }`. `value=<v>` filters the value column; `value=` alone is not renamed
+//! and makes `query.graph` throw (a 500) on entities without a `value` property. The product
+//! attribute adds `estimate_count` when the `index_engine` feature flag is on: answered here
+//! when [`crate::config`] says the flag is off. Left to Medusa: `q` over searchable relations,
+//! `order` and anything else in the query.
 //!
 //! ## `POST /admin/promotions/:id/{rules,target-rules,buy-rules}/batch`
 //!
@@ -183,6 +184,15 @@ pub async fn rules_of_type(
     Path((id, rule_type)): Path<(String, String)>,
     req: Request<Body>,
 ) -> Response {
+    // `validateAndTransformQuery(AdminGetPromotionRuleTypeParams)` refuses first.
+    if super::admin(&state, req.headers())
+        && let crate::validation::Outcome::Invalid(refused) = crate::validation::check_query(
+            req.uri().query(),
+            &crate::validation::schemas::Q_PROMOTION_RULE_TYPE,
+        )
+    {
+        return refused;
+    }
     let query = plain_query(req.uri().query())
         .filter(|q| q.keys().all(|k| QUERY_KEYS.contains(&k.as_str())));
     let answer = match query {
@@ -203,9 +213,18 @@ async fn rules_answer(
     if !valid_rule_type(rule_type) {
         return Ok(invalid_rule_type(rule_type));
     }
-    // The map is read with the type as sent: the underscored forms find nothing and throw.
+    // The map is read with the type as sent: the underscored forms find nothing and the route
+    // throws a `TypeError` after its read (with the default fields, which never fail): Medusa's
+    // generic 500.
     if !["rules", "target-rules", "buy-rules"].contains(&rule_type) {
-        return Ok(None);
+        return Ok(Some(crate::medusa_http::json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &json!({
+                "code": "unknown_error",
+                "type": "unknown_error",
+                "message": "An unknown error occurred.",
+            }),
+        )));
     }
     let mut no_query = HashMap::new();
     let node = take_fields(&mut no_query, RETRIEVE_CONFIG);
@@ -533,20 +552,25 @@ pub async fn value_options(
             .collect();
         q.retain(|(k, _)| k != "value" && k != "q");
         // `if (filterableFields.value)`: an empty value is not renamed, and filters a column
-        // the entity does not have.
+        // the entity may not have (see `value_options_answer`).
         let empty_value = filters
             .iter()
             .any(|(k, v)| k == "value" && v.as_str() == Some(""));
-        (q.is_empty() && !empty_value).then_some((page, target_type, filters))
+        if empty_value && filters.len() != 1 {
+            return None;
+        }
+        q.is_empty()
+            .then_some((page, target_type, filters, empty_value))
     });
     let answer = match parsed {
-        Some((page, target_type, value)) if super::admin(&state, req.headers()) => {
+        Some((page, target_type, value, empty_value)) if super::admin(&state, req.headers()) => {
             value_options_answer(
                 &state,
                 &rule_type,
                 &attribute_id,
                 target_type.as_deref(),
                 value,
+                empty_value,
                 page,
             )
             .await
@@ -562,6 +586,7 @@ async fn value_options_answer(
     attribute_id: &str,
     target_type: Option<&str>,
     mut query: crate::query_filters::Query,
+    empty_value: bool,
     page: crate::store::Page,
 ) -> Result<Option<Response>, sqlx::Error> {
     if !valid_rule_type(rule_type) {
@@ -584,13 +609,30 @@ async fn value_options_answer(
             }),
         ));
     }
-    // `estimate_count` depends on the `index_engine` feature flag.
-    if attribute_id == "product" {
-        return Ok(None);
-    }
     let Some(src) = source(attribute_id) else {
         return Ok(None);
     };
+    // `value=` alone stays a `value` filter: `query.graph` throws on an entity without that
+    // property (every source but product types and tags, whose label is `value`), Medusa's
+    // generic 500.
+    if empty_value {
+        if src.label == "value" {
+            return Ok(None);
+        }
+        return Ok(Some(crate::medusa_http::json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &json!({
+                "code": "unknown_error",
+                "type": "unknown_error",
+                "message": "An unknown error occurred.",
+            }),
+        )));
+    }
+    // `estimate_count` is added when the `index_engine` feature flag is on (resolved from
+    // Medusa's configuration, `crate::config`).
+    if attribute_id == "product" && crate::config::flag("index_engine") != Some(false) {
+        return Ok(None);
+    }
     // `value` becomes a filter on the source's value column; `q` is the source's free text
     // search ([`crate::query_filters`]).
     let value_filter = [crate::query_filters::Filter {
@@ -777,6 +819,19 @@ async fn create_rules(
     id: &str,
     batch: Batch,
 ) -> Result<Option<Response>, sqlx::Error> {
+    if let Some(answer) = super::pricing_depth::rules_batch(
+        state,
+        parts,
+        body,
+        id,
+        match batch {
+            Batch::Rules => "rules",
+            Batch::TargetRules => "target_rules",
+            Batch::BuyRules => "buy_rules",
+        },
+    ).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };

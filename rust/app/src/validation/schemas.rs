@@ -5571,3 +5571,452 @@ pub(crate) static Q_RETURN: Object = Object {
     extra: Extra::Strip,
     checks: &[],
 };
+
+pub(crate) static CAMPAIGN_CREATE: Object = Object {
+    fields: &[
+        ("name", Kind::Str(&[])),
+        ("campaign_identifier", Kind::Str(&[])),
+        (
+            "description",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "budget",
+            Kind::Optional(&Kind::Nullable(&Kind::Object(&Object {
+                fields: &[
+                    (
+                        "type",
+                        Kind::Enum(&["spend", "usage", "use_by_attribute", "spend_by_attribute"]),
+                    ),
+                    ("limit", Kind::Optional(&Kind::Nullable(&Kind::Num(&[])))),
+                    (
+                        "currency_code",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    (
+                        "attribute",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                ],
+                extra: Extra::Strict,
+                checks: &[Check::Opaque, Check::Opaque, Check::Opaque],
+            }))),
+        ),
+        ("starts_at", Kind::Optional(&Kind::Nullable(&Kind::Opaque))),
+        ("ends_at", Kind::Optional(&Kind::Nullable(&Kind::Opaque))),
+        (
+            "additional_data",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strict,
+    checks: &[],
+};
+
+pub(crate) static CAMPAIGN_UPDATE: Object = Object {
+    fields: &[
+        ("name", Kind::Optional(&Kind::Str(&[]))),
+        ("campaign_identifier", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "description",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "budget",
+            Kind::Optional(&Kind::Object(&Object {
+                fields: &[("limit", Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))))],
+                extra: Extra::Strict,
+                checks: &[],
+            })),
+        ),
+        ("starts_at", Kind::Optional(&Kind::Nullable(&Kind::Opaque))),
+        ("ends_at", Kind::Optional(&Kind::Nullable(&Kind::Opaque))),
+        (
+            "additional_data",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static PRICE_LIST_CREATE: Object = Object {
+    fields: &[
+        ("title", Kind::Str(&[])),
+        ("description", Kind::Str(&[])),
+        (
+            "starts_at",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        ("ends_at", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+        ("status", Kind::Optional(&Kind::Enum(&["active", "draft"]))),
+        ("type", Kind::Optional(&Kind::Enum(&["sale", "override"]))),
+        (
+            "rules",
+            Kind::Optional(&Kind::Record(&Kind::Array(&Kind::Str(&[]), &[]))),
+        ),
+        (
+            "prices",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("currency_code", Kind::Str(&[])),
+                        ("amount", Kind::Num(&[])),
+                        ("variant_id", Kind::Str(&[])),
+                        (
+                            "min_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        (
+                            "max_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        ("rules", Kind::Optional(&Kind::Record(&Kind::Str(&[])))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static PRICE_LIST_UPDATE: Object = Object {
+    fields: &[
+        ("title", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "description",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "starts_at",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        ("ends_at", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+        ("status", Kind::Optional(&Kind::Enum(&["active", "draft"]))),
+        ("type", Kind::Optional(&Kind::Enum(&["sale", "override"]))),
+        (
+            "rules",
+            Kind::Optional(&Kind::Record(&Kind::Array(&Kind::Str(&[]), &[]))),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static PRICE_LIST_PRODUCTS: Object = Object {
+    fields: &[("remove", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static PRICE_LIST_PRICES_BATCH: Object = Object {
+    fields: &[
+        (
+            "create",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("currency_code", Kind::Str(&[])),
+                        ("amount", Kind::Num(&[])),
+                        ("variant_id", Kind::Str(&[])),
+                        (
+                            "min_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        (
+                            "max_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        ("rules", Kind::Optional(&Kind::Record(&Kind::Str(&[])))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        (
+            "update",
+            Kind::Optional(&Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("id", Kind::Str(&[])),
+                        ("currency_code", Kind::Optional(&Kind::Str(&[]))),
+                        ("amount", Kind::Optional(&Kind::Num(&[]))),
+                        ("variant_id", Kind::Str(&[])),
+                        (
+                            "min_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        (
+                            "max_quantity",
+                            Kind::Optional(&Kind::Nullable(&Kind::Num(&[]))),
+                        ),
+                        ("rules", Kind::Optional(&Kind::Record(&Kind::Str(&[])))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            )),
+        ),
+        ("delete", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static ORDER_TRANSFER: Object = Object {
+    fields: &[
+        ("customer_id", Kind::Str(&[])),
+        ("description", Kind::Optional(&Kind::Str(&[]))),
+        ("internal_note", Kind::Optional(&Kind::Str(&[]))),
+        ("update_order_email", Kind::Optional(&Kind::Bool)),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static ORDER_TRANSFER_GUEST: Object = Object {
+    fields: &[
+        ("email", Kind::Str(&[Check::Email])),
+        ("description", Kind::Optional(&Kind::Str(&[]))),
+        ("internal_note", Kind::Optional(&Kind::Str(&[]))),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static ORDER_FULFILLMENT: Object = Object {
+    fields: &[
+        (
+            "items",
+            Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[("id", Kind::Str(&[])), ("quantity", Kind::Num(&[]))],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[Check::MinLen(1)],
+            ),
+        ),
+        (
+            "location_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        ("shipping_option_id", Kind::Optional(&Kind::Str(&[]))),
+        ("no_notification", Kind::Optional(&Kind::Bool)),
+        (
+            "delivery_address",
+            Kind::Optional(&Kind::Object(&Object {
+                fields: &[
+                    (
+                        "first_name",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    (
+                        "last_name",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    ("phone", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+                    ("company", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+                    (
+                        "address_1",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    (
+                        "address_2",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    ("city", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+                    (
+                        "country_code",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    ("province", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+                    (
+                        "postal_code",
+                        Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                    ),
+                    (
+                        "metadata",
+                        Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+                    ),
+                ],
+                extra: Extra::Strict,
+                checks: &[],
+            })),
+        ),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+        (
+            "additional_data",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_CAMPAIGN: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_PRICE_LISTS: Object = Object {
+    fields: &[
+        ("fields", Kind::Optional(&Kind::Str(&[]))),
+        ("offset", Kind::Opaque),
+        ("limit", Kind::Opaque),
+        ("order", Kind::Optional(&Kind::Str(&[]))),
+        ("with_deleted", Kind::Opaque),
+        ("q", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "id",
+            Kind::Optional(&Kind::Union(&[
+                Kind::Str(&[]),
+                Kind::Array(&Kind::Str(&[]), &[]),
+            ])),
+        ),
+        (
+            "starts_at",
+            Kind::Optional(&Kind::Union(&[
+                Kind::Optional(&Kind::Union(&[
+                    Kind::Optional(&Kind::Str(&[])),
+                    Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                ])),
+                Kind::Object(&Object {
+                    fields: &[
+                        (
+                            "$eq",
+                            Kind::Optional(&Kind::Union(&[
+                                Kind::Optional(&Kind::Str(&[])),
+                                Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                            ])),
+                        ),
+                        (
+                            "$ne",
+                            Kind::Optional(&Kind::Union(&[
+                                Kind::Optional(&Kind::Str(&[])),
+                                Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                            ])),
+                        ),
+                        ("$in", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                        ("$nin", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                        ("$like", Kind::Optional(&Kind::Str(&[]))),
+                        ("$ilike", Kind::Optional(&Kind::Str(&[]))),
+                        ("$re", Kind::Optional(&Kind::Str(&[]))),
+                        ("$contains", Kind::Optional(&Kind::Str(&[]))),
+                        ("$gt", Kind::Optional(&Kind::Str(&[]))),
+                        ("$gte", Kind::Optional(&Kind::Str(&[]))),
+                        ("$lt", Kind::Optional(&Kind::Str(&[]))),
+                        ("$lte", Kind::Optional(&Kind::Str(&[]))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+            ])),
+        ),
+        (
+            "ends_at",
+            Kind::Optional(&Kind::Union(&[
+                Kind::Optional(&Kind::Union(&[
+                    Kind::Optional(&Kind::Str(&[])),
+                    Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                ])),
+                Kind::Object(&Object {
+                    fields: &[
+                        (
+                            "$eq",
+                            Kind::Optional(&Kind::Union(&[
+                                Kind::Optional(&Kind::Str(&[])),
+                                Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                            ])),
+                        ),
+                        (
+                            "$ne",
+                            Kind::Optional(&Kind::Union(&[
+                                Kind::Optional(&Kind::Str(&[])),
+                                Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[])),
+                            ])),
+                        ),
+                        ("$in", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                        ("$nin", Kind::Optional(&Kind::Array(&Kind::Str(&[]), &[]))),
+                        ("$like", Kind::Optional(&Kind::Str(&[]))),
+                        ("$ilike", Kind::Optional(&Kind::Str(&[]))),
+                        ("$re", Kind::Optional(&Kind::Str(&[]))),
+                        ("$contains", Kind::Optional(&Kind::Str(&[]))),
+                        ("$gt", Kind::Optional(&Kind::Str(&[]))),
+                        ("$gte", Kind::Optional(&Kind::Str(&[]))),
+                        ("$lt", Kind::Optional(&Kind::Str(&[]))),
+                        ("$lte", Kind::Optional(&Kind::Str(&[]))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+            ])),
+        ),
+        (
+            "status",
+            Kind::Optional(&Kind::Array(&Kind::Enum(&["active", "draft"]), &[])),
+        ),
+        (
+            "rules_count",
+            Kind::Optional(&Kind::Array(&Kind::Num(&[]), &[])),
+        ),
+        ("$and", Kind::Optional(&Kind::Opaque)),
+        ("$or", Kind::Optional(&Kind::Opaque)),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_PRICE_LIST: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_PRICE_LIST_PRICE: Object = Object {
+    fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_ORDER: Object = Object {
+    fields: &[
+        ("fields", Kind::Optional(&Kind::Str(&[]))),
+        ("version", Kind::Opaque),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static Q_PROMOTION_RULE_TYPE: Object = Object {
+    fields: &[
+        ("fields", Kind::Optional(&Kind::Str(&[]))),
+        ("promotion_type", Kind::Optional(&Kind::Str(&[]))),
+        ("application_method_type", Kind::Optional(&Kind::Str(&[]))),
+        (
+            "application_method_target_type",
+            Kind::Optional(&Kind::Str(&[])),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};

@@ -165,6 +165,9 @@ pub async fn admin_request(
         return unreadable();
     };
     let work = async {
+        if let Some(answer) = admin::order_refusals::transfer(&state, &parts, &bytes, &id).await? {
+            return Ok(Some(answer));
+        }
         let Some(pre) = admin_prelude(&state, &parts).await else {
             return Ok(None);
         };
