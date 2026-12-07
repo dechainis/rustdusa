@@ -2884,8 +2884,9 @@ write("zzzzzzzz-catalog-small.jsonl", [
     ("price batch missing list", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN,
      {"delete": ["price_missing"]}),
     ("price batch missing list empty", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN, {}),
+    # A variant with a price set: one without races the list's 404 in Medusa's parallel branches.
     ("price batch create missing list", "POST", "/admin/price-lists/plist_missing/prices/batch", CS_ADMIN,
-     {"create": [{"variant_id": "variant_missing", "amount": 1, "currency_code": "eur"}]}),
+     {"create": [{"variant_id": "${VARIANT}", "amount": 1, "currency_code": "eur"}]}),
     ("price batch no token", "POST", "/admin/price-lists/plist_missing/prices/batch", {}, {"delete": []}),
     ("price list products missing list", "POST", "/admin/price-lists/plist_missing/products", CS_ADMIN,
      {"remove": ["${CS_WRAP}"]}),
@@ -4119,10 +4120,13 @@ write("zzzzzzzzzz-config.jsonl", [
     ("translations batch create a duplicate", "POST", f"{tr}/batch", CF_ADMIN,
      {"create": [{"reference_id": CF_TAG, "reference": "product_tag", "locale_code": "fr-FR",
                   "translations": {"value": "encore"}}]}),
-    ("translations batch create two", "POST", f"{tr}/batch", CF_ADMIN,
+    # Two creates in one batch are not recordable: Medusa makes both ids in one millisecond and
+    # answers them by id, so their order is random. One create per request instead.
+    ("translations batch create one more", "POST", f"{tr}/batch", CF_ADMIN,
      {"create": [{"reference_id": CF_TAG, "reference": "product_tag", "locale_code": "it-IT",
-                  "translations": {"value": "cotone"}},
-                 {"reference_id": CF_TAG_SUMMER, "reference": "product_tag", "locale_code": "it-IT",
+                  "translations": {"value": "cotone"}}]}),
+    ("translations batch create another", "POST", f"{tr}/batch", CF_ADMIN,
+     {"create": [{"reference_id": CF_TAG_SUMMER, "reference": "product_tag", "locale_code": "it-IT",
                   "translations": {"value": "estate"}}]}),
     ("translations batch delete a missing one", "POST", f"{tr}/batch", CF_ADMIN,
      {"delete": ["trans_missing"]}),
@@ -4547,7 +4551,8 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("price list update unknown key", "POST", pl + "/plist_zz_missing", PR_ADMIN, {"zz": 1}),
     ("prices batch missing list create", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "${VARIANT}", "amount": 5, "currency_code": "eur"}]}),
     ("prices batch missing list delete", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"delete": ["price_zz_missing"], "update": []}),
-    ("prices batch missing list unlinked variant", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "variant_zz_missing", "amount": 5, "currency_code": "eur"}]}),
+    # Not recordable: a variant without a price set races the list's 404 in Medusa's parallel
+    # branches (400 or 404 from one run to the next).
     ("prices batch bad price", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "${VARIANT}", "currency_code": "eur"}]}),
     ("price list products missing list", "POST", pl + "/plist_zz_missing/products", PR_ADMIN, {"remove": ["${PR_PRODUCT}"]}),
     ("price list products empty remove fields", "POST", pl + "/plist_zz_missing/products?fields=id", PR_ADMIN, {"remove": []}),

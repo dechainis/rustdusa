@@ -362,7 +362,7 @@ db
 + promotion_rule_value	(prorulval_[..],prorul_[..],sc_01M91AJXH3YB8SKXKYH28J7ZC4,"[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
 + provider_identity	([..]""}","[..]+00","[..]+00",)
-+ provider_identity	([..]""}","[..]+00","[..]+00",)
++ provider_identity	([..],zz-auth2-1@example.com,emailpass,authid_[..],,"{""password"": ""[..]""}","[..]+00","[..]+00",)
 + refund	(ref_[..],5,"{""value"": ""5"", ""precision"": 20}",pay_01M91E1PDBV3GQCGMRQ3W35JVY,"[..]+00","[..]+00",,user_01M91E8Z20GNMDARKSGSYNG40N,,,scratched,succeeded,)
 + refund_reason	(refr_01M91AJQ2D0QMHQDCY5XNK2Q23,"Shipping problem","Refund due to lost, delayed, or misdelivered shipment",,"[..]+00","[..]+00",,shipping_issue)
 + refund_reason	(refr_01M91AJQ2D9GC6VXVNE8ABT5EZ,"Customer Care Adjustment","Kept the customer happy",,"[..]+00","[..]+00",,care)

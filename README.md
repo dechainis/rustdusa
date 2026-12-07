@@ -12,17 +12,17 @@ it has ported, it answers itself; every other request (carts, checkout, payments
 forwarded to Medusa unchanged. A route is switched on only after it returns the same answers as
 Medusa on recorded real traffic.
 
-> **Status: 482 of Medusa's 497 endpoints have a route in Rust, each answering the cases it fully
-> understands (the rest of each is forwarded: 21.0% of the recorded cases still are): the Store API almost whole (catalog, accounts,
+> **Status: 494 of Medusa's 497 endpoints have a route in Rust, each answering the cases it fully
+> understands (the rest of each is forwarded: 9.8% of the recorded cases still are): the Store API almost whole (catalog, accounts,
 > sessions, the checkout with taxes and promotions, orders with totals); the Admin API's reads and
 > its writes for the catalog, inventory, customers, pricing, settings, fulfillments, payments and
-> the plain cases of order edits, returns, claims, exchanges and draft order edits (confirming them mostly forwarded). A worker can consume
+> the plain cases of order edits, returns, claims, exchanges and draft order edits (confirming claims, exchanges and edits still forwarded). A worker can consume
 > Medusa's event bus (off by default). In production Medusa needs `@medusajs/locking-redis` and
 > rustdusa `RUSTDUSA_LOCKING=redis` ([ADR-020](rust/DECISIONS.md)); the rest of the backend is mapped in [rust/MAP.md](rust/MAP.md).** Products, categories, collections, regions,
 > currencies, `/store/customers/me` and `/store/carts/:id` are served from Rust and match Medusa:
-> 2634/2634 cases recorded
+> 2997/2997 cases recorded
 > on a plain Medusa with rust-anything (answers, database rows and events), 101/101 reads with
-> arbitrary `fields`, forty-four write scenarios, and on a real store 67/67 recorded cases and 814 more
+> arbitrary `fields`, fifty-six write scenarios, and on a real store 67/67 recorded cases and 814 more
 > requests. What Rust does not
 > fully understand is still forwarded to Medusa. This README keeps
 > what is measured apart from what is planned.

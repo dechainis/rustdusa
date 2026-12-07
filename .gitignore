@@ -3,3 +3,4 @@
 *.env
 /reference/node_modules
 /reference/.medusa
+reference/static/

@@ -51,7 +51,7 @@ Foundations first, then by what a storefront uses, then the admin:
 ## Units
 
 <!-- units:begin -->
-482 of 497 endpoints answered by rustdusa (97.0%).
+494 of 497 endpoints answered by rustdusa (99.4%).
 
 | Unit | State | Endpoints | Claimed by | Notes |
 | --- | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ Foundations first, then by what a storefront uses, then the admin:
 | `admin/fulfillment-sets` | done | 5/5 |  |  |
 | `admin/fulfillments` | done | 3/3 |  |  |
 | `admin/index` | done | 2/2 |  |  |
-| `admin/inventory-items` | partial | 11/12 |  |  |
+| `admin/inventory-items` | done | 12/12 |  |  |
 | `admin/invites` | done | 6/6 |  |  |
 | `admin/layouts` | done | 4/4 |  |  |
 | `admin/locales` | done | 2/2 |  |  |
@@ -101,7 +101,7 @@ Foundations first, then by what a storefront uses, then the admin:
 | `admin/notifications` | done | 2/2 |  |  |
 | `admin/order-changes` | done | 1/1 |  |  |
 | `admin/order-edits` | done | 11/11 |  |  |
-| `admin/orders` | partial | 19/20 |  |  |
+| `admin/orders` | done | 20/20 |  |  |
 | `admin/payment-collections` | done | 4/4 |  |  |
 | `admin/payments` | done | 5/5 |  |  |
 | `admin/plugins` | done | 1/1 |  |  |
@@ -112,17 +112,17 @@ Foundations first, then by what a storefront uses, then the admin:
 | `admin/product-tags` | done | 5/5 |  |  |
 | `admin/product-types` | done | 5/5 |  |  |
 | `admin/product-variants` | done | 1/1 |  |  |
-| `admin/products` | partial | 24/25 |  |  |
+| `admin/products` | done | 25/25 |  |  |
 | `admin/promotions` | done | 11/11 |  |  |
-| `admin/property-labels` | partial | 5/6 |  |  |
+| `admin/property-labels` | done | 6/6 |  |  |
 | `admin/refund-reasons` | done | 5/5 |  |  |
 | `admin/regions` | done | 5/5 |  |  |
 | `admin/reservations` | done | 5/5 |  |  |
 | `admin/return-reasons` | done | 5/5 |  |  |
 | `admin/returns` | done | 22/22 |  |  |
 | `admin/sales-channels` | done | 6/6 |  |  |
-| `admin/search` | open | 0/1 |  |  |
-| `admin/search-indexes` | partial | 2/3 |  |  |
+| `admin/search` | done | 1/1 |  |  |
+| `admin/search-indexes` | done | 3/3 |  |  |
 | `admin/shipping-option-types` | done | 5/5 |  |  |
 | `admin/shipping-options` | done | 6/6 |  |  |
 | `admin/shipping-profiles` | done | 5/5 |  |  |
@@ -131,11 +131,11 @@ Foundations first, then by what a storefront uses, then the admin:
 | `admin/tax-providers` | done | 1/1 |  |  |
 | `admin/tax-rates` | done | 7/7 |  |  |
 | `admin/tax-regions` | done | 5/5 |  |  |
-| `admin/translations` | partial | 4/6 |  |  |
+| `admin/translations` | done | 6/6 |  |  |
 | `admin/uploads` | done | 4/4 |  |  |
 | `admin/users` | done | 12/12 |  |  |
-| `admin/views` | partial | 7/9 |  |  |
-| `admin/workflows-executions` | partial | 5/8 |  |  |
+| `admin/views` | done | 9/9 |  |  |
+| `admin/workflows-executions` | partial | 7/8 |  |  |
 <!-- units:end -->
 
 ## Open questions for the user

@@ -189,7 +189,7 @@ def main():
             jobs = job_accounting(stream(a.redis_container, n))
             changes = sd.raw_changes(a.container, a.template, template_hashes, db)
             created = sd.new_ids(changes, sd.template_holds(a.container, a.template))
-            norm = sd.Normalizer(since, created)
+            norm = sd.Normalizer(since, created, scenario.get("opaque_patterns", []))
             for p in procs:
                 sd.stop(p)
             procs = []

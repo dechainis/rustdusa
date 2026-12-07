@@ -12,17 +12,17 @@ Las rutas de la Store API que ya están portadas las responde él; todo lo demá
 pagos, login, admin) pasa a Medusa sin cambios. Una ruta se activa solo cuando devuelve lo mismo que
 Medusa sobre tráfico real grabado.
 
-> **Estado: 482 de los 497 endpoints de Medusa tienen ruta en Rust, cada uno responde los casos que
-> entiende entero (lo demás se reenvía: todavía el 21,0 % de los casos grabados): casi toda la Store API (catálogo, cuentas, sesiones, el checkout
+> **Estado: 494 de los 497 endpoints de Medusa tienen ruta en Rust, cada uno responde los casos que
+> entiende entero (lo demás se reenvía: todavía el 9,8 % de los casos grabados): casi toda la Store API (catálogo, cuentas, sesiones, el checkout
 > con impuestos y promociones, órdenes con totales); las lecturas de la Admin API y sus escrituras
 > de catálogo, inventario, clientes, precios, configuración, fulfillments, pagos y los casos simples
-> de ediciones de órdenes, devoluciones, claims, cambios y edición de borradores (confirmarlos casi siempre se reenvía). Un worker puede consumir el bus de
+> de ediciones de órdenes, devoluciones, claims, cambios y edición de borradores (confirmar claims, cambios y ediciones todavía se reenvía). Un worker puede consumir el bus de
 > eventos de Medusa (apagado por defecto). En producción Medusa necesita `@medusajs/locking-redis`
 > y rustdusa `RUSTDUSA_LOCKING=redis` ([ADR-020](rust/DECISIONS.md)); el resto del backend está en el mapa [rust/MAP.md](rust/MAP.md).** Productos, categorías, colecciones,
 > regiones, monedas, `/store/customers/me` y `/store/carts/:id` se sirven desde Rust y coinciden
-> con Medusa: 2634/2634
+> con Medusa: 2997/2997
 > casos grabados en un Medusa limpio con rust-anything (respuestas, filas de la base y eventos),
-> 101/101 lecturas con `fields` arbitrarios, cuarenta y cuatro escenarios de escritura, y en una tienda real
+> 101/101 lecturas con `fields` arbitrarios, cincuenta y seis escenarios de escritura, y en una tienda real
 > 67/67 casos grabados y 814 pedidos más.
 > Lo que Rust no entiende entero sigue yendo a Medusa. Este README separa
 > lo medido de lo planeado.
