@@ -23,19 +23,25 @@
 //! - `GET /admin/inventory-items/:id/location-levels`: the item's live levels, ordered by `id`,
 //!   `limit` 50, with the route's default fields (`available_quantity` is `stocked - reserved`).
 //!
+//! Answered too: an update of a location that is not live (the workflow finds no row, writes
+//! nothing, and `refetchStockLocation` answers `200 {}`); a deletion with a query (the route has
+//! no query validator: it is ignored); links removed that do not exist, with nothing added
+//! (`dismiss` finds no row: nothing written or published, whatever the other ids); a fulfillment
+//! set name that is taken (the unique index's 400, as `dbErrorMapper` writes it, rolled back).
+//!
 //! The writes answer the location read again (`refetchStockLocation`, the fields
 //! [`super::locations::checked`] answers). Left to Medusa: `address_id`, an update without `name`
 //! (the validator calls `trim` on it), `metadata: {}`, an address with `metadata` on update, a
 //! location that is not live (Medusa answers `200 {}` and still writes links), a location deleted
 //! while a fulfillment set is linked to it (the link cascades to the set), an address shared or
 //! already deleted, links to channels, providers or locations that are not there, pairs that exist
-//! already (Medusa upserts them), a fulfillment set name that is taken, and the level list with
+//! already (Medusa upserts them), and the level list with
 //! filters, `order` or fields other than plain columns.
 
 use super::locations::{ADDRESS_TEXT, checked, js_trim};
 use crate::admin::stock_locations::STOCK_LOCATIONS;
 use crate::admin::writes::{
-    Link, Published, delete_prelude, deleted, nullable_metadata, object_body, prelude, refetch,
+    Link, Published, deleted, nullable_metadata, object_body, prelude, refetch,
     soft_delete_links, updated_metadata,
 };
 use crate::store::{is_id, js_number, new_id, or_forward, plain_query, reply, take_page};
@@ -220,7 +226,11 @@ async fn update(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer 
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(row) = row else { return Ok(None) };
+    let Some(row) = row else {
+        // `useQueryGraphStep` finds no live location: the address and update steps write
+        // nothing, and the route answers `{ stock_location: undefined }`.
+        return Ok(crate::store::reply(axum::http::StatusCode::OK, json!({})));
+    };
     let stored_name: String = row.get("name");
     let stored_metadata: Option<Value> = row.get("metadata");
     let address_id: Option<String> = row.get("address_id");
@@ -372,7 +382,8 @@ const LOCATION_LINKS: [(&Link, &str); 2] = [
 ];
 
 async fn delete(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
-    let Some(events) = delete_prelude(state, parts, body).await else {
+    // The route has no `validateAndTransformQuery`: the query is ignored.
+    let Some(events) = super::bare_prelude_any_query(state, parts, body).await else {
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
@@ -525,7 +536,24 @@ async fn relink_location(
         .fetch_one(&mut *tx)
         .await?;
     if found != named.len() as i64 {
-        return Ok(None);
+        // Only removals: `dismiss` deletes the live link rows of the pairs and checks nothing,
+        // so links that do not exist change nothing.
+        let linked: i64 = sqlx::query_scalar(&format!(
+            "select count(*) from \"{}\" where stock_location_id = $1 and {other} = any($2) \
+             and deleted_at is null",
+            link.table
+        ))
+        .bind(id)
+        .bind(&remove)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !add.is_empty() || linked > 0 {
+            return Ok(None);
+        }
+        drop(tx);
+        return Ok(Some(
+            refetch(state, parts, &STOCK_LOCATIONS, "stock-locations", id, &p.node).await,
+        ));
     }
     let Some((attached, detached)) = crate::admin::settings_writes::relink(
         &mut tx,
@@ -593,11 +621,8 @@ async fn create_set(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
     .bind(&name)
     .fetch_one(&mut *tx)
     .await?;
-    if taken > 0 {
-        return Ok(None);
-    }
     let set_id = new_id("fuset");
-    sqlx::query(
+    let inserted = sqlx::query(
         "insert into fulfillment_set (id, name, type, created_at, updated_at) \
          values ($1, $2, $3, $4, $4)",
     )
@@ -606,7 +631,17 @@ async fn create_set(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Ans
     .bind(&kind)
     .bind(crate::admin::writes::now())
     .execute(&mut *tx)
-    .await?;
+    .await;
+    // A taken name is the unique index's violation (rolled back).
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
+    if taken > 0 {
+        return Ok(None);
+    }
     let link_id = new_id(LOCATION_FULFILLMENT_SET.prefix);
     sqlx::query(
         "insert into location_fulfillment_set (stock_location_id, fulfillment_set_id, id) \

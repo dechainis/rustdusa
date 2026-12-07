@@ -4318,3 +4318,64 @@ write("zzzzzzzzzz-exports.jsonl", [
     ("inventory export get", "GET", "/admin/inventory-items/export", MFA, None),
     ("customer export unknown query", "POST", "/admin/customers/export?nope=1", MFA, {}),
 ])
+
+# --- Batch 8: customers, inventory and logistics depth (rust/app/src/inventory_depth.rs) --------
+# Filters the list routes now take (`$re`, indexed and comma-split arrays, `booleanString` in any
+# case, the filters of customer groups, addresses, return and refund reasons, regions, tax regions
+# and shipping profiles), the 400 of one filter of a refused shape, an `order` on a joined root
+# with no ties, a session cookie not signed with the secret, and errors answered from the
+# database or the module before anything is written (no case here writes). Named with ten z to
+# record after every other file.
+INV_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+INV_ITEM = sql("select inventory_item_id from inventory_level where deleted_at is null "
+               "order by inventory_item_id limit 1")
+INV_REFUND = first("refund_reason")
+write("zzzzzzzzzz-inventory.jsonl", [
+    ("customers has account upper", "GET", "/admin/customers?has_account=TRUE&fields=id,email", INV_ADMIN, None),
+    ("customers email comma list", "GET",
+     "/admin/customers?email[]=ana@example.com,nobody@example.com&fields=id,email", INV_ADMIN, None),
+    ("customers id regexp anchored", "GET", f"/admin/customers?id[$re]=^{V['CUSTOMER']}$&fields=id", INV_ADMIN, None),
+    ("customers indexed ids", "GET",
+     f"/admin/customers?id[1]=cus_none&id[0]={V['CUSTOMER']}&fields=id", INV_ADMIN, None),
+    ("customers first name operator", "GET", "/admin/customers?first_name[$like]=An%25", INV_ADMIN, None),
+    ("customers with deleted number", "GET", "/admin/customers?with_deleted=1", INV_ADMIN, None),
+    ("customers two bad filters", "GET", "/admin/customers?has_account=x&with_deleted=x", INV_ADMIN, None),
+    ("customers unsigned cookie", "GET", "/admin/customers?fields=id&limit=1",
+     {**INV_ADMIN, "cookie": "connect.sid=s%3Anothing.bad"}, None),
+    ("customer addresses search", "GET", f"/admin/customers/{V['CUSTOMER']}/addresses?q=platz&fields=id,city",
+     INV_ADMIN, None),
+    ("customer groups search", "GET", "/admin/customer-groups?q=zz-nothing&fields=id,name", INV_ADMIN, None),
+    ("customer groups names", "GET", "/admin/customer-groups?name[]=VIP&fields=id", INV_ADMIN, None),
+    ("return reasons search", "GET", "/admin/return-reasons?q=zz-nothing&fields=id", INV_ADMIN, None),
+    ("refund reasons by id", "GET", f"/admin/refund-reasons?id[]={INV_REFUND}&fields=id,code", INV_ADMIN, None),
+    ("regions by name", "GET", "/admin/regions?name=Europe&fields=id,name", INV_ADMIN, None),
+    ("regions search", "GET", "/admin/regions?q=zz-nothing&fields=id", INV_ADMIN, None),
+    ("tax regions countries in", "GET",
+     "/admin/tax-regions?country_code[$in][]=de&country_code[$in][]=dk&fields=id,country_code&order=country_code",
+     INV_ADMIN, None),
+    ("tax regions search", "GET", "/admin/tax-regions?q=zz-nothing&fields=id", INV_ADMIN, None),
+    ("shipping profiles by name", "GET",
+     "/admin/shipping-profiles?name=Default%20Shipping%20Profile&fields=id,name", INV_ADMIN, None),
+    ("shipping profiles search", "GET", "/admin/shipping-profiles?q=x&fields=id", INV_ADMIN, None),
+    ("stock locations order", "GET", "/admin/stock-locations?order=-created_at&fields=id", INV_ADMIN, None),
+    ("refund reason update missing", "POST", "/admin/refund-reasons/refr_none", INV_ADMIN, {"label": "x"}),
+    ("return reason update missing", "POST", "/admin/return-reasons/rr_none", INV_ADMIN,
+     {"value": "x", "label": "x"}),
+    ("return reason delete missing", "DELETE", "/admin/return-reasons/rr_none", INV_ADMIN, None),
+    ("customer group delete missing", "DELETE", "/admin/customer-groups/cusgroup_none", INV_ADMIN, None),
+    ("inventory item update missing", "POST", "/admin/inventory-items/iitem_none", INV_ADMIN, {"title": "x"}),
+    ("inventory level delete unknown", "DELETE",
+     f"/admin/inventory-items/{INV_ITEM}/location-levels/sloc_none", INV_ADMIN, None),
+    ("inventory level update unknown", "POST",
+     f"/admin/inventory-items/{INV_ITEM}/location-levels/sloc_none", INV_ADMIN, {"stocked_quantity": 1}),
+    ("tax rate missing region", "POST", "/admin/tax-rates", INV_ADMIN,
+     {"tax_region_id": "txreg_none", "code": "ZZ", "name": "ZZ"}),
+    ("tax rate rule missing rate", "POST", "/admin/tax-rates/txr_none/rules", INV_ADMIN,
+     {"reference": "product", "reference_id": "prod_none"}),
+    ("tax region no provider", "POST", "/admin/tax-regions", INV_ADMIN, {"country_code": "zz"}),
+    ("refund reason unknown key", "POST", "/admin/refund-reasons", INV_ADMIN, {"label": "x", "code": "x", "y": 1}),
+    ("region unknown countries", "POST", "/admin/regions", INV_ADMIN,
+     {"name": "ZZ", "currency_code": "usd", "countries": ["zz", "zy"]}),
+    ("zone of a missing set", "POST", "/admin/fulfillment-sets/fuset_none/service-zones/serzo_none",
+     INV_ADMIN, {"name": "x"}),
+])

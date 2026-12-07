@@ -755,8 +755,52 @@ fn batch_body(body: &Map<String, Value>) -> Option<(Option<Rule>, Option<Vec<Str
     Some((create, delete))
 }
 
+/// The batch bodies whose answer is an error the workflow raises before writing anything: one
+/// rule to update that has no row (`updateShippingOptionRules`' 404), or one rule to create with
+/// `in`/`nin` and a string value (the module's `validateRule`). `None` for anything else.
+async fn batch_refusal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    body: &Map<String, Value>,
+) -> Result<Option<Response>, sqlx::Error> {
+    if body.len() != 1 {
+        return Ok(None);
+    }
+    if let Some(Value::Array(list)) = body.get("update")
+        && let [Value::Object(one)] = list.as_slice()
+        && let Some(Value::String(rule_id)) = one.get("id")
+    {
+        let mut rest = one.clone();
+        rest.remove("id");
+        if rule(&Value::Object(rest)).is_none() {
+            return Ok(None);
+        }
+        let exists: bool =
+            sqlx::query_scalar("select exists(select 1 from shipping_option_rule where id = $1)")
+                .bind(rule_id)
+                .fetch_one(&mut **tx)
+                .await?;
+        return Ok((!exists).then(|| {
+            medusa_http::not_found(format!(
+                "ShippingOptionRule with id \"{rule_id}\" not found"
+            ))
+        }));
+    }
+    if let Some(Value::Array(list)) = body.get("create")
+        && let [Value::Object(one)] = list.as_slice()
+        && one.len() == 3
+        && matches!(one.get("attribute"), Some(Value::String(a)) if !a.is_empty())
+        && matches!(one.get("operator"), Some(Value::String(o)) if o == "in" || o == "nin")
+        && matches!(one.get("value"), Some(Value::String(v)) if !v.is_empty())
+    {
+        return Ok(Some(crate::validation::invalid(
+            "Rule value must be an array for in/nin operators",
+        )));
+    }
+    Ok(None)
+}
+
 async fn batch(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
-    let Some((create, delete)) = object_body(parts, body).and_then(|b| batch_body(&b)) else {
+    let Some(map) = object_body(parts, body) else {
         return Ok(None);
     };
     let Some(events) = state.events.as_ref() else {
@@ -777,6 +821,22 @@ async fn batch(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
+    let Some((create, delete)) = batch_body(&map) else {
+        if live == Some(true) {
+            return batch_refusal(&mut tx, &map).await;
+        }
+        return Ok(None);
+    };
+    if live.is_none()
+        && delete.is_none()
+        && let Some(r) = &create
+    {
+        // An option with no row: the rule's insert breaks the foreign key (rolled back).
+        let attempt = insert_rule(&mut tx, id, r, super::writes::now()).await;
+        return Ok(attempt
+            .err()
+            .and_then(|err| crate::inventory_depth::db_error(&err)));
+    }
     if live != Some(true) {
         return Ok(None);
     }
@@ -799,6 +859,28 @@ async fn batch(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answer {
         .bind(ids)
         .fetch_all(&mut *tx)
         .await?;
+        if gone.is_empty() && create.is_none() {
+            // Ids no rule has (not even a deleted one): the module deletes and publishes
+            // nothing; the answer names the ids all the same.
+            let any: bool = sqlx::query_scalar(
+                "select exists(select 1 from shipping_option_rule where id = any($1))",
+            )
+            .bind(ids)
+            .fetch_one(&mut *tx)
+            .await?;
+            if any {
+                return Ok(None);
+            }
+            drop(tx);
+            return Ok(Some(medusa_http::json(
+                StatusCode::OK,
+                &json!({
+                    "created": [],
+                    "updated": [],
+                    "deleted": { "ids": ids, "object": "shipping_option_rule", "deleted": true }
+                }),
+            )));
+        }
         if gone.len() != ids.len() {
             return Ok(None);
         }

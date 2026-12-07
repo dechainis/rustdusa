@@ -115,6 +115,17 @@ const SPECS = [
   // Workflow engine routes (batch 8).
   ['WORKFLOW_RUN', pick('workflows-executions', 'AdminCreateWorkflowsRun')],
   ['WORKFLOW_STEP', pick('workflows-executions', 'AdminCreateWorkflowsAsyncResponse')],
+  // Customers and inventory depth (batch 8).
+  ['CUSTOMER_GROUP_CREATE', pick('customer-groups', 'AdminCreateCustomerGroup')],
+  ['CUSTOMER_GROUP_UPDATE', pick('customer-groups', 'AdminUpdateCustomerGroup')],
+  ['REFUND_REASON_CREATE', pick('refund-reasons', 'AdminCreatePaymentRefundReason')],
+  ['REFUND_REASON_UPDATE', pick('refund-reasons', 'AdminUpdatePaymentRefundReason')],
+  ['RESERVATION_CREATE', pick('reservations', 'AdminCreateReservation')],
+  ['RESERVATION_UPDATE', pick('reservations', 'AdminUpdateReservation')],
+  ['TAX_REGION_CREATE', pick('tax-regions', 'AdminCreateTaxRegion')],
+  ['TAX_REGION_UPDATE', pick('tax-regions', 'AdminUpdateTaxRegion')],
+  ['SHIPPING_PROFILE_CREATE', pick('shipping-profiles', 'AdminCreateShippingProfile')],
+  ['SHIPPING_PROFILE_UPDATE', pick('shipping-profiles', 'AdminUpdateShippingProfile')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
@@ -139,6 +150,13 @@ const SPECS = [
   ['Q_PROMOTION_RULE', pick('promotions', 'AdminGetPromotionRuleParams')],
   ['Q_FULFILLMENT_SET', pick('fulfillment-sets', 'AdminFulfillmentSetParams')],
   ['Q_PAYMENT', pick('payments', 'AdminGetPaymentParams')],
+  ['Q_CUSTOMER_GROUP', pick('customer-groups', 'AdminGetCustomerGroupParams')],
+  ['Q_REFUND_REASONS', pick('refund-reasons', 'AdminGetRefundReasonsParams')],
+  ['Q_REFUND_REASON', pick('refund-reasons', 'AdminGetRefundReasonParams')],
+  ['Q_RESERVATION', pick('reservations', 'AdminGetReservationParams')],
+  ['Q_TAX_REGIONS', pick('tax-regions', 'AdminGetTaxRegionsParams')],
+  ['Q_SHIPPING_PROFILES', pick('shipping-profiles', 'AdminGetShippingProfilesParams')],
+  ['Q_SHIPPING_PROFILE', pick('shipping-profiles', 'AdminGetShippingProfileParams')],
 ]
 
 // Refinements this port runs, recognized by their source text: [needle, Rust function].
@@ -148,6 +166,7 @@ const REFINES = [
   ['promo.campaign && promo.campaign_id', 'refines::promotion'],
   ['Automatic promotions cannot have a limit', 'refines::automatic_limit'],
   ['items.every((item) => item.variant_id || item.title)', 'refines::variant_or_title'],
+  ['data.parent_id || data.provider_id', 'refines::parent_or_provider'],
 ]
 
 const opaque = new Map()

@@ -969,6 +969,61 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             "POST /admin/workflows-executions/:workflow_id/steps/failure",
             &WORKFLOW_STEP,
             None,
+        // customers and inventory depth (batch 8)
+        (
+            "POST /admin/customer-groups",
+            &CUSTOMER_GROUP_CREATE,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/customer-groups/:id",
+            &CUSTOMER_GROUP_UPDATE,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/customer-groups/:id/customers",
+            &LINK,
+            Some(&Q_CUSTOMER_GROUP),
+        ),
+        (
+            "POST /admin/refund-reasons",
+            &REFUND_REASON_CREATE,
+            Some(&Q_REFUND_REASONS),
+        ),
+        (
+            "POST /admin/refund-reasons/:id",
+            &REFUND_REASON_UPDATE,
+            Some(&Q_REFUND_REASON),
+        ),
+        (
+            "POST /admin/reservations",
+            &RESERVATION_CREATE,
+            Some(&Q_RESERVATION),
+        ),
+        (
+            "POST /admin/reservations/:id",
+            &RESERVATION_UPDATE,
+            Some(&Q_RESERVATION),
+        ),
+        (
+            "POST /admin/tax-regions",
+            &TAX_REGION_CREATE,
+            Some(&Q_TAX_REGIONS),
+        ),
+        (
+            "POST /admin/tax-regions/:id",
+            &TAX_REGION_UPDATE,
+            Some(&Q_TAX_REGIONS),
+        ),
+        (
+            "POST /admin/shipping-profiles",
+            &SHIPPING_PROFILE_CREATE,
+            Some(&Q_SHIPPING_PROFILES),
+        ),
+        (
+            "POST /admin/shipping-profiles/:id",
+            &SHIPPING_PROFILE_UPDATE,
+            Some(&Q_SHIPPING_PROFILE),
         ),
     ]
 };
@@ -1135,6 +1190,9 @@ pub(crate) mod refines {
                 .iter()
                 .all(|i| truthy(i.get("variant_id")) || truthy(i.get("title")))
         })
+    /// `AdminCreateTaxRegion`: `data.parent_id || data.provider_id`.
+    pub fn parent_or_provider(v: &Value) -> bool {
+        truthy(v.get("parent_id")) || truthy(v.get("provider_id"))
     }
 }
 

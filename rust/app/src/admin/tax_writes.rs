@@ -20,11 +20,14 @@
 //! (`refetchTaxRate`, `refetchTaxRegion`, `refetchEntity`) by the generic reader. A request's
 //! writes are one transaction; its events are published after it commits ([`crate::events`]).
 //!
+//! The database's own refusals are answered as the module's `dbErrorMapper` writes them, from
+//! the same insert tried and rolled back: a second default rate in a region, a rate for a region
+//! with no row, a rule repeated on a rate or on a rate with no row, a region whose country (and
+//! province) is taken.
+//!
 //! Left to Medusa: a query other than `fields`, any body key or value these routes do not take
 //! as they are (unknown keys, `additional_data`, wrong types, metadata JavaScript would write
-//! differently), and every case where the module or the database would raise an error: a second
-//! default rate in a region, a rule repeated on a rate, a region whose country (and province) is
-//! taken, a province whose parent is missing or of another country, a provider that does not
+//! differently), and the other errors: a province whose parent is missing or of another country, a provider that does not
 //! exist, a price preference whose attribute and value are taken, a rate or region that is
 //! soft deleted. This assumes the plain workflows (no hook handlers).
 
@@ -348,6 +351,20 @@ async fn rule_taken(
     .await
 }
 
+/// Whether `table` has a row with this id, deleted or not (a foreign key accepts a deleted one).
+async fn row_exists(
+    tx: &mut Transaction<'_, Postgres>,
+    table: &str,
+    id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(&format!(
+        "select exists(select 1 from \"{table}\" where id = $1)"
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+}
+
 /// Locks a live row of `table` for this request's transaction: whether it is there.
 async fn lock_live(
     tx: &mut Transaction<'_, Postgres>,
@@ -414,9 +431,20 @@ pub async fn create_rate(State(state): State<Shared>, req: Request<Body>) -> Res
                 return Ok(None);
             }
             let mut tx = state.db.begin().await?;
-            if !lock_live(&mut tx, "tax_region", &region).await?
-                || (rate.is_default && live_default(&mut tx, &region, None).await?)
-            {
+            let live = lock_live(&mut tx, "tax_region", &region).await?;
+            let refused = if live {
+                rate.is_default && live_default(&mut tx, &region, None).await?
+            } else {
+                !row_exists(&mut tx, "tax_region", &region).await?
+            };
+            if refused {
+                // The partial unique index of default rates, or the foreign key: rolled back.
+                let attempt = insert_rate(&mut tx, &region, &rate, &r.actor).await;
+                return Ok(attempt
+                    .err()
+                    .and_then(|err| crate::inventory_depth::db_error(&err)));
+            }
+            if !live {
                 return Ok(None);
             }
             let mut published = Published::new();
@@ -717,9 +745,20 @@ pub async fn add_rule(
                 return Ok(None);
             };
             let mut tx = state.db.begin().await?;
-            if !lock_live(&mut tx, "tax_rate", &id).await?
-                || rule_taken(&mut tx, &id, &rl.1).await?
-            {
+            let live = lock_live(&mut tx, "tax_rate", &id).await?;
+            let refused = if live {
+                rule_taken(&mut tx, &id, &rl.1).await?
+            } else {
+                !row_exists(&mut tx, "tax_rate", &id).await?
+            };
+            if refused {
+                // The unique index of a rate's references, or the foreign key: rolled back.
+                let attempt = insert_rule(&mut tx, &id, &rl, Some(&r.actor)).await;
+                return Ok(attempt
+                    .err()
+                    .and_then(|err| crate::inventory_depth::db_error(&err)));
+            }
+            if !live {
                 return Ok(None);
             }
             let mut published = Published::new();
@@ -922,11 +961,8 @@ pub async fn create_region(State(state): State<Shared>, req: Request<Body>) -> R
         .bind(&province)
         .fetch_one(&mut *tx)
         .await?;
-        if taken {
-            return Ok(None);
-        }
         let id = new_id("txreg");
-        sqlx::query(
+        let inserted = sqlx::query(
             "insert into tax_region (id, provider_id, country_code, province_code, parent_id, \
                metadata, created_by, created_at, updated_at) \
              values ($1, $2, $3, $4, $5, $6, $7, $8, $8)",
@@ -940,7 +976,17 @@ pub async fn create_region(State(state): State<Shared>, req: Request<Body>) -> R
         .bind(&r.actor)
         .bind(now())
         .execute(&mut *tx)
-        .await?;
+        .await;
+        // A taken country (and province) is the unique index's violation, rolled back.
+        if let Err(err) = &inserted
+            && let Some(answer) = crate::inventory_depth::db_error(err)
+        {
+            return Ok(Some(answer));
+        }
+        inserted?;
+        if taken {
+            return Ok(None);
+        }
         let mut published = Published::new();
         published.module("tax", "tax.tax-region.created", "tax_region", "created", &id);
         if let Some(rate) = &default_rate {

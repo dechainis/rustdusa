@@ -144,8 +144,9 @@ pub struct Resource {
     pub not_found: NotFound,
     /// The retrieve matches the key in lower case (the currency module stores codes so).
     pub lower_case_key: bool,
-    /// Whether `order` is taken: only where Medusa's root query reads one table, so Postgres
-    /// orders ties the same way for the statement run here.
+    /// Whether `order` is taken as it is: where Medusa's root query reads one table, so Postgres
+    /// orders ties the same way for the statement run here. Elsewhere (the root query joins) an
+    /// `order` is taken only when its column has no repeated value among the rows filtered.
     pub orderable: bool,
     /// What the entity's module does to each root row after reading it (`omitToken` of the API
     /// key module).
@@ -168,7 +169,8 @@ fn list_query(
             Some(order) => Some(order_by(resource, &order)?),
             None => None,
         };
-        let node = take_fields(&mut q, resource.list_config);
+        let mut node = take_fields(&mut q, resource.list_config);
+        query_filters::drop_bare_star(&mut node);
         return q
             .is_empty()
             .then_some((page, order, node, query_filters::Where::default()));
@@ -191,6 +193,7 @@ pub async fn list(state: Shared, req: Request<Body>, resource: &'static Resource
         Some((page, order, node, filters)) if admin_user(&state, req.headers()).await.is_some() => {
             let entity = model::entity(resource.module, resource.entity);
             let pk = entity.pk();
+            let tie_check = order.is_some() && !resource.orderable;
             let order = order.unwrap_or_else(|| format!("\"{pk}\" asc"));
             let live = match filters.joined() {
                 Some(sql) => format!("where deleted_at is null and {sql}"),
@@ -202,6 +205,13 @@ pub async fn list(state: Shared, req: Request<Body>, resource: &'static Resource
             );
             let count_sql = format!("select count(*) from \"{}\" {live}", entity.table);
             async {
+                if tie_check {
+                    let column = order.rsplit_once(' ').map_or("", |(c, _)| c);
+                    let from = format!("from \"{}\" {live}", entity.table);
+                    if query_filters::has_ties(&state.db, &from, column, &filters.values).await? {
+                        return Ok(None);
+                    }
+                }
                 let mut ids = sqlx::query_scalar::<_, String>(&ids_sql);
                 let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
                 for v in &filters.values {
@@ -235,7 +245,8 @@ pub async fn retrieve(
     resource: &'static Resource,
 ) -> Response {
     let node = plain_query(req.uri().query()).and_then(|mut q| {
-        let node = take_fields(&mut q, resource.one_config);
+        let mut node = take_fields(&mut q, resource.one_config);
+        query_filters::drop_bare_star(&mut node);
         q.is_empty().then_some(node)
     });
     // A non-ASCII key goes to Medusa rather than trust Rust and JavaScript to lower-case it the
@@ -323,12 +334,10 @@ async fn read_rows(
 
 /// The ORDER BY of `order` (`name`, `-created_at`), as `prepareListQuery` builds it: one column
 /// of the root entity, ascending or (with `-`) descending, and nothing else, so ties come in the
-/// order Postgres returns them. `None` for what is left to Medusa: a resource whose root query
-/// joins, a relation or a field the entity does not store, a column type not checked.
+/// order Postgres returns them (on a resource whose root query joins, [`list`] also requires the
+/// column to have no repeated value). `None` for what is left to Medusa: a relation or a field
+/// the entity does not store, a column type not checked.
 fn order_by(resource: &Resource, order: &str) -> Option<String> {
-    if !resource.orderable {
-        return None;
-    }
     let (field, direction) = match order.strip_prefix('-') {
         Some(field) => (field, "desc"),
         None => (order, "asc"),
@@ -385,7 +394,11 @@ mod tests {
         assert!(order_by(currencies, "nope").is_none());
         assert!(order_by(currencies, "").is_none());
         assert!(order_by(currencies, "--code").is_none());
-        assert!(order_by(&stock_locations::STOCK_LOCATIONS, "name").is_none());
+        assert_eq!(
+            order_by(&stock_locations::STOCK_LOCATIONS, "name").as_deref(),
+            Some("\"name\" asc"),
+            "taken when the names do not repeat"
+        );
         assert!(order_by(&regions::REGIONS, "countries").is_none());
     }
 }

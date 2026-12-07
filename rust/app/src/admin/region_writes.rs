@@ -18,8 +18,14 @@
 //!   countries unassigned, its provider links soft deleted; its price preference stays.
 //!   `region.deleted` is published for any id, even one with no region.
 //!
-//! Left to Medusa: unknown keys, the workflows' errors (countries that do not exist, are taken
-//! or repeated, providers that do not exist or are disabled), an empty currency code, strings
+//! A creation's errors are answered in the workflow's order (the region is inserted, then the
+//! module's `validateCountries`, then `setRegionsPaymentProvidersStep`; each failure rolls back
+//! or compensates everything): `400 Countries with codes: "<codes>" do not exist` (in the
+//! body's order), `400 Countries with codes: "<code>" are already assigned to a region` (one
+//! taken country: several come in the order of Medusa's unordered read, left to it), `404
+//! Payment providers with ids <ids> not found or not enabled`.
+//!
+//! Left to Medusa: unknown keys, the update's errors, repeated countries, an empty currency code, strings
 //! JavaScript and Rust would trim or lower-case differently, an update that writes nothing
 //! (Medusa publishes `region.updated` alone), a region with no price preference or several, a
 //! provider link that exists deleted (Medusa upserts it), and `{}` as an update's metadata.
@@ -127,6 +133,70 @@ async fn providers_enabled(
     Ok(found == providers.len() as i64)
 }
 
+/// The error a creation fails with when its countries or providers are not all usable: the
+/// module's `validateCountries` (countries the database does not have, in the body's order;
+/// then those with a region), then `validatePaymentProvidersExists`. `None` (forwarded) for
+/// several taken countries, whose order is that of Medusa's unordered read.
+async fn create_errors(
+    tx: &mut Transaction<'_, Postgres>,
+    countries: &[String],
+    providers: &[String],
+) -> Answer {
+    if !countries.is_empty() {
+        let found: Vec<(String, bool)> = sqlx::query_as(
+            "select iso_2, region_id is not null from region_country \
+             where iso_2 = any($1) and deleted_at is null",
+        )
+        .bind(countries)
+        .fetch_all(&mut **tx)
+        .await?;
+        let missing: Vec<&str> = countries
+            .iter()
+            .filter(|c| !found.iter().any(|(f, _)| f.to_lowercase() == **c))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            return Ok(Some(crate::validation::invalid(&format!(
+                "Countries with codes: \"{}\" do not exist",
+                missing.join(", ")
+            ))));
+        }
+        let taken: Vec<&str> = found
+            .iter()
+            .filter(|(_, assigned)| *assigned)
+            .map(|(c, _)| c.as_str())
+            .collect();
+        match taken.as_slice() {
+            [] => {}
+            [one] => {
+                return Ok(Some(crate::validation::invalid(&format!(
+                    "Countries with codes: \"{one}\" are already assigned to a region"
+                ))));
+            }
+            _ => return Ok(None),
+        }
+    }
+    let enabled: Vec<String> = sqlx::query_scalar(
+        "select id from payment_provider where id = any($1) and is_enabled \
+         and deleted_at is null",
+    )
+    .bind(providers)
+    .fetch_all(&mut **tx)
+    .await?;
+    let missing: Vec<&str> = providers
+        .iter()
+        .filter(|p| !enabled.contains(p))
+        .map(String::as_str)
+        .collect();
+    if missing.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(crate::medusa_http::not_found(format!(
+        "Payment providers with ids {} not found or not enabled",
+        missing.join(", ")
+    ))))
+}
+
 /// Sets the region of these countries (`countryService_.update`), with one event each.
 async fn assign_countries(
     tx: &mut Transaction<'_, Postgres>,
@@ -183,7 +253,7 @@ async fn create_region(state: &Shared, parts: &Parts, body: &[u8]) -> Answer {
     if !countries_free(&mut tx, &countries, None).await?
         || !providers_enabled(&mut tx, &providers).await?
     {
-        return Ok(None);
+        return create_errors(&mut tx, &countries, &providers).await;
     }
     let id = new_id("reg");
     let at = writes::now();

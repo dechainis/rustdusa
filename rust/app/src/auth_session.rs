@@ -334,6 +334,15 @@ fn session_cookie_state(headers: &HeaderMap, secret: &str) -> SessionCookie {
     }
 }
 
+/// Whether the request's only session cookie is a `connect.sid` not signed with Medusa's
+/// `COOKIE_SECRET`: express-session then starts a new session that it neither saves
+/// (`saveUninitialized: false`) nor sends back, and `authenticate` goes on to the bearer token,
+/// as if no cookie had come.
+pub(crate) fn unsigned_session_cookie(headers: &HeaderMap) -> bool {
+    cookie_secret()
+        .is_some_and(|secret| matches!(session_cookie_state(headers, &secret), SessionCookie::Unsigned))
+}
+
 /// The session id of a request's `connect.sid` cookie, signed with `secret`. `None` for anything
 /// but one plain, signed cookie value.
 #[cfg(test)]

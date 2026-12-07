@@ -5,9 +5,12 @@
 //!   `inventory.inventory-item.created`), then its `location_levels` through
 //!   `createInventoryLevelsWorkflow` (see [`super::levels`]), then `inventory-item.created`.
 //!   Answered with at most one level: several levels made in one millisecond get ULIDs in no
-//!   stable order. A `sku` a live item already has is Medusa's 400 (the unique index), forwarded;
-//!   an unknown or deleted location is its 404, forwarded.
-//! - `POST /admin/inventory-items/:id`: `updateInventoryItemsWorkflow`. The columns that change
+//!   stable order. A `sku` a live item already has is the unique index's 400 (the item is
+//!   inserted first), as `dbErrorMapper` writes it; then an unknown or deleted location is
+//!   `validateInventoryLocationsStep`'s 404 (`Stock locations with ids: <id> was not found`), the
+//!   item removed again by the compensation: nothing is written or published.
+//! - `POST /admin/inventory-items/:id`: `updateInventoryItemsWorkflow` (no live item: `404
+//!   InventoryItem with id "<id>" not found`; a taken sku: the unique index's 400). The columns that change
 //!   are written, with `updated_at` and `inventory.inventory-item.updated`; nothing is written and
 //!   no module event is published when nothing changes (the ORM sees no change), but
 //!   `inventory-item.updated` always is. `metadata` is merged into what is stored
@@ -15,6 +18,7 @@
 //! - `DELETE /admin/inventory-items/:id`: `deleteInventoryItemWorkflow`. A live item is soft
 //!   deleted (`inventory.inventory-item.deleted`); an id with no live item writes nothing. Both
 //!   publish `inventory-item.deleted` and answer `{ id, object: "inventory_item", deleted: true }`.
+//!   The route has no query validator: a query is ignored.
 //!   Answered only when nothing would cascade: no live level, no live reservation, no live link
 //!   to a variant (`removeRemoteLinkStep`).
 //!
@@ -22,7 +26,7 @@
 //! trees [`crate::admin_catalog::inventory::checked`] accepts.
 
 use super::{
-    Published, bare_prelude, integer, item_answer, metadata, object_body, only_keys, prelude, text,
+    Published, integer, item_answer, metadata, object_body, only_keys, prelude, text,
 };
 use crate::admin_catalog::inventory::{RETRIEVE_CONFIG, checked};
 use crate::store::{cart_items::now, is_id, new_id};
@@ -181,14 +185,21 @@ async fn create_item(
     };
 
     let mut tx = state.db.begin().await?;
-    if let Some(Some(sku)) = new.text("sku")
-        && sku_taken(&mut tx, sku, None).await?
-    {
-        return Ok(None);
-    }
-    for level in &new.levels {
-        if !super::levels::location_live(&mut tx, &level.location_id).await? {
-            return Ok(None);
+    let sku_conflict = match new.text("sku") {
+        Some(Some(sku)) => sku_taken(&mut tx, sku, None).await?,
+        _ => false,
+    };
+    // `createInventoryItemsStep` runs first: a taken sku fails there (below, on the insert);
+    // otherwise `validateInventoryLocationsStep` refuses a location that is not live, and the
+    // compensation removes the item.
+    if !sku_conflict {
+        for level in &new.levels {
+            if !super::levels::location_live(&mut tx, &level.location_id).await? {
+                return Ok(Some(medusa_http::not_found(format!(
+                    "Stock locations with ids: {} was not found",
+                    level.location_id
+                ))));
+            }
         }
     }
     let id = new_id("iitem");
@@ -224,7 +235,17 @@ async fn create_item(
     for (_, v) in &new.ints {
         q = q.bind(*v);
     }
-    q.execute(&mut *tx).await?;
+    let inserted = q.execute(&mut *tx).await;
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
+    if sku_conflict {
+        // The index did not refuse what the check found: left to Medusa (rolled back).
+        return Ok(None);
+    }
 
     let mut published = Published::new();
     published.module(
@@ -287,9 +308,11 @@ async fn update_item(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    // A deleted or unknown item is Medusa's 404.
+    // A deleted or unknown item: the module's update finds no row.
     let Some(stored) = stored else {
-        return Ok(None);
+        return Ok(Some(medusa_http::not_found(format!(
+            "InventoryItem with id \"{id}\" not found"
+        ))));
     };
 
     // The columns that change, with their values, in the order of the body's checks.
@@ -299,12 +322,13 @@ async fn update_item(
             text_changes.push((name, value.clone()));
         }
     }
-    if let Some(Some(sku)) = new.text("sku")
-        && text_changes.iter().any(|(k, _)| *k == "sku")
-        && sku_taken(&mut tx, sku, Some(id)).await?
-    {
-        return Ok(None);
-    }
+    // A taken sku: the unique index refuses the update (mapped below).
+    let sku_conflict = match new.text("sku") {
+        Some(Some(sku)) if text_changes.iter().any(|(k, _)| *k == "sku") => {
+            sku_taken(&mut tx, sku, Some(id)).await?
+        }
+        _ => false,
+    };
     let mut int_changes: Vec<(&str, Option<i32>)> = Vec::new();
     for (name, value) in &new.ints {
         if stored.get::<Option<i32>, _>(*name) != *value {
@@ -366,7 +390,16 @@ async fn update_item(
         if let Some(v) = &metadata_change {
             q = q.bind(v.clone());
         }
-        q.execute(&mut *tx).await?;
+        let updated = q.execute(&mut *tx).await;
+        if let Err(err) = &updated
+            && let Some(answer) = crate::inventory_depth::db_error(err)
+        {
+            return Ok(Some(answer));
+        }
+        updated?;
+        if sku_conflict {
+            return Ok(None);
+        }
         published.module(
             "inventory.inventory-item.updated",
             "inventory",
@@ -393,7 +426,8 @@ async fn delete_item(
     if !is_id(id) {
         return Ok(None);
     }
-    let Some(events) = bare_prelude(state, parts, body).await else {
+    // The route has no `validateAndTransformQuery`: the query is ignored.
+    let Some(events) = super::bare_prelude_any_query(state, parts, body).await else {
         return Ok(None);
     };
 

@@ -23,9 +23,13 @@
 //! `<module>.<entity>.deleted` when it was live, `.updated` when it was not (checked on a plain
 //! Medusa). The price sets of the options are not touched.
 //!
-//! Left to Medusa: a set or zone that is not live, the geo zones of an update (the existing ones
+//! A zone's creation on a set with no row, or with a name taken, is the insert's foreign key or
+//! unique index error, as `dbErrorMapper` writes it (rolled back); a zone's update on a set that
+//! is not live is `retrieveFulfillmentSet`'s `404 FulfillmentSet with id: <id> was not found`.
+//!
+//! Left to Medusa: a set or zone that is not live otherwise, the geo zones of an update (the existing ones
 //! not named are hard deleted and the rest reassigned by the ORM), `name: null`, geo zones with
-//! keys or values the validators or `validateGeoZones` refuse, a zone name taken on creation, an
+//! keys or values the validators or `validateGeoZones` refuse, an
 //! answer whose `fields` go past the set, its zones and their geo zones, and every query on the
 //! deletions.
 
@@ -226,6 +230,29 @@ async fn prelude<'a>(state: &'a Shared, parts: &Parts, set: &str) -> Option<(&'a
     Some((events, node))
 }
 
+/// The checks of [`prelude`] but the set's read, for the answers of a set that is not there: the
+/// state (`None`), or whether the set has a live row and whether it has a row at all.
+async fn missing_set(state: &Shared, parts: &Parts, set: &str) -> Option<(bool, bool)> {
+    state.events.as_ref()?;
+    if parts.headers.contains_key(header::COOKIE) {
+        return None;
+    }
+    let mut q = plain_query(parts.uri.query())?;
+    let node = take_fields(&mut q, CONFIG);
+    if !q.is_empty() || !checked(&node) {
+        return None;
+    }
+    crate::admin::admin_user(state, &parts.headers).await?;
+    sqlx::query_as::<_, (bool, bool)>(
+        "select coalesce(bool_or(deleted_at is null), false), count(*) > 0 \
+         from fulfillment_set where id = $1",
+    )
+    .bind(set)
+    .fetch_one(&state.db)
+    .await
+    .ok()
+}
+
 // ---------------------------------------------------------------------------------------------
 // Routes
 
@@ -392,6 +419,23 @@ async fn new_zone(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answe
         return Ok(None);
     };
     let Some((events, node)) = prelude(state, parts, id).await else {
+        // A set with no row: the zone's insert breaks the foreign key (rolled back).
+        if missing_set(state, parts, id).await == Some((false, false)) {
+            let mut tx = state.db.begin().await?;
+            let attempt = sqlx::query(
+                "insert into service_zone (id, name, fulfillment_set_id, created_at, updated_at) \
+                 values ($1, $2, $3, $4, $4)",
+            )
+            .bind(new_id("serzo"))
+            .bind(&name)
+            .bind(id)
+            .bind(crate::admin::writes::now())
+            .execute(&mut *tx)
+            .await;
+            return Ok(attempt
+                .err()
+                .and_then(|err| crate::inventory_depth::db_error(&err)));
+        }
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
@@ -401,12 +445,14 @@ async fn new_zone(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answe
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    if live != Some(true) || name_taken(&mut tx, &name, None).await? {
-        return Ok(None);
-    }
+    let refused = match live {
+        None => true,
+        Some(true) => name_taken(&mut tx, &name, None).await?,
+        Some(false) => return Ok(None),
+    };
     let zone = new_id("serzo");
     let at = crate::admin::writes::now();
-    sqlx::query(
+    let inserted = sqlx::query(
         "insert into service_zone (id, name, fulfillment_set_id, created_at, updated_at) \
          values ($1, $2, $3, $4, $4)",
     )
@@ -415,7 +461,17 @@ async fn new_zone(state: &Shared, parts: &Parts, body: &[u8], id: &str) -> Answe
     .bind(id)
     .bind(at)
     .execute(&mut *tx)
-    .await?;
+    .await;
+    // A set with no row (the foreign key) or a taken name (the unique index): rolled back.
+    if let Err(err) = &inserted
+        && let Some(answer) = crate::inventory_depth::db_error(err)
+    {
+        return Ok(Some(answer));
+    }
+    inserted?;
+    if refused {
+        return Ok(None);
+    }
     let mut published = Published::new();
     published.module(
         "fulfillment.service-zone.created",
@@ -543,11 +599,21 @@ async fn update_zone(state: &Shared, parts: &Parts, body: &[u8], set: &str, zone
         return Ok(None);
     };
     let Some((events, node)) = prelude(state, parts, set).await else {
+        // `retrieveFulfillmentSet` finds no live set.
+        if matches!(missing_set(state, parts, set).await, Some((false, _))) {
+            return Ok(Some(medusa_http::not_found(format!(
+                "FulfillmentSet with id: {set} was not found"
+            ))));
+        }
         return Ok(None);
     };
     let mut tx = state.db.begin().await?;
     match zone_of_set(&mut tx, set, zone).await? {
-        None => return Ok(None),
+        None => {
+            return Ok(Some(medusa_http::not_found(format!(
+                "FulfillmentSet with id: {set} was not found"
+            ))));
+        }
         Some(false) => return Ok(Some(not_on_set(zone))),
         Some(true) => {}
     }
