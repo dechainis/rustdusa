@@ -63,10 +63,13 @@ rustdusa writes the page's `updated_at` (one timestamp, milliseconds), then read
   rows and gets its event.
 - Products (`createProductsWorkflow`): no options `Product options are not provided for:
   [<title>].` (the workflow's first step); an invalid handle given `Invalid product handle '<h>'.
-  It must contain URL safe characters` (ASCII read as `isValidHandle`); `Product "<title>" has
-  variants with missing options: [<variant titles>]`; `Option value <v> does not exist for option
-  <o>` (an unknown option *key* is a `TypeError` 500: forwarded); then the unique indexes, the
-  handle before the SKUs. A variant added to a product id with no row: `Product has 0 option values
+  It must contain URL safe characters` (ASCII read as `isValidHandle`); a handle a live product
+  has (`Product with handle: <h>, already exists.`). These write nothing. A variant missing an
+  option (`Product "<title>" has variants with missing options: [...]`), a value its option does
+  not have (`Option value <v> does not exist for option <o>`) and a SKU taken are refused **after**
+  the product's new option and its values are written: on a plain Medusa those rows stay (no
+  event) — a Medusa quirk, left to Medusa (forwarded).
+A variant added to a product id with no row: `Product has 0 option values
   but there were <n> provided option values for the variant: <title>.`; one with the values of a
   live variant: `Variant (<title>) with provided options already exists.` (answered when exactly one
   live variant has them: the module's list has no ORDER BY).

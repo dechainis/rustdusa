@@ -429,13 +429,12 @@ pub(super) async fn answer(
     ))
 }
 
-/// The 400s `createProductsWorkflow` raises before it writes, for a body its validators let
-/// through, in its order: `validateProductInputStep` (no options), then the product module's
-/// `createProducts_` (an invalid handle given, a variant missing an option, a variant naming a
-/// value its option does not have). `Some(None)` when the body raises none of them; `None` for
-/// what this port does not judge (options linked by id or with other keys, option keys
-/// JavaScript would order differently, a variant naming an option the product does not have,
-/// which Medusa answers with a `TypeError`).
+/// The 400s `createProductsWorkflow` raises before it writes anything, for a body its validators
+/// let through, in its order: `validateProductInputStep` (no options), then the product module's
+/// `validateProductPayload` (an invalid handle given; ASCII read as `isValidHandle`). `Some(None)`
+/// when the body raises neither. Later refusals (a variant missing an option, a value its option
+/// does not have, a SKU taken) leave the product's new option and its values written on a plain
+/// Medusa (checked: rows, no events), so those requests go to Medusa.
 fn create_refusal(body: &Map<String, Value>) -> Option<Option<Response>> {
     let title = body.get("title")?.as_str()?;
     let options: &[Value] = match body.get("options") {
@@ -448,7 +447,6 @@ fn create_refusal(body: &Map<String, Value>) -> Option<Option<Response>> {
             "Product options are not provided for: [{title}]."
         ))));
     }
-    // `validateProductPayload`: `isValidHandle` reads ASCII as `valid_handle` does.
     if let Some(Value::String(h)) = body.get("handle")
         && !h.is_empty()
         && h.is_ascii()
@@ -457,72 +455,6 @@ fn create_refusal(body: &Map<String, Value>) -> Option<Option<Response>> {
         return Some(Some(crate::validation::invalid(&format!(
             "Invalid product handle '{h}'. It must contain URL safe characters"
         ))));
-    }
-    let mut parsed: Vec<(&str, Vec<&str>)> = Vec::new();
-    for o in options {
-        let Value::Object(m) = o else { return None };
-        if m.len() != 2 {
-            return None;
-        }
-        let t = m.get("title")?.as_str()?;
-        let values = m
-            .get("values")?
-            .as_array()?
-            .iter()
-            .map(Value::as_str)
-            .collect::<Option<Vec<_>>>()?;
-        parsed.push((t, values));
-    }
-    let variants: &[Value] = match body.get("variants") {
-        None => &[],
-        Some(Value::Array(a)) => a,
-        Some(_) => return None,
-    };
-    // `validateProductCreatePayload`: every variant names a value (a non-empty string) for every
-    // option.
-    let mut missing: Vec<&str> = Vec::new();
-    for v in variants {
-        let Value::Object(v) = v else { return None };
-        let chosen = match v.get("options") {
-            None => None,
-            Some(Value::Object(o)) => Some(o),
-            Some(_) => return None,
-        };
-        for (t, _) in &parsed {
-            let given = chosen.and_then(|c| c.get(*t));
-            let truthy = match given {
-                None | Some(Value::Null) => false,
-                Some(Value::String(s)) => !s.is_empty(),
-                Some(_) => return None,
-            };
-            if !truthy {
-                missing.push(v.get("title")?.as_str()?);
-            }
-        }
-    }
-    if !missing.is_empty() {
-        return Some(Some(crate::validation::invalid(&format!(
-            "Product \"{title}\" has variants with missing options: [{}]",
-            missing.join(", ")
-        ))));
-    }
-    // Each variant's options in `Object.entries` order: a value its option does not have.
-    for v in variants {
-        let Some(Value::Object(chosen)) = v.get("options") else {
-            continue;
-        };
-        for (key, value) in chosen {
-            if !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            let (_, values) = parsed.iter().find(|(t, _)| t == key)?;
-            let value = value.as_str()?;
-            if !values.contains(&value) {
-                return Some(Some(crate::validation::invalid(&format!(
-                    "Option value {value} does not exist for option {key}"
-                ))));
-            }
-        }
     }
     Some(None)
 }
@@ -553,8 +485,8 @@ async fn create_product(
         return Ok(None);
     };
     if valid {
-        // The unique indexes, at the flush: the product's handle first, then its variants' SKUs
-        // (only when exactly one is taken: the first refused row is Postgres's choice).
+        // The handle's unique index refuses the product before anything is written (a SKU taken
+        // leaves the new option written: `write_product` declines it, for Medusa).
         let handle_taken: bool = sqlx::query_scalar(
             "select exists(select 1 from product where deleted_at is null and handle = $1)",
         )
@@ -563,16 +495,6 @@ async fn create_product(
         .await?;
         if handle_taken {
             return Ok(already_exists("product", "handle", &p.handle));
-        }
-        let skus: Vec<String> = p.variants.iter().filter_map(|v| v.sku.clone()).collect();
-        let taken: Vec<String> = sqlx::query_scalar(
-            "select sku from product_variant where deleted_at is null and sku = any($1)",
-        )
-        .bind(&skus)
-        .fetch_all(&state.db)
-        .await?;
-        if let [sku] = taken.as_slice() {
-            return Ok(already_exists("product_variant", "sku", sku));
         }
     }
     let Some(product_id) = write_product(state, events, &p).await? else {
