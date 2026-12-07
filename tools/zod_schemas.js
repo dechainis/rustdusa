@@ -75,9 +75,11 @@ const SPECS = [
   ['SERVICE_ZONE_CREATE', pick('fulfillment-sets', 'AdminCreateFulfillmentSetServiceZonesSchema')],
   ['SERVICE_ZONE_UPDATE', pick('fulfillment-sets', 'AdminUpdateFulfillmentSetServiceZonesSchema')],
   ['PAYMENT_CAPTURE', pick('payments', 'AdminCreatePaymentCapture')],
+  ['INVITE_CREATE', pick('invites', 'AdminCreateInvite')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],
+  ['Q_INVITE', pick('invites', 'AdminGetInviteParams')],
   ['Q_PRODUCT', pick('products', 'AdminGetProductParams')],
   ['Q_VARIANT', pick('products', 'AdminGetProductVariantParams')],
   ['Q_TAG', pick('product-tags', 'AdminGetProductTagParams')],

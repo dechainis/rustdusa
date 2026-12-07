@@ -12,17 +12,19 @@
 //!
 //! - `POST /auth/mfa/factors`: `totp` for a live identity with an active TOTP factor →
 //!   `400 not_allowed An active TOTP factor already exists ...`; without one and without a key →
-//!   `400 MFA encryption key is required ...` (with a key, the enrolment goes to Medusa);
-//!   `recovery_code` or an unregistered provider → Medusa's `500 unknown_error` (the provider
-//!   service throws a plain `Error`). An identity that does not exist goes to Medusa.
+//!   `400 MFA encryption key is required ...`; with a key, the enrolment
+//!   ([`crate::auth_mfa_key::enrol`]); `recovery_code` or an unregistered provider → Medusa's
+//!   `500 unknown_error` (the provider service throws a plain `Error`). An identity that does not
+//!   exist goes to Medusa.
 //! - `POST /auth/mfa/factors/:id/verify`, `DELETE /auth/mfa/factors/:id`: a factor that is not
-//!   the identity's → `404 MFA factor with id "<id>" was not found`; an existing one goes to Medusa.
-//! - `POST /auth/mfa/challenges/:id/verify`: challenges live in Medusa's cache module and are
-//!   only made for identities with an enabled factor, so for an identity that never had a factor
-//!   row (deleted ones included) → `404 MFA challenge with id "<id>" was not found`; otherwise
-//!   Medusa.
+//!   the identity's → `404 MFA factor with id "<id>" was not found`; the identity's own: the TOTP
+//!   check or the disabling ([`crate::auth_mfa_key`]).
+//! - `POST /auth/mfa/challenges/:id/verify`: a challenge this process made at a login is verified
+//!   in [`crate::auth_mfa_key::verify_challenge`]; otherwise, for an identity that never had a
+//!   factor row (deleted ones included) → `404 MFA challenge with id "<id>" was not found`;
+//!   anything else is Medusa's (it may hold the challenge in its own memory).
 //! - `POST /auth/mfa/recovery-codes`: no enabled factor → `400 not_allowed Recovery codes require
-//!   an enabled MFA factor`; with one (random codes, an event) Medusa.
+//!   an enabled MFA factor`; with one, new codes ([`crate::auth_mfa_key::recovery_codes`]).
 //! - `GET /cloud/auth`: `{ enabled: false }` (no `cloud` in `authMethodsPerActor.user`).
 //! - `POST /cloud/auth/users`: the refusals before the identity is known to be a cloud one: a
 //!   registered actor, no email in the token's `user_metadata`, an identity whose provider
@@ -254,8 +256,8 @@ pub async fn create_factor(State(state): State<Shared>, req: Request<Body>) -> R
                 )));
             }
             if mfa_key().is_some() {
-                // With a key, `start` enrols the factor (a random secret, encrypted): Medusa.
-                return Ok(None);
+                // With a key, `start` enrols the factor (a random secret, encrypted).
+                return crate::auth_mfa_key::enrol(&state, &identity, &body).await;
             }
             Ok(Some(medusa_error(
                 StatusCode::BAD_REQUEST,
@@ -299,7 +301,7 @@ pub async fn verify_factor(
         req,
         "mfa factor verify",
         |state, parts, body| async move {
-            factor_refusal(&state, &parts, &body, &id, VERIFY_FACTOR).await
+            factor_route(&state, &parts, &body, &id, VERIFY_FACTOR).await
         },
     )
     .await
@@ -315,15 +317,15 @@ pub async fn disable_factor(
         req,
         "mfa factor disable",
         |state, parts, body| async move {
-            factor_refusal(&state, &parts, &body, &id, DISABLE_FACTOR).await
+            factor_route(&state, &parts, &body, &id, DISABLE_FACTOR).await
         },
     )
     .await
 }
 
-/// The 404 both factor routes answer for a factor that is not the identity's; an existing one
-/// (a TOTP code to check, a status to change, an event) goes to Medusa.
-async fn factor_refusal(
+/// Both factor routes: the 404 for a factor that is not the identity's, then the verification
+/// of a TOTP code or the disabling ([`crate::auth_mfa_key`]).
+async fn factor_route(
     state: &Shared,
     parts: &Parts,
     body: &[u8],
@@ -333,14 +335,19 @@ async fn factor_refusal(
     if !plain_id(id) {
         return Ok(None);
     }
-    let (identity, _) = match prelude(state, parts, body, true, schema) {
+    let (identity, body) = match prelude(state, parts, body, true, schema) {
         Ok(v) => v,
         Err(answer) => return Ok(answer),
     };
-    if own_factor(state, id, &identity).await? {
-        return Ok(None);
+    if !own_factor(state, id, &identity).await? {
+        return Ok(Some(factor_not_found(id)));
     }
-    Ok(Some(factor_not_found(id)))
+    if std::ptr::eq(schema, VERIFY_FACTOR) {
+        let code = body.get("code").and_then(Value::as_str).unwrap_or_default();
+        crate::auth_mfa_key::verify(state, &identity, id, code).await
+    } else {
+        crate::auth_mfa_key::disable(state, &identity, id).await
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -365,10 +372,26 @@ pub async fn verify_challenge(
                 return Ok(None);
             }
             // `requireMfa: false`: the token of a login waiting for its second factor.
-            let (identity, _) = match prelude(&state, &parts, &body, false, VERIFY_CHALLENGE) {
+            let (identity, body) = match prelude(&state, &parts, &body, false, VERIFY_CHALLENGE) {
                 Ok(v) => v,
                 Err(answer) => return Ok(answer),
             };
+            // A challenge this process made at a login is verified here, whatever the outcome.
+            let claims = bearer_claims(&parts.headers, state.jwt_secret.as_deref());
+            let field = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or_default();
+            if let Some(claims) = claims {
+                let answer = crate::auth_mfa_key::verify_challenge(
+                    &state,
+                    &claims,
+                    &id,
+                    field("method"),
+                    field("code"),
+                )
+                .await?;
+                if answer.is_some() {
+                    return Ok(answer);
+                }
+            }
             let ever: bool = sqlx::query_scalar(
                 "select exists (select 1 from auth_mfa_factor where auth_identity_id = $1)",
             )
@@ -402,7 +425,7 @@ pub async fn recovery_codes(State(state): State<Shared>, req: Request<Body>) -> 
         req,
         "mfa recovery codes",
         |state, parts, body| async move {
-            let (identity, _) = match prelude(&state, &parts, &body, true, RECOVERY_CODES) {
+            let (identity, body) = match prelude(&state, &parts, &body, true, RECOVERY_CODES) {
                 Ok(v) => v,
                 Err(answer) => return Ok(answer),
             };
@@ -414,7 +437,8 @@ pub async fn recovery_codes(State(state): State<Shared>, req: Request<Body>) -> 
             .fetch_one(&state.db)
             .await?;
             if enabled {
-                return Ok(None);
+                return crate::auth_mfa_key::recovery_codes(&state, &identity, body.get("count"))
+                    .await;
             }
             Ok(Some(medusa_error(
                 StatusCode::BAD_REQUEST,

@@ -77,6 +77,16 @@ pub async fn session(State(state): State<Shared>, req: Request<Body>) -> Respons
             )
             .await
         }
+        // No GET route: Express's `finalhandler` 404 page (the query is not in it). With a
+        // cookie the session middleware could resave the session: left to Medusa.
+        Method::GET
+            if state.ported
+                && auth_routes::auth_on()
+                && !req.headers().contains_key(axum::http::header::COOKIE)
+                && !medusa_http::needs_medusa(req.headers()) =>
+        {
+            crate::rbac::cannot("GET", "/auth/session")
+        }
         _ => state.upstream.forward(req).await,
     }
 }

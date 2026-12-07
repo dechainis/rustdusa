@@ -106,7 +106,7 @@ fn plain_byte(b: u8) -> bool {
 
 /// `finalhandler`'s answer to a request no route took: `Cannot <METHOD> <pathname>` in its HTML
 /// page. `path` must need no escaping ([`plain_byte`]).
-fn cannot(method: &str, path: &str) -> Response {
+pub(crate) fn cannot(method: &str, path: &str) -> Response {
     let mut res = Response::new(Body::from(page(method, path)));
     *res.status_mut() = StatusCode::NOT_FOUND;
     let h = res.headers_mut();

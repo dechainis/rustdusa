@@ -50,7 +50,12 @@ pub async fn auth_providers(
         req,
         "admin user auth providers",
         |state, parts, body| async move {
-            if !body.is_empty() || !is_id(&id) || admin(&state, &parts).is_none() {
+            // The route has no query validator: Express parses the query and nothing reads it.
+            if !body.is_empty()
+                || !is_id(&id)
+                || parts.headers.contains_key(header::COOKIE)
+                || admin_actor(&state, &parts.headers).is_none()
+            {
                 return Ok(None);
             }
             // `query.graph({ entity: "auth_identity", filters: { app_metadata: { user_id } } })`:

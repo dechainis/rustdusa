@@ -32,6 +32,7 @@ mod admin_pricing;
 mod auth;
 mod auth_answers;
 mod auth_mfa;
+mod auth_mfa_key;
 mod auth_reset;
 mod auth_routes;
 mod auth_session;

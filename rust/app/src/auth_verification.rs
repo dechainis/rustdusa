@@ -68,7 +68,7 @@ fn any_actor(
         return Some(Err(unauthorized()));
     }
     let claims = bearer_claims(&parts.headers, state.jwt_secret.as_deref())?;
-    if require_mfa && claims.get("mfa_enabled") != Some(&Value::Bool(false)) {
+    if require_mfa && !crate::auth::mfa_passed(&Value::Object(claims.clone())) {
         return None;
     }
     let truthy = |key: &str| match claims.get(key) {
@@ -152,6 +152,14 @@ async fn request_answer(
     if !is_json(&parts.headers) {
         return Ok(None);
     }
+    if let Some(answer) = schema_answer(body, REQUEST_SCHEMA, true) {
+        return Ok(answer);
+    }
+    // `requestAuthVerification` resolves the provider first: one that is not registered (only
+    // `token` is by default) throws a plain `Error`, Medusa's unknown error.
+    if let Some(answer) = other_provider(body) {
+        return Ok(answer);
+    }
     let Some((entity_id, entity_type, metadata)) = request_body(body) else {
         return Ok(None);
     };
@@ -190,6 +198,25 @@ async fn request_answer(
     .bind(&entity_type)
     .fetch_one(&mut *tx)
     .await?;
+    if live.is_none() && !existing {
+        // No row at all: the insert fails on its relation, MikroORM's 404; nothing written.
+        let any: bool =
+            sqlx::query_scalar("select exists (select 1 from auth_identity where id = $1)")
+                .bind(identity)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !any {
+            return Ok(Some(medusa_http::json(
+                StatusCode::NOT_FOUND,
+                &json!({
+                    "type": "not_found",
+                    "message": format!(
+                        "You tried to set relationship auth_identity_id: {identity}, but such entity does not exist"
+                    ),
+                }),
+            )));
+        }
+    }
     if live.is_none() || existing {
         return Ok(None);
     }
@@ -254,6 +281,60 @@ async fn request_answer(
     )))
 }
 
+use crate::auth_mfa::zod;
+
+/// `VerificationRequest` (its `metadata` record is not nullable: [`schema_answer`] declines a
+/// value that is not an object before the flat schema sees it).
+const REQUEST_SCHEMA: &[zod::Field] = &[
+    zod::Field::required("entity_id", zod::Kind::Str { min: 1 }),
+    zod::Field::required("entity_type", zod::Kind::Str { min: 1 }),
+    zod::Field::optional("code_provider", zod::Kind::Str { min: 1 }),
+    zod::Field::optional("metadata", zod::Kind::NullableRecord),
+];
+
+/// `VerificationConfirmRequest`.
+const CONFIRM_SCHEMA: &[zod::Field] = &[
+    zod::Field::required("code", zod::Kind::Str { min: 1 }),
+    zod::Field::optional("code_provider", zod::Kind::Str { min: 1 }),
+];
+
+/// `validateAndTransformBody`'s 400 for a body object the schema refuses; `None` when it passes
+/// or when this port cannot judge it (`Some(None)` would forward: not used).
+fn schema_answer(body: &[u8], schema: &[zod::Field], record: bool) -> Option<Option<Response>> {
+    let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(body) else {
+        return None;
+    };
+    if !js_key_order(&Value::Object(body.clone())) {
+        return None;
+    }
+    if record && body.get("metadata").is_some_and(|m| !m.is_object()) {
+        return None;
+    }
+    match zod::check(&body, schema) {
+        zod::Outcome::Invalid(answer) => Some(Some(answer)),
+        zod::Outcome::Valid | zod::Outcome::Unknown => None,
+    }
+}
+
+/// A valid body naming a `code_provider` other than `token`: the provider service's plain
+/// `Error` for a provider that is not registered, `500 unknown_error`.
+fn other_provider(body: &[u8]) -> Option<Option<Response>> {
+    let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(body) else {
+        return None;
+    };
+    match body.get("code_provider") {
+        Some(Value::String(p)) if !p.is_empty() && p != "token" => Some(Some(medusa_http::json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &json!({
+                "code": "unknown_error",
+                "type": "unknown_error",
+                "message": "An unknown error occurred.",
+            }),
+        ))),
+        _ => None,
+    }
+}
+
 /// `generateVerificationToken`: 32 random bytes, base64url without padding.
 fn random_code() -> Option<String> {
     let mut b = [0u8; 32];
@@ -312,6 +393,12 @@ async fn confirm_answer(
 ) -> Result<Option<Response>, sqlx::Error> {
     if !servable(state, parts) || !is_json(&parts.headers) {
         return Ok(None);
+    }
+    if let Some(answer) = schema_answer(body, CONFIRM_SCHEMA, false) {
+        return Ok(answer);
+    }
+    if let Some(answer) = other_provider(body) {
+        return Ok(answer);
     }
     let Some(code) = confirm_body(body) else {
         return Ok(None);
@@ -407,7 +494,8 @@ pub async fn mfa_factors(State(state): State<Shared>, req: Request<Body>) -> Res
         .fetch_one(&state.db)
         .await?;
         if any {
-            return Ok(None);
+            // One factor is answered by `auth_mfa_key`; several come in the table's order.
+            return crate::auth_mfa_key::factor_list(&state, identity).await;
         }
         Ok(Some(medusa_http::json(
             StatusCode::OK,

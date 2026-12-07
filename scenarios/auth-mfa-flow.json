@@ -1,0 +1,246 @@
+{
+  "medusa_env": { "AUTH_MFA_ENCRYPTION_KEY": "scenario mfa flow test key" },
+  "headers": { "x-publishable-api-key": null },
+  "settle_seconds": 2,
+  "opaque_patterns": ["\\b[A-Z2-7]{32}\\b", "\\b[0-9a-f]{4}(?:-[0-9a-f]{4}){7}\\b"],
+  "opaque_columns": ["auth_mfa_factor.provider_metadata.secret", "auth_mfa_recovery_code.code_hash", "provider_identity.provider_metadata.password"],
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "admin": "token" }
+    },
+    {
+      "name": "enrol with a label, an issuer and metadata holding a label",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "provider": "totp", "label": "a b@c:d", "issuer": "My Shop & co", "metadata": { "device": "phone", "label": "x", "n": 1.0 } },
+      "capture": { "factor": "mfa_factor.id", "secret": "secret" }
+    },
+    { "name": "the one factor", "method": "GET", "path": "/auth/mfa/factors", "headers": { "authorization": "Bearer ${admin}" } },
+    {
+      "name": "verify a wrong code",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "000000" }
+    },
+    {
+      "name": "verify five digits",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "12345" }
+    },
+    {
+      "name": "recovery codes while pending",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": {}
+    },
+    {
+      "name": "verify the current code",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "${totp:secret}" }
+    },
+    {
+      "name": "verify again once enabled",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "code": "${totp:secret}" }
+    },
+    {
+      "name": "enrol a second TOTP factor",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "provider": "totp" }
+    },
+    {
+      "name": "two recovery codes",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "body": { "count": 2 }
+    },
+    {
+      "name": "the default ten, replacing them",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${admin}" },
+      "capture": { "code1": "recovery_codes.0", "code2": "recovery_codes.1" }
+    },
+    {
+      "name": "login with a factor enabled",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "ch": "mfa_challenge.id", "pending": "token" }
+    },
+    { "name": "an admin route with the pending token", "method": "GET", "path": "/admin/users/me?fields=id", "headers": { "authorization": "Bearer ${pending}" } },
+    {
+      "name": "challenge with a wrong code",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch}/verify",
+      "headers": { "authorization": "Bearer ${pending}" },
+      "body": { "method": "totp", "code": "000000" }
+    },
+    {
+      "name": "challenge with a method it does not offer",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch}/verify",
+      "headers": { "authorization": "Bearer ${pending}" },
+      "body": { "method": "sms", "code": "000000" }
+    },
+    {
+      "name": "challenge with an unknown field",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch}/verify",
+      "headers": { "authorization": "Bearer ${pending}" },
+      "body": { "method": "totp", "code": "${totp:secret}", "x": 1 }
+    },
+    {
+      "name": "challenge with the current code",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch}/verify",
+      "headers": { "authorization": "Bearer ${pending}" },
+      "body": { "method": "totp", "code": "${totp:secret}" },
+      "capture": { "full": "token" }
+    },
+    {
+      "name": "the completed challenge again",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch}/verify",
+      "headers": { "authorization": "Bearer ${pending}" },
+      "body": { "method": "totp", "code": "${totp:secret}" }
+    },
+    { "name": "an admin route with the full token", "method": "GET", "path": "/admin/users/me?fields=id", "headers": { "authorization": "Bearer ${full}" } },
+    {
+      "name": "login again",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "ch2": "mfa_challenge.id", "pending2": "token" }
+    },
+    {
+      "name": "challenge with a recovery code",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${ch2}/verify",
+      "headers": { "authorization": "Bearer ${pending2}" },
+      "body": { "method": "recovery_code", "code": "  ${code1} " }
+    },
+    {
+      "name": "login a third time",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" },
+      "capture": { "ch3": "mfa_challenge.id", "pending3": "token" }
+    },
+    { "name": "the used recovery code", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "recovery_code", "code": "${code1}" } },
+    { "name": "wrong 2", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "totp", "code": "000000" } },
+    { "name": "wrong 3", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "totp", "code": "000000" } },
+    { "name": "wrong 4", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "totp", "code": "000000" } },
+    { "name": "wrong 5", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "totp", "code": "000000" } },
+    { "name": "after five failures, a good code", "method": "POST", "path": "/auth/mfa/challenges/${ch3}/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "recovery_code", "code": "${code2}" } },
+    { "name": "a challenge nobody made", "method": "POST", "path": "/auth/mfa/challenges/authmfachal_missing/verify", "headers": { "authorization": "Bearer ${pending3}" }, "body": { "method": "totp", "code": "000000" } },
+    {
+      "name": "disable the enabled factor",
+      "method": "DELETE",
+      "path": "/auth/mfa/factors/${factor}",
+      "headers": { "authorization": "Bearer ${full}" },
+      "body": {}
+    },
+    {
+      "name": "disable it again",
+      "method": "DELETE",
+      "path": "/auth/mfa/factors/${factor}",
+      "headers": { "authorization": "Bearer ${full}" },
+      "body": { "method": "totp", "code": "1" }
+    },
+    {
+      "name": "verify the disabled factor",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${factor}/verify",
+      "headers": { "authorization": "Bearer ${full}" },
+      "body": { "code": "000000" }
+    },
+    { "name": "the disabled factor listed", "method": "GET", "path": "/auth/mfa/factors", "headers": { "authorization": "Bearer ${full}" } },
+    {
+      "name": "recovery codes with no enabled factor",
+      "method": "POST",
+      "path": "/auth/mfa/recovery-codes",
+      "headers": { "authorization": "Bearer ${full}" },
+      "body": { "count": 1 }
+    },
+    {
+      "name": "enrol again, no label and no metadata",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${full}" },
+      "body": { "provider": "totp", "label": null }
+    },
+    {
+      "name": "login with only a pending factor",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": { "email": "admin@example.com", "password": "admin password 1" }
+    },
+    {
+      "name": "a customer enrols too",
+      "method": "POST",
+      "path": "/auth/customer/emailpass/register",
+      "body": { "email": "mfa-flow@example.com", "password": "pw" },
+      "capture": { "cust": "token" }
+    },
+    {
+      "name": "the customer's factor, empty issuer",
+      "method": "POST",
+      "path": "/auth/mfa/factors",
+      "headers": { "authorization": "Bearer ${cust}" },
+      "body": { "provider": "totp", "issuer": "", "metadata": null },
+      "capture": { "cfactor": "mfa_factor.id", "csecret": "secret" }
+    },
+    {
+      "name": "the customer verifies",
+      "method": "POST",
+      "path": "/auth/mfa/factors/${cfactor}/verify",
+      "headers": { "authorization": "Bearer ${cust}" },
+      "body": { "code": "${totp:csecret}" }
+    },
+    {
+      "name": "customer login without recovery codes",
+      "method": "POST",
+      "path": "/auth/customer/emailpass",
+      "body": { "email": "mfa-flow@example.com", "password": "pw" },
+      "capture": { "cch": "mfa_challenge.id", "cpending": "token" }
+    },
+    {
+      "name": "the admin's pending token on the customer's challenge",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${cch}/verify",
+      "headers": { "authorization": "Bearer ${pending3}" },
+      "body": { "method": "totp", "code": "${totp:csecret}" }
+    },
+    {
+      "name": "the customer's challenge with a recovery code it does not offer",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${cch}/verify",
+      "headers": { "authorization": "Bearer ${cpending}" },
+      "body": { "method": "recovery_code", "code": "abcd" }
+    },
+    {
+      "name": "the customer completes the challenge",
+      "method": "POST",
+      "path": "/auth/mfa/challenges/${cch}/verify",
+      "headers": { "authorization": "Bearer ${cpending}" },
+      "body": { "method": "totp", "code": "${totp:csecret}" }
+    }
+  ]
+}
