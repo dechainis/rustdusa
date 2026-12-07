@@ -99,6 +99,16 @@ promotions, tax lines with a change, credit lines on confirmation, several locat
 inventory items, backorders, a `partially_authorized` collection, a collection updated to the
 amount it has.
 
+## `DELETE /admin/order-edits/:id` with actions
+
+`cancelBeginOrderEditWorkflow` reads the change with `actions.*`, deletes the shipping methods of
+its `SHIPPING_ADD` actions, `softDeleteOrderChanges([id])` (the cascade soft deletes the
+actions too) and emits `order-edit.canceled` `{ order_id, actions }` (the actions as `actions.*`
+serializes them). rustdusa answers a change whose actions are all `ITEM_UPDATE` (no shipping
+method to delete), stored in `ordering` order: the change and its actions soft deleted,
+`order.order-change.deleted`, `order.order-change-action.deleted` per action, and the workflow
+event.
+
 ## `version`
 
 `AdminGetOrdersOrderParams.version` is `z.preprocess(parseInt)` into `z.number().optional()`.

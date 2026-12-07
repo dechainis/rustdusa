@@ -295,7 +295,11 @@
         "authorization": "Bearer ${admin}"
       },
       "body": {
-        "quantity": 2
+        "quantity": 2,
+        "metadata": {
+          "gift": true,
+          "note": "wrap"
+        }
       }
     },
     {
@@ -478,6 +482,36 @@
       }
     },
     {
+      "name": "b: metadata",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_b}/items/item/${b_item2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1,
+        "metadata": {
+          "engraving": "IB",
+          "size": "M"
+        }
+      }
+    },
+    {
+      "name": "b: metadata again",
+      "method": "POST",
+      "path": "/admin/order-edits/${order_b}/items/item/${b_item2}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "quantity": 1,
+        "metadata": {
+          "size": ""
+        },
+        "internal_note": "no size"
+      }
+    },
+    {
       "name": "b: request",
       "method": "POST",
       "path": "/admin/order-edits/${order_b}/request",
@@ -506,6 +540,13 @@
     {
       "name": "b: summary after",
       "path": "/admin/orders/${order_b}?fields=id,summary,payment_status,payment_collections.status,payment_collections.amount",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "b: items after",
+      "path": "/admin/orders/${order_b}?fields=id,items.id,items.metadata,items.quantity",
       "headers": {
         "authorization": "Bearer ${admin}"
       }

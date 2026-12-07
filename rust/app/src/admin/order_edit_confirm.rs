@@ -173,6 +173,11 @@ pub async fn preview(db: &PgPool, order_id: &str) -> Result<Option<Obj>, sqlx::E
     let mut active = order_changes::active_changes(db, order_id).await?;
     match active.len() {
         0 => {
+            // The reader's preview of an order with no payment and no change at all; the same
+            // order read here otherwise.
+            if let Some(plain) = orders::preview(db, order_id).await? {
+                return Ok(Some(plain));
+            }
             let Some((raw, digits)) = loaded_order(db, order_id, false).await? else {
                 return Ok(None);
             };
@@ -367,16 +372,50 @@ fn set_quantity(item: &mut Obj, field: &str, value: &Dec) -> Option<()> {
     Some(())
 }
 
-/// An `ITEM_UPDATE` action the core applies: details exactly `reference_id`, `quantity` and
-/// `quantity_diff`.
-fn simple_update(details: &Obj) -> Option<(&str, i64)> {
-    if details.len() != 3 || !details.get("quantity_diff")?.is_i64() {
+/// An `ITEM_UPDATE` action applied here: details exactly `reference_id`, `quantity` and
+/// `quantity_diff` (the core's), and optionally `metadata` as an object (not `null`, which
+/// would unset the formatted item's metadata where formatting again shows the line item's).
+fn simple_update(details: &Obj) -> Option<(&str, i64, Option<&Obj>)> {
+    let metadata = match details.get("metadata") {
+        None => None,
+        Some(Value::Object(m)) => Some(m),
+        Some(_) => return None,
+    };
+    if details.len() != 3 + usize::from(metadata.is_some())
+        || !details.get("quantity_diff")?.is_i64()
+    {
         return None;
     }
     Some((
         details.get("reference_id")?.as_str()?,
         order_changes::whole(details.get("quantity")?)?,
+        metadata,
     ))
+}
+
+/// `mergeMetadata(base, update)`: the base's keys, then the update's (an empty string deletes
+/// its key).
+fn merge_metadata(base: &Obj, update: &Obj) -> Obj {
+    let mut merged = base.clone();
+    for (k, v) in update {
+        if v.as_str() == Some("") {
+            merged.shift_remove(k);
+        } else {
+            merged.insert(k.clone(), v.clone());
+        }
+    }
+    merged
+}
+
+/// The metadata `item-update.js` starts from: the order item's, else the line item's, else
+/// `{}`. `None` for a stored value that is not an object.
+fn base_metadata(own: Option<&Value>, line: Option<&Value>) -> Option<Obj> {
+    match (own, line) {
+        (Some(Value::Object(m)), _) => Some(m.clone()),
+        (Some(Value::Null) | None, Some(Value::Object(m))) => Some(m.clone()),
+        (Some(Value::Null) | None, Some(Value::Null) | None) => Some(Map::new()),
+        _ => None,
+    }
 }
 
 /// The core's `apply` (`order_changes.rs`): one action applied to the order item row it names,
@@ -390,12 +429,13 @@ fn apply(action: &Value, version: i32, items: &mut [Value]) -> Option<(usize, Am
     }
     let kind = action.get("action")?.as_str()?;
     let details = action.get("details")?.as_object()?;
-    let (reference, q) = if kind == "ITEM_UPDATE" {
+    let (reference, q, metadata) = if kind == "ITEM_UPDATE" {
         simple_update(details)?
     } else {
         (
             details.get("reference_id")?.as_str()?,
             order_changes::whole(details.get("quantity")?)?,
+            None,
         )
     };
     let q = Dec::from(q);
@@ -408,6 +448,7 @@ fn apply(action: &Value, version: i32, items: &mut [Value]) -> Option<(usize, Am
         Value::Null => order_changes::raw_value(line.get("raw_unit_price")?)?,
         own => order_changes::raw_value(own)?,
     };
+    let line_metadata = line.get("metadata").cloned();
     let requested = item_quantity(item, "return_requested_quantity")?;
     let amount = match kind {
         "ITEM_UPDATE" => {
@@ -416,6 +457,15 @@ fn apply(action: &Value, version: i32, items: &mut [Value]) -> Option<(usize, Am
             }
             let current = item_quantity(item, "quantity")?;
             set_quantity(item, "quantity", &q)?;
+            // The order item's metadata merged; the formatted item's (its own, else the line
+            // item's) is the same merge, which formatting again shows.
+            if let Some(update) = metadata {
+                let base = base_metadata(item.get("metadata"), line_metadata.as_ref())?;
+                item.insert(
+                    "metadata".into(),
+                    Value::Object(merge_metadata(&base, update)),
+                );
+            }
             Amount::Big(unit_price.mul(&q.sub(&current)))
         }
         "RETURN_ITEM" => {
@@ -480,6 +530,7 @@ struct CurrentItem {
     unit_price: String,
     metadata: Option<Value>,
     variant_id: Option<String>,
+    line_metadata: Option<Value>,
 }
 
 type Version = (Vec<CurrentItem>, Vec<sqlx::postgres::PgRow>);
@@ -522,7 +573,7 @@ async fn current_version(
            oi.return_dismissed_quantity::text as rd, oi.written_off_quantity::text as wo, \
            oi.metadata, coalesce(oi.unit_price, li.unit_price)::text as unit_price, \
            oi.compare_at_unit_price is null and li.compare_at_unit_price is null as no_compare, \
-           li.variant_id \
+           li.variant_id, li.metadata as line_metadata \
          from order_item oi join order_line_item li on li.id = oi.item_id and li.deleted_at is null \
          where oi.order_id = $1 and oi.version = $2 and oi.deleted_at is null order by oi.id",
     )
@@ -580,6 +631,9 @@ async fn current_version(
                 .get::<Option<sqlx::types::Json<Value>>, _>("metadata")
                 .map(|j| j.0),
             variant_id: r.get("variant_id"),
+            line_metadata: r
+                .get::<Option<sqlx::types::Json<Value>>, _>("line_metadata")
+                .map(|j| j.0),
         });
     }
     let shipping = sqlx::query(
@@ -606,6 +660,7 @@ struct EditAction {
     id: String,
     item_id: String,
     quantity: i64,
+    metadata: Option<Obj>,
 }
 
 fn edit_action(row: &Value, version: i32) -> Option<EditAction> {
@@ -616,11 +671,12 @@ fn edit_action(row: &Value, version: i32) -> Option<EditAction> {
     {
         return None;
     }
-    let (item_id, quantity) = simple_update(row.get("details")?.as_object()?)?;
+    let (item_id, quantity, metadata) = simple_update(row.get("details")?.as_object()?)?;
     Some(EditAction {
         id: row.get("id")?.as_str()?.to_owned(),
         item_id: item_id.to_owned(),
         quantity,
+        metadata: metadata.cloned(),
     })
 }
 
@@ -806,6 +862,22 @@ pub async fn confirm(
             .map(|a| a.quantity)
     };
 
+    // The new version's metadata: the actions' merges in order (`item-update.js`).
+    let mut metadata: Vec<Option<Value>> = Vec::new();
+    for item in &current {
+        let mut value = item.metadata.clone();
+        for a in actions.iter().filter(|a| a.item_id == item.line_item_id) {
+            let Some(update) = &a.metadata else {
+                continue;
+            };
+            let Some(base) = base_metadata(value.as_ref(), item.line_metadata.as_ref()) else {
+                return Ok(None);
+            };
+            value = Some(Value::Object(merge_metadata(&base, update)));
+        }
+        metadata.push(value);
+    }
+
     // `getOrderPendingAmountStep`: the query's summary, rewritten by `decorateCartTotals` (the
     // new total less the requested returns less the transactions).
     let Some(total) = preview.get("raw_total").and_then(order_changes::raw_value) else {
@@ -883,7 +955,7 @@ pub async fn confirm(
     .execute(&mut *tx)
     .await?;
     let mut item_ids = Vec::new();
-    for item in &current {
+    for (i, item) in current.iter().enumerate() {
         let id = new_id("orditem");
         let n = |v: i64| v.to_string();
         let quantity = new_quantity(item).unwrap_or(item.quantity);
@@ -917,7 +989,7 @@ pub async fn confirm(
         .bind(raw_text(&n(item.return_dismissed)))
         .bind(n(item.written_off))
         .bind(raw_text(&n(item.written_off)))
-        .bind(item.metadata.clone())
+        .bind(&metadata[i])
         .bind(at)
         .bind(n(item.delivered))
         .bind(raw_text(&n(item.delivered)))

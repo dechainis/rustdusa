@@ -11,22 +11,25 @@
 //! - `POST /admin/order-edits` (`beginOrderEditOrderWorkflow`): the new `edit` change, or the
 //!   refusals (missing order, an order that already has an active change).
 //! - `POST /admin/order-edits/:id/items/item/:item_id` (`orderEditUpdateItemQuantityWorkflow`):
-//!   an `ITEM_UPDATE` action that sets a whole quantity (with an optional `internal_note`), and the
-//!   preview, when the change and the order are ones [`order_changes::previewable`] takes.
+//!   an `ITEM_UPDATE` action that sets a whole quantity (with an optional `internal_note` and
+//!   metadata to merge), and the preview, when the change and the order are ones
+//!   [`super::order_edit_confirm::previewable`] takes (batch 9: orders with payments too).
 //! - `POST /admin/order-edits/:id/request` (`requestOrderEditRequestWorkflow`): the change set to
 //!   `requested`, `order-edit.requested`, and the preview, on the same condition.
 //! - `DELETE /admin/order-edits/:id` (`cancelBeginOrderEditWorkflow`): the soft deletion of an
-//!   active change with no action, and `order-edit.canceled`.
-//! - `POST /admin/order-edits/:id/confirm`, `POST /admin/order-edits/:id/items`, `POST` and
-//!   `DELETE /admin/order-edits/:id/items/:action_id`: the refusals only (missing order, no active
-//!   change). Confirming writes the new version, inventory and payment collections; adding items
-//!   creates line items: Medusa's.
+//!   active change and its `ITEM_UPDATE` actions, and `order-edit.canceled`.
+//! - `POST /admin/order-edits/:id/confirm` (`confirmOrderEditRequestWorkflow`): the refusals, then
+//!   [`super::order_edit_confirm::confirm`] (the new version, the reservations, the payment
+//!   collection).
+//! - `POST /admin/order-edits/:id/items`, `POST` and `DELETE /admin/order-edits/:id/items/:action_id`:
+//!   the refusals only (missing order, no active change); adding items creates line items:
+//!   Medusa's.
 //! - `POST /admin/order-changes/:id` (`updateOrderChangeWorkflow`): an `internal_note` update and
 //!   the change read again with the route's default fields; a missing change is a 404.
 //!
 //! Left to Medusa: a canceled order, an order with several active changes, any other body
-//! (prices, metadata, `carry_over_promotions`), any query string, and every preview the core does
-//! not build (other actions, promotions, tax lines, fulfillments...).
+//! (prices, `metadata: null`, `carry_over_promotions`), any query string, and every preview this
+//! module does not build (other actions, promotions, tax lines, fulfillments...).
 
 use super::admin_user;
 use crate::{
@@ -414,18 +417,22 @@ async fn update_item_quantity(
     order_id: &str,
     item_id: &str,
 ) -> Answer {
-    // Only a whole quantity and a note: prices and metadata change what the preview computes.
+    // A whole quantity, a note and metadata to merge (an object): prices change what the
+    // preview computes, and `metadata: null` unsets it where formatting again would show the
+    // line item's.
     let Some(body) = body_object(parts, body).filter(|b| {
         strict(
             b,
             &[
                 ("quantity", Kind::Num, true),
                 ("internal_note", Kind::StrNullish, false),
+                ("metadata", Kind::Record, false),
             ],
-        )
+        ) && b.get("metadata").is_none_or(Value::is_object)
     }) else {
         return Ok(None);
     };
+    let metadata = body.get("metadata").cloned();
     let Some(quantity) = body["quantity"]
         .as_i64()
         .filter(|q| (1..=1_000_000_000).contains(q))
@@ -454,7 +461,9 @@ async fn update_item_quantity(
             "select i.quantity::text from order_item i \
              join \"order\" o on o.id = i.order_id and o.version = i.version \
              join order_line_item l on l.id = i.item_id and l.deleted_at is null \
-             where i.order_id = $1 and i.item_id = $2 and i.deleted_at is null",
+             where i.order_id = $1 and i.item_id = $2 and i.deleted_at is null \
+               and coalesce(jsonb_typeof(i.metadata), 'object') = 'object' \
+               and coalesce(jsonb_typeof(l.metadata), 'object') = 'object'",
         )
         .bind(order_id)
         .bind(item_id)
@@ -463,11 +472,16 @@ async fn update_item_quantity(
         let Some(existing) = existing.and_then(|q| q.parse::<i64>().ok()) else {
             return Ok(None);
         };
-        let details = json!({
+        let mut details = json!({
             "reference_id": item_id,
             "quantity": quantity,
             "quantity_diff": quantity - existing,
         });
+        // The metadata to merge (`item-update.js` merges it from the stored metadata, objects
+        // here by the query above).
+        if let Some(m) = &metadata {
+            details["metadata"] = m.clone();
+        }
         let mut tx = state.db.begin().await?;
         let action = NewAction {
             change: &change,
