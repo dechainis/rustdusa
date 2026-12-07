@@ -271,6 +271,24 @@ fn run_checks(
     Ok(())
 }
 
+/// zod v4's length checks carry a `when` (the value has a `length`) instead of the abort test,
+/// so they still run after a wrong type when the value is a string or an array: `items: ""`
+/// on `z.array(...).min(1)` is both a wrong type and too small.
+fn wrong_type_lengths(checks: &[Check], v: Option<&Value>, path: &[Seg], out: &mut Vec<Issue>) {
+    let len = match v {
+        Some(Value::String(s)) => s.encode_utf16().count(),
+        Some(Value::Array(a)) => a.len(),
+        _ => return,
+    };
+    for check in checks {
+        match check {
+            Check::MinLen(n) if len < *n => push(out, path, Code::TooSmall(n.to_string()), false),
+            Check::MaxLen(n) if len > *n => push(out, path, Code::TooBig(n.to_string()), false),
+            _ => {}
+        }
+    }
+}
+
 /// Parses `v` (`None`: the key is missing) with `kind`, adding its issues to `out`.
 fn run(kind: &'static Kind, v: Option<&Value>, path: &mut Vec<Seg>, out: &mut Vec<Issue>) -> Run {
     let start = out.len();
@@ -304,7 +322,10 @@ fn run(kind: &'static Kind, v: Option<&Value>, path: &mut Vec<Seg>, out: &mut Ve
         }
         Kind::Str(checks) => match v {
             Some(Value::String(_)) => run_checks(checks, v, path, out, start)?,
-            _ => push(out, path, Code::Type("string"), true),
+            _ => {
+                push(out, path, Code::Type("string"), true);
+                wrong_type_lengths(checks, v, path, out);
+            }
         },
         Kind::Num(checks) => match v {
             Some(Value::Number(_)) => run_checks(checks, v, path, out, start)?,
@@ -340,7 +361,10 @@ fn run(kind: &'static Kind, v: Option<&Value>, path: &mut Vec<Seg>, out: &mut Ve
                 }
                 run_checks(checks, v, path, out, start)?;
             }
-            _ => push(out, path, Code::Type("array"), true),
+            _ => {
+                push(out, path, Code::Type("array"), true);
+                wrong_type_lengths(checks, v, path, out);
+            }
         },
         Kind::Record(value) => match v {
             Some(Value::Object(m)) => {
@@ -921,6 +945,53 @@ const ROUTES: &[(&str, &Object, Option<&Object>)] = {
             "POST /admin/payments/:id/capture",
             &PAYMENT_CAPTURE,
             Some(&Q_PAYMENT),
+        ),
+        // pricing: campaigns, price lists, order transfers and fulfillments
+        ("POST /admin/campaigns", &CAMPAIGN_CREATE, Some(&Q_CAMPAIGN)),
+        (
+            "POST /admin/campaigns/:id",
+            &CAMPAIGN_UPDATE,
+            Some(&Q_CAMPAIGN),
+        ),
+        (
+            "POST /admin/campaigns/:id/promotions",
+            &LINK,
+            Some(&Q_CAMPAIGN),
+        ),
+        (
+            "POST /admin/price-lists",
+            &PRICE_LIST_CREATE,
+            Some(&Q_PRICE_LISTS),
+        ),
+        (
+            "POST /admin/price-lists/:id",
+            &PRICE_LIST_UPDATE,
+            Some(&Q_PRICE_LIST),
+        ),
+        (
+            "POST /admin/price-lists/:id/products",
+            &PRICE_LIST_PRODUCTS,
+            Some(&Q_PRICE_LIST),
+        ),
+        (
+            "POST /admin/price-lists/:id/prices/batch",
+            &PRICE_LIST_PRICES_BATCH,
+            Some(&Q_PRICE_LIST_PRICE),
+        ),
+        (
+            "POST /admin/orders/:id/transfer",
+            &ORDER_TRANSFER,
+            Some(&Q_ORDER),
+        ),
+        (
+            "POST /admin/orders/:id/transfer/guest",
+            &ORDER_TRANSFER_GUEST,
+            Some(&Q_ORDER),
+        ),
+        (
+            "POST /admin/orders/:id/fulfillments",
+            &ORDER_FULFILLMENT,
+            Some(&Q_ORDER),
         ),
     ]
 };

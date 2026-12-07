@@ -96,6 +96,22 @@ const SPECS = [
   ['Q_PROMOTION_RULE', pick('promotions', 'AdminGetPromotionRuleParams')],
   ['Q_FULFILLMENT_SET', pick('fulfillment-sets', 'AdminFulfillmentSetParams')],
   ['Q_PAYMENT', pick('payments', 'AdminGetPaymentParams')],
+  // Campaigns, price lists, order transfers and fulfillments (pricing unit).
+  ['CAMPAIGN_CREATE', pick('campaigns', 'AdminCreateCampaign')],
+  ['CAMPAIGN_UPDATE', pick('campaigns', 'AdminUpdateCampaign')],
+  ['PRICE_LIST_CREATE', pick('price-lists', 'AdminCreatePriceList')],
+  ['PRICE_LIST_UPDATE', pick('price-lists', 'AdminUpdatePriceList')],
+  ['PRICE_LIST_PRODUCTS', pick('price-lists', 'AdminRemoveProductsPriceList')],
+  ['PRICE_LIST_PRICES_BATCH', batch('price-lists', 'AdminCreatePriceListPrice', 'AdminUpdatePriceListPrice')],
+  ['ORDER_TRANSFER', pick('orders', 'AdminTransferOrder')],
+  ['ORDER_TRANSFER_GUEST', pick('orders', 'AdminTransferOrderToGuest')],
+  ['ORDER_FULFILLMENT', pick('orders', 'AdminOrderCreateFulfillment')],
+  ['Q_CAMPAIGN', pick('campaigns', 'AdminGetCampaignParams')],
+  ['Q_PRICE_LISTS', pick('price-lists', 'AdminGetPriceListsParams')],
+  ['Q_PRICE_LIST', pick('price-lists', 'AdminGetPriceListParams')],
+  ['Q_PRICE_LIST_PRICE', pick('price-lists', 'AdminGetPriceListPriceParams')],
+  ['Q_ORDER', pick('orders', 'AdminGetOrdersOrderParams')],
+  ['Q_PROMOTION_RULE_TYPE', pick('promotions', 'AdminGetPromotionRuleTypeParams')],
 ]
 
 // Refinements this port runs, recognized by their source text: [needle, Rust function].

@@ -3942,3 +3942,93 @@ write("zzzzzzzzz-files.jsonl", [
      MFA, {"format": "xml"}),
     ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
 ])
+
+# --- Batch 8: pricing, promotions and admin orders past their first cases ---------------------
+# (rust/app/src/admin_pricing/pricing_depth.rs, admin/order_refusals.rs, the validation of the
+# campaign, price list, transfer and fulfillment bodies, the list filters of promotions and
+# campaigns). Named zzzzzzzzzz- to record after every other file. Nothing here writes rows: the
+# refusals end before any write and the empty rules batch only publishes its event; the ids are
+# the fixture's (promotions by code) or ids nobody has.
+PR_ADMIN = {"authorization": "Bearer " + jwt(admin_claims)}
+V["PR_PCT"] = sql("select id from promotion where code = 'PCT10'")
+V["PR_ORDER15"] = sql("select id from promotion where code = 'ORDER15'")
+V["PR_EACH"] = sql("select id from promotion where code = 'FIX5EACH'")
+V["PR_PRODUCT"] = sql(f"select product_id from product_variant where id = '{V['VARIANT']}'")
+pp, pc, pl, po = "/admin/promotions", "/admin/campaigns", "/admin/price-lists", "/admin/orders"
+write("zzzzzzzzzz-pricing.jsonl", [
+    # Campaigns: the validator's 400s and the not founds read before the workflow
+    ("campaign create no name", "POST", pc, PR_ADMIN, {"campaign_identifier": "ZZ-PR-1"}),
+    ("campaign create unknown key", "POST", pc, PR_ADMIN, {"name": "x", "campaign_identifier": "ZZ-PR-2", "zz": 1}),
+    ("campaign create bad budget type", "POST", pc, PR_ADMIN, {"name": "x", "campaign_identifier": "ZZ-PR-3", "budget": {"type": "nope"}}),
+    ("campaign update missing", "POST", pc + "/procamp_zz_missing", PR_ADMIN, {"name": "y", "description": None}),
+    ("campaign update missing fields", "POST", pc + "/procamp_zz_missing?fields=id,name", PR_ADMIN, {"name": "y"}),
+    ("campaign update unknown key", "POST", pc + "/procamp_zz_missing", PR_ADMIN, {"zz": 1}),
+    ("campaign promotions missing remove", "POST", pc + "/procamp_zz_missing/promotions", PR_ADMIN, {"remove": ["${PR_PCT}"]}),
+    ("campaign promotions missing both", "POST", pc + "/procamp_zz_missing/promotions", PR_ADMIN, {"add": ["promo_zz"], "remove": ["${PR_PCT}"]}),
+    ("campaign promotions bad body", "POST", pc + "/procamp_zz_missing/promotions", PR_ADMIN, {"add": "x"}),
+    ("campaigns q nothing", "GET", pc + "?q=zz-no-campaign&fields=id,name", PR_ADMIN, None),
+    ("campaigns identifier nothing", "GET", pc + "?campaign_identifier=ZZ-NONE&fields=id", PR_ADMIN, None),
+    ("campaigns budget filter", "GET", pc + "?budget[currency_code]=eur", PR_ADMIN, None),
+    # Promotions: update of a missing one, the create refusals, the list's q and fields
+    ("promotion update missing", "POST", pp + "/promo_zz_missing", PR_ADMIN, {"limit": 3}),
+    ("promotion update missing fields", "POST", pp + "/promo_zz_missing?fields=id,code", PR_ADMIN, {"code": "ZZ"}),
+    ("promotion create percentage zero", "POST", pp, PR_ADMIN, {"code": "ZZ-PR-ZERO", "type": "standard", "application_method": {"type": "percentage", "target_type": "items", "allocation": "across", "value": 0}}),
+    ("promotion create percentage over", "POST", pp, PR_ADMIN, {"code": "ZZ-PR-OVER", "type": "standard", "application_method": {"type": "percentage", "target_type": "order", "value": 101}}),
+    ("promotion create code taken", "POST", pp + "?fields=id", PR_ADMIN, {"code": "PCT10", "type": "standard", "application_method": {"type": "fixed", "target_type": "order", "value": 3, "currency_code": "eur"}}),
+    ("promotion create code taken bad value", "POST", pp, PR_ADMIN, {"code": "PCT10", "type": "standard", "application_method": {"type": "percentage", "target_type": "order", "value": 500}}),
+    ("promotions q", "GET", pp + "?q=pct1&fields=id,code", PR_ADMIN, None),
+    ("promotions q nothing", "GET", pp + "?q=zz-no-code&fields=id", PR_ADMIN, None),
+    ("promotions code filter", "GET", pp + "?code=ORDER15&fields=id,code,status", PR_ADMIN, None),
+    ("promotions id list star", "GET", pp + "?id[]=${PR_PCT}&id[]=${PR_EACH}&fields=*", PR_ADMIN, None),
+    ("promotions currency filter", "GET", pp + "?application_method[currency_code]=eur", PR_ADMIN, None),
+    # Rules batches before any write
+    ("rules batch missing promotion delete", "POST", pp + "/promo_zz_missing/rules/batch", PR_ADMIN, {"delete": ["prorul_zz"]}),
+    ("target rules batch missing promotion create", "POST", pp + "/promo_zz_missing/target-rules/batch", PR_ADMIN, {"create": [{"attribute": "items.product.id", "operator": "in", "values": ["prod_zz"]}]}),
+    ("buy rules batch missing promotion empty", "POST", pp + "/promo_zz_missing/buy-rules/batch", PR_ADMIN, {}),
+    ("target rules batch empty", "POST", pp + "/${PR_PCT}/target-rules/batch", PR_ADMIN, {"create": [], "delete": []}),
+    ("buy rules batch on a standard promotion", "POST", pp + "/${PR_EACH}/buy-rules/batch", PR_ADMIN, {"create": [{"attribute": "items.product.id", "operator": "in", "values": ["${PR_PRODUCT}"]}]}),
+    ("rules batch empty attributes", "POST", pp + "/${PR_ORDER15}/rules/batch", PR_ADMIN, {"create": [{"attribute": "", "operator": "eq", "values": "eur"}, {"attribute": "", "operator": "in", "values": []}]}),
+    ("rules batch query", "POST", pp + "/${PR_PCT}/rules/batch?fields=id", PR_ADMIN, {}),
+    # Rules of a type, and rule value options
+    ("buy rules underscored", "GET", pp + "/${PR_PCT}/buy_rules", PR_ADMIN, None),
+    ("target rules underscored missing promotion", "GET", pp + "/promo_zz_missing/target_rules?promotion_type=standard", PR_ADMIN, None),
+    ("target rules underscored fields", "GET", pp + "/${PR_PCT}/target_rules?fields=id", PR_ADMIN, None),
+    ("rules unknown query key", "GET", pp + "/${PR_PCT}/rules?promotion_type=standard&zz=1", PR_ADMIN, None),
+    ("rule values products page", "GET", pp + "/rule-value-options/target-rules/product?limit=2&offset=1", PR_ADMIN, None),
+    ("rule values product by id", "GET", pp + "/rule-value-options/rules/product?value=${PR_PRODUCT}", PR_ADMIN, None),
+    ("rule values currency q", "GET", pp + "/rule-value-options/rules/currency_code?q=dol&limit=3", PR_ADMIN, None),
+    ("rule values country empty value", "GET", pp + "/rule-value-options/rules/country?value=", PR_ADMIN, None),
+    ("rule values product empty value", "GET", pp + "/rule-value-options/target-rules/product?value=", PR_ADMIN, None),
+    ("rule values tag empty value", "GET", pp + "/rule-value-options/target-rules/product_tag?value=", PR_ADMIN, None),
+    # Price lists: the validator's 400s, the route's own 400 and the not founds
+    ("price list create no title", "POST", pl, PR_ADMIN, {"description": "x"}),
+    ("price list create bad status", "POST", pl, PR_ADMIN, {"title": "x", "description": "x", "status": "nope"}),
+    ("price list update missing", "POST", pl + "/plist_zz_missing", PR_ADMIN, {"title": "y", "status": "draft"}),
+    ("price list update missing fields", "POST", pl + "/plist_zz_missing?fields=id", PR_ADMIN, {"description": "y"}),
+    ("price list update unknown key", "POST", pl + "/plist_zz_missing", PR_ADMIN, {"zz": 1}),
+    ("prices batch missing list create", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "${VARIANT}", "amount": 5, "currency_code": "eur"}]}),
+    ("prices batch missing list delete", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"delete": ["price_zz_missing"], "update": []}),
+    ("prices batch missing list unlinked variant", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "variant_zz_missing", "amount": 5, "currency_code": "eur"}]}),
+    ("prices batch bad price", "POST", pl + "/plist_zz_missing/prices/batch", PR_ADMIN, {"create": [{"variant_id": "${VARIANT}", "currency_code": "eur"}]}),
+    ("price list products missing list", "POST", pl + "/plist_zz_missing/products", PR_ADMIN, {"remove": ["${PR_PRODUCT}"]}),
+    ("price list products empty remove fields", "POST", pl + "/plist_zz_missing/products?fields=id", PR_ADMIN, {"remove": []}),
+    ("price list products unknown key", "POST", pl + "/plist_zz_missing/products", PR_ADMIN, {"add": []}),
+    ("price list prices ordered empty", "GET", pl + "/plist_zz_missing/prices?order=-created_at", PR_ADMIN, None),
+    ("price list prices ordered unknown column", "GET", pl + "/plist_zz_missing/prices?order=zz", PR_ADMIN, None),
+    # Admin orders: the detail's 404, the list's sales channel, transfer and fulfillment refusals
+    ("order missing", "GET", po + "/order_zz_missing", PR_ADMIN, None),
+    ("order missing fields", "GET", po + "/order_zz_missing?fields=id,status", PR_ADMIN, None),
+    ("order missing version", "GET", po + "/order_zz_missing?version=1", PR_ADMIN, None),
+    ("orders sales channel nothing", "GET", po + "?sales_channel_id[]=sc_zz_missing&fields=id", PR_ADMIN, None),
+    ("orders sales channel string", "GET", po + "?sales_channel_id=sc_zz_missing", PR_ADMIN, None),
+    ("transfer missing order", "POST", po + "/order_zz_missing/transfer", PR_ADMIN, {"customer_id": "${CUSTOMER}"}),
+    ("transfer missing customer", "POST", po + "/${ORDER}/transfer", PR_ADMIN, {"customer_id": "cus_zz_missing", "description": "x"}),
+    ("transfer to a guest", "POST", po + "/${ORDER}/transfer?fields=id", PR_ADMIN, {"customer_id": "${GUEST}"}),
+    ("transfer to a guest version", "POST", po + "/${ORDER}/transfer?version=2", PR_ADMIN, {"customer_id": "${GUEST}", "update_order_email": True}),
+    ("transfer bad version", "POST", po + "/${ORDER}/transfer?version=x", PR_ADMIN, {"customer_id": "${GUEST}"}),
+    ("transfer unknown key", "POST", po + "/${ORDER}/transfer", PR_ADMIN, {"customer_id": "${GUEST}", "zz": 1}),
+    ("transfer guest bad email", "POST", po + "/${ORDER}/transfer/guest", PR_ADMIN, {"email": "zz"}),
+    ("fulfillment missing order", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": 1}], "no_notification": True}),
+    ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
+    ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
+])

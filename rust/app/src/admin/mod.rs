@@ -35,6 +35,7 @@ pub mod misc_reads;
 pub mod order_edits;
 pub mod order_lifecycle;
 pub mod order_money;
+pub mod order_refusals;
 pub mod order_rest;
 pub mod orders;
 pub mod payment_writes;

@@ -10,7 +10,8 @@
 //!   module's `promotion.promotion.created` and `promotion.application-method.created`, then the
 //!   workflow's `promotion.created` with `{ id }` (`emitEventStep` publishes one event per item of
 //!   its list). A `description` on the application method is dropped (no such column). The answer is `refetchPromotion` with the
-//!   request's `fields`.
+//!   request's `fields`. A code another live promotion has is the unique index's 400; a
+//!   percentage out of range, the module's ([`super::pricing_depth::promotion_create`]).
 //! - Update: the promotion's own columns and its application method's `value`. The workflow
 //!   writes the body without `status` first, then, when `status` changes, runs
 //!   `updatePromotionsStatusWorkflow` with it: two writes of the row. The ORM writes a row only
@@ -21,8 +22,8 @@
 //!   `{ id, object: "promotion", deleted: true }`.
 //!
 //! Left to Medusa: buy-get promotions, rules, target and buy rules, a campaign (by id or inline),
-//! fractional amounts, quantities for buy-get, another target selection strategy, a code another
-//! live promotion has (the unique index), `type` on an update, an update of the application
+//! fractional amounts, quantities for buy-get, another target selection strategy, `type` on an
+//! update, an update of the application
 //! method other than its `value`, `metadata` on an update of a promotion that has some (merged or
 //! replaced: not checked), and every error of the validators, the workflows and the module.
 
@@ -88,7 +89,7 @@ pub async fn promotion(
 /// those rules with one joined statement and keeps its values in the order Postgres returns the
 /// rows (see `promotion_rules::joined_order`), which the generic reader does not follow: such a
 /// promotion is read, and updated, by Medusa.
-async fn multi_valued_rules(db: &sqlx::PgPool, id: &str) -> Result<bool, sqlx::Error> {
+pub(crate) async fn multi_valued_rules(db: &sqlx::PgPool, id: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "select exists(select 1 from promotion_application_method m \
            join (select application_method_id, promotion_rule_id from application_method_target_rules \
@@ -193,7 +194,7 @@ fn valid_method(m: &Method_) -> bool {
 }
 
 /// The promotion columns a create body sets.
-struct NewPromotion {
+pub(super) struct NewPromotion {
     code: String,
     is_automatic: bool,
     is_tax_inclusive: bool,
@@ -203,7 +204,7 @@ struct NewPromotion {
     method: Method_,
 }
 
-fn new_promotion(body: &Map<String, Value>) -> Option<NewPromotion> {
+pub(super) fn new_promotion(body: &Map<String, Value>) -> Option<NewPromotion> {
     let mut code = None;
     let mut kind_ok = false;
     let mut is_automatic = false;
@@ -274,6 +275,9 @@ async fn create_promotion(
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };
+    if let Some(answer) = super::pricing_depth::promotion_create(state, parts, body).await? {
+        return Ok(Some(answer));
+    }
     let (Some(node), Some(new)) = (
         retrieve_node(parts.uri.query(), &PROMOTIONS),
         object_body(&parts.headers, body).and_then(|b| new_promotion(&b)),
@@ -289,7 +293,12 @@ async fn create_promotion(
     .fetch_one(&mut *tx)
     .await?;
     if taken {
-        return Ok(None);
+        // The unique index on live codes, as the ORM's error mapper words it (the application
+        // method, valid here, is checked before the promotion is flushed).
+        return Ok(Some(crate::validation::invalid(&format!(
+            "Promotion with code: {}, already exists.",
+            new.code
+        ))));
     }
     let id = crate::store::new_id("promo");
     let method_id = crate::store::new_id("proappmet");
@@ -425,6 +434,9 @@ async fn update_promotion(
     body: &[u8],
     id: &str,
 ) -> Result<Option<Response>, sqlx::Error> {
+    if let Some(answer) = super::pricing_depth::promotion_update(state, parts, body, id).await? {
+        return Ok(Some(answer));
+    }
     let Some(events) = writable(state, parts) else {
         return Ok(None);
     };
