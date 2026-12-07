@@ -127,7 +127,9 @@ async fn main() {
             .ok()
             .filter(|url| !url.is_empty())
         {
-            Some(url) => worker::spawn(&url).expect("RUSTDUSA_WORKER: REDIS_URL"),
+            Some(url) => {
+                worker::spawn(&url, state.db.clone()).expect("RUSTDUSA_WORKER: REDIS_URL")
+            }
             None => eprintln!("RUSTDUSA_WORKER=on needs REDIS_URL: the worker is not started"),
         }
     }
@@ -1226,6 +1228,15 @@ fn router(state: Shared) -> Router {
         .route(
             "/admin/workflows-executions/{workflow_id}/steps/failure",
             write("POST", admin::workflow_execution_writes::step),
+        )
+        // workflow engine routes: run, the transaction's event stream (batch 8)
+        .route(
+            "/admin/workflows-executions/{workflow_id}/run",
+            write("POST", admin::workflow_execution_writes::run),
+        )
+        .route(
+            "/admin/workflows-executions/{workflow_id}/{transaction_id}/subscribe",
+            read(admin::workflow_executions::subscribe_transaction),
         )
         // admin exchanges
         .route(

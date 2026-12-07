@@ -3589,6 +3589,27 @@ pub(crate) static SEARCH_REINDEX: Object = Object {
     checks: &[],
 };
 
+pub(crate) static WORKFLOW_RUN: Object = Object {
+    fields: &[
+        ("input", Kind::Optional(&Kind::Any)),
+        ("transaction_id", Kind::Optional(&Kind::Str(&[]))),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static WORKFLOW_STEP: Object = Object {
+    fields: &[
+        ("transaction_id", Kind::Str(&[])),
+        ("step_id", Kind::Str(&[])),
+        ("response", Kind::Optional(&Kind::Any)),
+        ("compensate_input", Kind::Optional(&Kind::Any)),
+        ("action", Kind::Optional(&Kind::Opaque)),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
 pub(crate) static Q_CUSTOMER: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,

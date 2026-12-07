@@ -14,8 +14,11 @@
 //!   without an `order.email` MikroORM refuses the `notification` row (`Value for
 //!   Notification.to is required`), the module's transaction rolls back, the handler logs the
 //!   error and returns. With an
-//!   email Medusa inserts the notification and, with no provider for the `email` channel (a plain
-//!   Medusa has only the local one, on `feed`), marks it `failure`: not ported.
+//!   email Medusa inserts the notification and, with no enabled provider for the `email` channel
+//!   (a plain Medusa has only the local one, on `feed`), marks it `failure`, throws `Could not
+//!   find a notification provider for channel: email ...`, and the handler logs it and returns:
+//!   ported (see [`notify_without_provider`]). With an `email` provider the notification is
+//!   sent through it: not ported.
 //! - `payment.webhook_received` → `payment-webhook-handler`: the provider's
 //!   `getWebhookActionAndData`, then `processPaymentWorkflow` unless the action carries no
 //!   session id or is one it ignores. Emitted by `POST /hooks/payment/:provider` (delay 5 s,
@@ -59,6 +62,8 @@ pub enum Outcome {
 pub struct Subscribers {
     /// `EVENT_LOG`: where the reference's `record-events` subscriber appends each event.
     pub event_log: Option<PathBuf>,
+    /// Medusa's database, for the subscribers that write; without it they are not ported.
+    pub db: Option<sqlx::PgPool>,
 }
 
 impl Subscribers {
@@ -68,6 +73,7 @@ impl Subscribers {
                 .ok()
                 .filter(|p| !p.is_empty())
                 .map(PathBuf::from),
+            db: None,
         }
     }
 
@@ -82,7 +88,7 @@ impl Subscribers {
     }
 
     /// Runs the event's subscribers on the job's data (`{"data", "metadata"}` as JSON text).
-    pub fn handle(&self, name: &str, job_data: &str) -> Outcome {
+    pub async fn handle(&self, name: &str, job_data: &str) -> Outcome {
         let job: Value = match serde_json::from_str(job_data) {
             Ok(job) => job,
             Err(e) => {
@@ -97,7 +103,20 @@ impl Subscribers {
         let mut results = Vec::new();
         for id in self.named(name) {
             let ported = match id {
-                "configurable-notifications-handler" => notification_writes_nothing(data),
+                "configurable-notifications-handler" => match notification(data) {
+                    Notification::Nothing => true,
+                    Notification::Written(n) => match &self.db {
+                        Some(db) => match notify_without_provider(db, &n).await {
+                            Ok(done) => done,
+                            Err(e) => {
+                                eprintln!("rustdusa worker: {id} on {name}: {e}");
+                                false
+                            }
+                        },
+                        None => false,
+                    },
+                    Notification::NotPorted => false,
+                },
                 "payment-webhook-handler" => webhook_is_system(data),
                 _ => false,
             };
@@ -170,16 +189,103 @@ fn pick<'a>(path: &str, payload: Option<&'a Value>) -> Result<Option<&'a Value>,
     Ok(Some(result))
 }
 
-/// `configurable-notifications-handler` on `order.created` writes nothing when the notification's
-/// `to` (`order.email` of the data) is `undefined` or `null`: MikroORM refuses the
-/// `notification` row (`to` is required) inside the module's transaction, which rolls back, and
-/// the handler logs the error and returns. False for anything else (an address, or data where the
-/// handler itself would throw).
-fn notification_writes_nothing(data: Option<&Value>) -> bool {
+/// What `configurable-notifications-handler` does with an `order.created` event's data.
+#[derive(Debug, PartialEq)]
+enum Notification {
+    /// The notification's `to` (`order.email` of the data) is `undefined` or `null`: MikroORM
+    /// refuses the `notification` row (`to` is required) inside the module's transaction, which
+    /// rolls back, and the handler logs the error and returns.
+    Nothing,
+    /// A row Medusa writes: `to`, `resource_id` (`order.id`, `None` for `undefined` or `null`)
+    /// and the row's `data` (`{ order_id }`, the key left out when `undefined`).
+    Written(NewNotification),
+    /// Data where the handler would throw or write a value not checked here.
+    NotPorted,
+}
+
+#[derive(Debug, PartialEq)]
+struct NewNotification {
+    to: String,
+    resource_id: Option<String>,
+    data: Value,
+}
+
+fn notification(data: Option<&Value>) -> Notification {
     if !matches!(data, Some(Value::Object(_))) {
-        return false;
+        return Notification::NotPorted;
     }
-    matches!(pick("order.email", data), Ok(None) | Ok(Some(Value::Null)))
+    let to = match pick("order.email", data) {
+        Ok(None) | Ok(Some(Value::Null)) => return Notification::Nothing,
+        // An empty string: MikroORM's required check was not read for it.
+        Ok(Some(Value::String(s))) if !s.is_empty() => s.clone(),
+        _ => return Notification::NotPorted,
+    };
+    // `resource_id` and `data.order_id` are the same path.
+    // `JSON.stringify` leaves an `undefined` key out of the row's `data`.
+    let mut row_data = Map::new();
+    let resource_id = match pick("order.id", data) {
+        Ok(None) => None,
+        Ok(Some(Value::Null)) => {
+            row_data.insert("order_id".into(), Value::Null);
+            None
+        }
+        Ok(Some(Value::String(id))) => {
+            row_data.insert("order_id".into(), Value::String(id.clone()));
+            Some(id.clone())
+        }
+        _ => return Notification::NotPorted,
+    };
+    Notification::Written(NewNotification {
+        to,
+        resource_id,
+        data: Value::Object(row_data),
+    })
+}
+
+/// The channel of the handler's only notification.
+const CHANNEL: &str = "email";
+
+/// `notificationService.createNotifications(...)` (`@medusajs/notification`) when no enabled
+/// provider has the `email` channel (`getProviderForChannels` reads the enabled providers
+/// only): the `notification` row is inserted (`noti_<ULID>`, `status` `pending`, no provider),
+/// then updated to `failure` outside the insert's transaction, and the module throws, which the
+/// handler catches and logs. The module emits no event. `Ok(false)` (nothing written) when an
+/// enabled provider has the channel: Medusa would send the notification through it.
+async fn notify_without_provider(
+    db: &sqlx::PgPool,
+    n: &NewNotification,
+) -> Result<bool, sqlx::Error> {
+    let provider: bool = sqlx::query_scalar(
+        "select exists (select 1 from notification_provider \
+         where is_enabled and deleted_at is null and $1 = any(channels))",
+    )
+    .bind(CHANNEL)
+    .fetch_one(db)
+    .await?;
+    if provider {
+        return Ok(false);
+    }
+    let id = crate::store::new_id("noti");
+    sqlx::query(
+        "insert into notification (id, \"to\", channel, template, data, trigger_type, \
+         resource_id, status) values ($1, $2, $3, 'order-created-template', $4, \
+         'order.created', $5, 'pending')",
+    )
+    .bind(&id)
+    .bind(&n.to)
+    .bind(CHANNEL)
+    .bind(&n.data)
+    .bind(&n.resource_id)
+    .execute(db)
+    .await?;
+    sqlx::query("update notification set status = 'failure', updated_at = now() where id = $1")
+        .bind(&id)
+        .execute(db)
+        .await?;
+    eprintln!(
+        "rustdusa worker: Failed to send notification for order.created Could not find a notification provider for channel: {CHANNEL} for notification id {id}"
+    );
+    Ok(true)
 }
 
 /// `payment-webhook-handler` does nothing for the system provider: `getWebhookActionAndData`
@@ -233,6 +339,14 @@ fn record_events_value(name: &str, job: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// `handle` on a runtime of its own (none of these jobs reaches the database).
+    fn handle_now(s: &Subscribers, name: &str, data: &str) -> Outcome {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(s.handle(name, data))
+    }
+
     // Expected lines: what record-events.ts writes for the same job, from `node -e`.
     #[test]
     fn event_log_line_is_written_as_record_events_writes_it() {
@@ -264,8 +378,11 @@ mod tests {
 
     #[test]
     fn events_without_subscribers_are_completed() {
-        let s = Subscribers { event_log: None };
-        assert_eq!(s.handle("cart.created", "{}"), complete("[]", 0));
+        let s = Subscribers {
+            event_log: None,
+            db: None,
+        };
+        assert_eq!(handle_now(&s, "cart.created", "{}"), complete("[]", 0));
     }
 
     // The data `POST /hooks/payment/system_default` publishes (`{ provider, payload: { data,
@@ -274,13 +391,17 @@ mod tests {
 
     #[test]
     fn system_provider_webhooks_do_nothing() {
-        let s = Subscribers { event_log: None };
+        let s = Subscribers {
+            event_log: None,
+            db: None,
+        };
         assert_eq!(
-            s.handle("payment.webhook_received", SYSTEM_WEBHOOK),
+            handle_now(&s, "payment.webhook_received", SYSTEM_WEBHOOK),
             complete("[null]", 1)
         );
         assert_eq!(
-            s.handle(
+            handle_now(
+                &s,
                 "payment.webhook_received",
                 r#"{"data":{"provider":"pp_system_default"}}"#
             ),
@@ -293,7 +414,7 @@ mod tests {
             r#"{"data":{}}"#,
             r#"{}"#,
         ] {
-            let Outcome::Fail { reason } = s.handle("payment.webhook_received", other) else {
+            let Outcome::Fail { reason } = handle_now(&s, "payment.webhook_received", other) else {
                 panic!("completed {other}")
             };
             assert!(reason.contains("payment-webhook-handler"));
@@ -302,7 +423,10 @@ mod tests {
 
     #[test]
     fn order_notifications_without_an_address_write_nothing() {
-        let s = Subscribers { event_log: None };
+        let s = Subscribers {
+            event_log: None,
+            db: None,
+        };
         for nothing in [
             r#"{"data":{"id":"order_1"}}"#,
             r#"{"data":{"order":{"id":"order_1"}}}"#,
@@ -310,7 +434,7 @@ mod tests {
             r#"{"data":{"order":null}}"#,
         ] {
             assert_eq!(
-                s.handle("order.created", nothing),
+                handle_now(&s, "order.created", nothing),
                 complete("[null]", 1),
                 "{nothing}"
             );
@@ -323,7 +447,7 @@ mod tests {
             r#"{"data":null}"#,
             r#"{}"#,
         ] {
-            let Outcome::Fail { reason } = s.handle("order.created", written) else {
+            let Outcome::Fail { reason } = handle_now(&s, "order.created", written) else {
                 panic!("completed {written}")
             };
             assert!(reason.contains("configurable-notifications-handler"));
@@ -335,22 +459,65 @@ mod tests {
     }
 
     #[test]
+    fn order_notifications_with_an_address_are_rows() {
+        let of = |data: &str| notification(Some(&serde_json::from_str(data).unwrap()));
+        let row = |to: &str, id: Option<&str>, data: &str| {
+            Notification::Written(NewNotification {
+                to: to.into(),
+                resource_id: id.map(Into::into),
+                data: serde_json::from_str(data).unwrap(),
+            })
+        };
+        assert_eq!(
+            of(r#"{"order":{"id":"order_1","email":"a@example.com"}}"#),
+            row(
+                "a@example.com",
+                Some("order_1"),
+                r#"{"order_id":"order_1"}"#
+            )
+        );
+        assert_eq!(
+            of(r#"{"order":{"email":"a@example.com"}}"#),
+            row("a@example.com", None, "{}")
+        );
+        assert_eq!(
+            of(r#"{"order":{"email":"a@example.com","id":null}}"#),
+            row("a@example.com", None, r#"{"order_id":null}"#)
+        );
+        // `pickValueFromObject` returns a string met on the way, for both paths.
+        assert_eq!(
+            of(r#"{"order":"order_1"}"#),
+            row("order_1", Some("order_1"), r#"{"order_id":"order_1"}"#)
+        );
+        assert_eq!(of(r#"{"order":{"id":"o"}}"#), Notification::Nothing);
+        for odd in [
+            r#"{"order":{"email":""}}"#,
+            r#"{"order":{"email":1}}"#,
+            r#"{"order":{"email":"a@example.com","id":2}}"#,
+            r#"{"order":[{"email":"a@example.com"}]}"#,
+        ] {
+            assert_eq!(of(odd), Notification::NotPorted, "{odd}");
+        }
+    }
+
+    #[test]
     fn event_log_is_appended() {
         let path =
             std::env::temp_dir().join(format!("rustdusa-worker-test-{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let s = Subscribers {
             event_log: Some(path.clone()),
+            db: None,
         };
         for _ in 0..2 {
             assert_eq!(
-                s.handle("cart.created", r#"{"data":{"id":"c"},"metadata":{}}"#),
+                handle_now(&s, "cart.created", r#"{"data":{"id":"c"},"metadata":{}}"#),
                 complete("[null]", 1)
             );
         }
         // The named subscriber's result, then the wildcard's.
         assert_eq!(
-            s.handle("payment.webhook_received", SYSTEM_WEBHOOK),
+            handle_now(&s, "payment.webhook_received", SYSTEM_WEBHOOK),
             complete("[null,null]", 2)
         );
         let text = std::fs::read_to_string(&path).unwrap();

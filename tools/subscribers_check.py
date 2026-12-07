@@ -8,12 +8,12 @@ In each, the same events are published:
 - `POST /hooks/payment/system_default` and `/hooks/payment/pp_system_default` (Medusa's route
   publishes `payment.webhook_received` with a 5 s delay and 3 attempts);
 - `order.created` jobs added to the bus as Medusa adds them, with data that has no
-  `order.email` (`{id}`, `{order: {id}}`) and with one that has it.
+  `order.email` (`{id}`, `{order: {id}}`) and with two that have it (with and without an
+  `order.id`).
 
-Expected: the webhooks and the address-less notifications complete in both runs with the same
-return value and write nothing; the notification with an address is completed by Medusa (which
-writes a `notification` row and marks it `failure`, there being no `email` provider) and failed by
-rustdusa (not ported), so a Medusa worker can retry it.
+Expected: every job completes in both runs with the same return value; the address-less
+notifications write nothing; each one with an address writes the same `notification` row in both
+runs (marked `failure`, there being no `email` provider); both runs log the same events.
 
   tools/subscribers-check.sh
 """
@@ -35,6 +35,7 @@ ORDER_EVENTS = [
     ("no order", {"id": "order_check_1"}),
     ("no email", {"order": {"id": "order_check_2"}}),
     ("email", {"order": {"id": "order_check_3", "email": "buyer@example.com"}}),
+    ("email, no id", {"order": {"email": "other@example.com"}}),
 ]
 
 ADD_JOB = """
@@ -114,7 +115,9 @@ def main():
             changes = sd.raw_changes(a.container, a.template, template_hashes, db)
             notifications = sd.psql(a.container, db, "select json_agg(json_build_object('to', \"to\", "
                                     "'channel', channel, 'status', status, 'trigger_type', trigger_type, "
-                                    "'resource_id', resource_id, 'data', data) order by created_at) "
+                                    "'resource_id', resource_id, 'data', data, 'template', template, "
+                                    "'provider_id', provider_id, 'id_prefix', split_part(id, '_', 1)) "
+                                    "order by created_at) "
                                     "from notification").strip()
             for p in procs:
                 sd.stop(p)
@@ -125,6 +128,7 @@ def main():
                 "tables": sorted(t for t in changes if t not in sd.BOOKKEEPING),
                 "notifications": json.loads(notifications) if notifications else None,
                 "rust_log": open(rust_log_path).read(),
+                "events": sorted(open(events).read().splitlines()) if os.path.exists(events) else [],
             }
             sd.psql(a.container, "postgres", f'drop database if exists "{db}" with (force)')
     finally:
@@ -157,19 +161,20 @@ def main():
           "system provider webhooks: completed by both workers with the same return value")
     orders = lambda o: [x for x in o if x[0] == "order.created"]
     so, wo = orders(s), orders(w)
-    check(len(so) == 3 and all(x[1:3] == ("completed", "[null,null]") for x in so),
-          "Medusa completes the three order.created jobs (the handler catches its errors)")
-    check(len(wo) == 3 and [x[1] for x in wo].count("completed") == 2
-          and all(x[2] == "[null,null]" for x in wo if x[1] == "completed")
-          and [x for x in wo if x[1] == "failed"] and "configurable-notifications-handler"
-          in [x for x in wo if x[1] == "failed"][0][3],
-          "rustdusa completes the two without an address the same way and fails the one with it")
+    n = len(ORDER_EVENTS)
+    check(len(so) == n and all(x[1:3] == ("completed", "[null,null]") for x in so),
+          f"Medusa completes the {n} order.created jobs (the handler catches its errors)")
+    check(sorted(x[:3] for x in wo) == sorted(x[:3] for x in so),
+          "rustdusa completes them the same way")
     sn = results["shared"]["notifications"] or []
-    check(len(sn) == 1 and sn[0]["to"] == "buyer@example.com" and sn[0]["status"] == "failure"
-          and sn[0]["channel"] == "email" and sn[0]["resource_id"] == "order_check_3",
-          "Medusa wrote one notification, for the order with an address, and marked it failure")
-    check(results["shared"]["tables"] == ["notification"] and results["worker"]["tables"] == [],
+    check(len(sn) == 2 and all(x["status"] == "failure" and x["channel"] == "email" for x in sn)
+          and sn[0]["resource_id"] == "order_check_3" and sn[1]["data"] == {},
+          "Medusa wrote one notification per order with an address, marked failure")
+    check(results["worker"]["notifications"] == sn, "rustdusa wrote the same notifications")
+    check(results["shared"]["tables"] == ["notification"] and results["worker"]["tables"] == ["notification"],
           "nothing else written in either run")
+    check(results["shared"]["events"] == results["worker"]["events"] and results["shared"]["events"],
+          f"the same event log in both runs ({len(results['shared']['events'])} events)")
     print(f"\nsubscribers check: {'all ok' if not failures else f'{failures} failures'}")
     sys.exit(1 if failures else 0)
 

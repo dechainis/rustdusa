@@ -35,9 +35,12 @@ pub fn enabled() -> bool {
     std::env::var("RUSTDUSA_WORKER").as_deref() == Ok("on")
 }
 
-/// Starts the worker on Medusa's Redis (`REDIS_URL`) in the background.
-pub fn spawn(redis_url: &str) -> Result<(), redis::RedisError> {
-    let worker = Worker::new(redis_url, Subscribers::from_env())?;
+/// Starts the worker on Medusa's Redis (`REDIS_URL`) in the background; `db` is Medusa's
+/// database, which the subscribers that write use.
+pub fn spawn(redis_url: &str, db: sqlx::PgPool) -> Result<(), redis::RedisError> {
+    let mut subscribers = Subscribers::from_env();
+    subscribers.db = Some(db);
+    let worker = Worker::new(redis_url, subscribers)?;
     println!(
         "rustdusa worker: consuming {} as worker {}",
         protocol::QUEUE,
@@ -252,7 +255,7 @@ impl Worker {
                 reason: reason.clone(),
             },
             None => {
-                let work = async { self.subscribers.handle(&job.name, &job.data) };
+                let work = self.subscribers.handle(&job.name, &job.data);
                 let renew = self.renew_lock(&job.id, token);
                 tokio::pin!(work, renew);
                 tokio::select! {
@@ -400,6 +403,7 @@ mod tests {
             &url,
             Subscribers {
                 event_log: Some(log.clone()),
+                db: None,
             },
         )
         .unwrap();
@@ -469,6 +473,7 @@ mod tests {
             &url,
             Subscribers {
                 event_log: Some(log.clone()),
+                db: None,
             },
         )
         .unwrap();

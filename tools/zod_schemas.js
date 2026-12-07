@@ -108,6 +108,9 @@ const SPECS = [
   ['TRANSLATIONS_BATCH', pick('translations', 'AdminBatchTranslations')],
   ['TRANSLATION_SETTINGS_BATCH', pick('translations', 'AdminBatchTranslationSettings')],
   ['SEARCH_REINDEX', pick('search-indexes', 'AdminReindexSearchIndex')],
+  // Workflow engine routes (batch 8).
+  ['WORKFLOW_RUN', pick('workflows-executions', 'AdminCreateWorkflowsRun')],
+  ['WORKFLOW_STEP', pick('workflows-executions', 'AdminCreateWorkflowsAsyncResponse')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],

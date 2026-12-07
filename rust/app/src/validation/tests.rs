@@ -105,6 +105,8 @@ fn schema(name: &str) -> &'static Object {
         "TRANSLATIONS_BATCH" => &TRANSLATIONS_BATCH,
         "TRANSLATION_SETTINGS_BATCH" => &TRANSLATION_SETTINGS_BATCH,
         "SEARCH_REINDEX" => &SEARCH_REINDEX,
+        "WORKFLOW_RUN" => &WORKFLOW_RUN,
+        "WORKFLOW_STEP" => &WORKFLOW_STEP,
         "Q_CUSTOMER" => &Q_CUSTOMER,
         "Q_USER" => &Q_USER,
         "Q_INVITE" => &Q_INVITE,
