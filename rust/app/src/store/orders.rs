@@ -26,12 +26,12 @@
 //! of the order's version with no tax line or adjustment, both addresses, live
 //! variants, rows whose physical order is their id order. Anything else goes to Medusa.
 
-use super::{answerable, or_forward, plain_query, reply, take_fields};
+use super::{answerable, plain_query, reply, take_fields};
 use crate::{Shared, auth, fields::Node, graph::Graph, medusa_http, order_totals::format_order};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
-    http::{StatusCode, header},
+    http::StatusCode,
     response::Response,
 };
 use serde_json::{Map, Value, json};
@@ -998,8 +998,8 @@ pub async fn retrieve(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Response {
-    let anonymous = !req.headers().contains_key(header::AUTHORIZATION)
-        && !req.headers().contains_key(header::COOKIE);
+    // The route reads no actor: a customer's token answers as an anonymous request does.
+    let anonymous = super::cart_actor::actor(req.headers(), state.jwt_secret.as_deref()).is_some();
     let shape = fields_only(req.uri().query(), RETRIEVE_CONFIG)
         .and_then(|node| Shape::of(&node, &defaults(RETRIEVE_CONFIG)));
     let answer = match shape {
@@ -1014,7 +1014,8 @@ pub async fn retrieve(
         }
         _ => Ok(None),
     };
-    or_forward(&state, req, "order", answer).await
+    let route = super::store_depth::Read::Order(&id);
+    super::store_depth::or_refuse(&state, route, req, "order", answer).await
 }
 
 /// One page of orders for the list workflow: the rows of `ids`, each read for `shape`.
@@ -1080,5 +1081,12 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
         .await,
         _ => Ok(None),
     };
-    or_forward(&state, req, "orders", answer).await
+    super::store_depth::or_refuse(
+        &state,
+        super::store_depth::Read::Orders,
+        req,
+        "orders",
+        answer,
+    )
+    .await
 }

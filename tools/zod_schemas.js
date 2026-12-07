@@ -14,10 +14,12 @@ const path = require('path')
 const ROOT = path.resolve(__dirname, '..')
 const API = path.join(ROOT, 'reference/node_modules/@medusajs/medusa/dist/api')
 const admin = (dir) => require(path.join(API, 'admin', dir, 'validators.js'))
+const store = (dir) => require(path.join(API, 'store', dir, 'validators.js'))
 const utils = require(path.join(API, 'utils/validators.js'))
 
 const resolve = (s) => (typeof s === 'function' ? s(undefined) : s)
 const pick = (dir, name) => () => resolve(admin(dir)[name])
+const pickStore = (dir, name) => () => resolve(store(dir)[name])
 const link = () => utils.createLinkBody()
 const batch = (dir, c, u, d) => () => {
   const m = admin(dir)
@@ -75,6 +77,10 @@ const SPECS = [
   ['SERVICE_ZONE_CREATE', pick('fulfillment-sets', 'AdminCreateFulfillmentSetServiceZonesSchema')],
   ['SERVICE_ZONE_UPDATE', pick('fulfillment-sets', 'AdminUpdateFulfillmentSetServiceZonesSchema')],
   ['PAYMENT_CAPTURE', pick('payments', 'AdminCreatePaymentCapture')],
+  // Store bodies (`crate::store::store_depth`).
+  ['STORE_RETURN_CREATE', pickStore('returns', 'StorePostReturnsReqSchema')],
+  ['STORE_CUSTOMER_CREATE', pickStore('customers', 'StoreCreateCustomer')],
+  ['STORE_CUSTOMER_UPDATE', pickStore('customers', 'StoreUpdateCustomer')],
   // Query schemas of the same routes.
   ['Q_CUSTOMER', pick('customers', 'AdminCustomerParams')],
   ['Q_USER', pick('users', 'AdminGetUserParams')],

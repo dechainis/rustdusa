@@ -3942,3 +3942,81 @@ write("zzzzzzzzz-files.jsonl", [
      MFA, {"format": "xml"}),
     ("customer export bad batch size", "POST", "/admin/customers/export", MFA, {"batch_size": True}),
 ])
+
+# ---------------------------------------------------------------------------------------------
+# Store depth (rust/app/src/store/store_depth.rs): the refusals of the Store API reads and of
+# POST /store/returns and /store/customers(/me) in Medusa's middleware order (publishable key,
+# authenticate, body and query zod, the routes' pricing context and 404s), and reads a customer's
+# token does not change. Named zzzzzzzzzz- to record after every other file. Nothing here writes:
+# every write is refused before its workflow (a valid body with an invalid query is refused by
+# the query validator first).
+V["SD_PRODUCT"] = sql("select id from product where handle = 'shorts'")
+SD_RETURN = {"order_id": "${ORDER}", "items": [{"id": "nope", "quantity": 1}],
+             "return_shipping": {"option_id": "so_zz_missing"}}
+so, pp, rr = "/store/shipping-options", "/store/payment-providers", "/store/return-reasons"
+pv, pr = "/store/product-variants", "/store/products"
+write("zzzzzzzzzz-store.jsonl", [
+    # GET /store/orders/:id
+    ("order no key", "GET", "/store/orders/${ORDER}?fields=id", {}, None),
+    ("order unknown key", "GET", "/store/orders/${ORDER}?fields=id&offset=1", KEY, None),
+    ("order two unknown keys", "GET", "/store/orders/${ORDER}?limit=1&q=x", KEY, None),
+    ("order missing", "GET", "/store/orders/order_zz_missing", KEY, None),
+    ("order missing logged in", "GET", "/store/orders/order_zz_missing?fields=id", AUTH, None),
+    ("order logged in", "GET", "/store/orders/${ORDER}?fields=id,email", AUTH, None),
+    # GET /store/orders
+    ("orders unknown key", "GET", "/store/orders?fields=id&zz=1", AUTH, None),
+    ("orders bad status", "GET", "/store/orders?status=nope&fields=id", AUTH, None),
+    ("orders status", "GET", "/store/orders?status=pending&fields=id", AUTH, None),
+    ("orders bad limit", "GET", "/store/orders?limit=abc", AUTH, None),
+    # GET /store/shipping-options
+    ("shipping options no cart and unknown", "GET", so + "?zz=1", KEY, None),
+    ("shipping options bad is_return", "GET", so + "?cart_id=${CART_EMPTY}&is_return=Nope", KEY, None),
+    ("shipping options bad limit", "GET", so + "?cart_id=${CART_EMPTY}&limit=abc", KEY, None),
+    ("shipping options no key", "GET", so + "?cart_id=${CART_EMPTY}&fields=id", {}, None),
+    # GET /store/payment-providers
+    ("payment providers no region", "GET", pp + "?limit=5", KEY, None),
+    ("payment providers empty region", "GET", pp + "?region_id=&limit=5", KEY, None),
+    ("payment providers order desc", "GET", pp + "?region_id=${REGION}&order=-id", KEY, None),
+    ("payment providers order other", "GET", pp + "?region_id=${REGION}&order=is_enabled", KEY, None),
+    # GET /store/return-reasons
+    ("return reasons unknown", "GET", rr + "?q=x", KEY, None),
+    ("return reasons limit 0 order", "GET", rr + "?limit=0&order=created_at", KEY, None),
+    ("return reasons order value", "GET", rr + "?order=value&fields=id,value", KEY, None),
+    ("return reasons no key", "GET", rr, {}, None),
+    # GET /store/product-variants(/:id)
+    ("variants bad backorder", "GET", pv + "?fields=id&allow_backorder=no", KEY, None),
+    ("variants price without region", "GET", pv + "?fields=id,calculated_price", KEY, None),
+    ("variants unknown region", "GET", pv + "?fields=id&region_id=reg_zz_missing", KEY, None),
+    ("variants logged in", "GET", pv + "?fields=id,sku&limit=2", AUTH, None),
+    ("variants logged in with price", "GET", pv + "?fields=id&limit=2&region_id=${REGION}", AUTH, None),
+    ("variant missing", "GET", pv + "/variant_zz_missing", KEY, None),
+    ("variant of draft product", "GET", pv + "/${VARIANT_DRAFT}?fields=id", KEY, None),
+    ("variant logged in", "GET", pv + "/${VARIANT}?fields=id,sku", AUTH, None),
+    ("variant price without region", "GET", pv + "/variant_zz_missing?fields=id,calculated_price", KEY, None),
+    # GET /store/products/:id
+    ("product missing", "GET", pr + "/prod_zz_missing", KEY, None),
+    ("product price without region", "GET", pr + "/${SD_PRODUCT}?fields=id,*variants.calculated_price", KEY, None),
+    ("product unknown region", "GET", pr + "/${SD_PRODUCT}?fields=id&region_id=reg_zz_missing", KEY, None),
+    ("product bad offset", "GET", pr + "/${SD_PRODUCT}?offset=xyz", KEY, None),
+    ("product logged in", "GET", pr + "/${SD_PRODUCT}?fields=id,handle", AUTH, None),
+    ("product unknown filter", "GET", pr + "/${SD_PRODUCT}?zz=1", KEY, None),
+    # GET /store/product-tags/:id, /store/product-types/:id
+    ("tag missing", "GET", "/store/product-tags/ptag_zz_missing", KEY, None),
+    ("type missing fields", "GET", "/store/product-types/ptyp_zz_missing?fields=id,value", KEY, None),
+    # POST /store/returns
+    ("return no key", "POST", "/store/returns", {}, SD_RETURN),
+    ("return empty body", "POST", "/store/returns", KEY, {}),
+    ("return bad shipping", "POST", "/store/returns", KEY, {**SD_RETURN, "return_shipping": {"price": "x"}}),
+    ("return unknown query", "POST", "/store/returns?zz=1", KEY, SD_RETURN),
+    ("return items with fields", "POST", "/store/returns?fields=id,status", KEY, SD_RETURN),
+    # POST /store/customers, /store/customers/me
+    ("create customer logged in other email", "POST", "/store/customers", AUTH, {"email": "sd@example.com"}),
+    ("create customer logged in bad body", "POST", "/store/customers", AUTH, {"email": 1, "zz": True}),
+    ("create customer missing identity", "POST", "/store/customers", actorless("authid_zz_missing"),
+     {"email": "sd-2@example.com", "first_name": "Sd"}),
+    ("update me unknown key", "POST", "/store/customers/me", AUTH, {"emaill": "x@example.com"}),
+    ("update me bad type", "POST", "/store/customers/me", AUTH, {"first_name": 1}),
+    ("update me unknown query", "POST", "/store/customers/me?offset=1", AUTH, {"first_name": "Ana"}),
+    ("update me no key", "POST", "/store/customers/me", {"authorization": AUTH["authorization"]},
+     {"first_name": "Ana"}),
+])

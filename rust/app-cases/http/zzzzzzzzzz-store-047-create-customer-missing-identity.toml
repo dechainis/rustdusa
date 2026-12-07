@@ -1,0 +1,22 @@
+[request]
+method = "POST"
+path = "/store/customers"
+body = '{"email": "sd-2@example.com", "first_name": "Sd"}'
+
+[request.headers]
+authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY3Rvcl9pZCI6IiIsImFjdG9yX3R5cGUiOiJjdXN0b21lciIsImF1dGhfaWRlbnRpdHlfaWQiOiJhdXRoaWRfenpfbWlzc2luZyIsImF1dGhfcHJvdmlkZXIiOiJlbWFpbHBhc3MiLCJtZmFfZW5hYmxlZCI6ZmFsc2UsIm1mYV9jaGFsbGVuZ2VfY29tcGxldGVkX2F0IjpudWxsLCJhcHBfbWV0YWRhdGEiOnt9LCJ1c2VyX21ldGFkYXRhIjp7fSwiaWF0IjoxNzk2NDAwMDAwLCJleHAiOjQxMDI0NDQ4MDB9.25SYiGBGdvyt0qsBeAzXXY1grSHrN_1sRmQ7aENQyv4"
+content-type = "application/json"
+x-publishable-api-key = "pk_92a8e132a22ec09372efdffaeddd676b4c73440c4f677f8b814a2323204b2525"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+access-control-allow-credentials = "true"
+content-security-policy = "frame-ancestors 'self'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+vary = "Origin"
+x-content-type-options = "nosniff"
+x-frame-options = "SAMEORIGIN"

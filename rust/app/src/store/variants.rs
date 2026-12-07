@@ -21,7 +21,7 @@
 //! `*images` alone each image carries the whole product. That was not ported.
 
 use super::products::{inventory, key_channels, prices};
-use super::{Page, answerable, is_id, or_forward, plain_query, reply};
+use super::{Page, answerable, is_id, plain_query, reply};
 use crate::{
     Shared,
     fields::{self, Node},
@@ -68,14 +68,21 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     });
     let answer = match parsed {
         Some((page, order, filters, q))
-            if anonymous(&req) && answerable(&state, req.headers()).await =>
+            if signed_in_ok(&req, &q) && answerable(&state, req.headers()).await =>
         {
             let token = key(&req);
             page_of(&state.db, &token, &page, (order, filters), &q).await
         }
         _ => Ok(None),
     };
-    or_forward(&state, req, "product variants", answer).await
+    super::store_depth::or_refuse(
+        &state,
+        super::store_depth::Read::Variants,
+        req,
+        "product variants",
+        answer,
+    )
+    .await
 }
 
 pub async fn retrieve(
@@ -86,19 +93,26 @@ pub async fn retrieve(
     let parsed = plain_query(req.uri().query())
         .and_then(|q| parse(q, "store/product-variants#retrieveProductVariantConfig"));
     let answer = match parsed {
-        Some(q) if anonymous(&req) && answerable(&state, req.headers()).await => {
+        Some(q) if signed_in_ok(&req, &q) && answerable(&state, req.headers()).await => {
             let token = key(&req);
             one(&state.db, &token, &id, &q).await
         }
         _ => Ok(None),
     };
-    or_forward(&state, req, "product variant", answer).await
+    let route = super::store_depth::Read::Variant(&id);
+    super::store_depth::or_refuse(&state, route, req, "product variant", answer).await
 }
 
 /// A customer session or token can change prices (customer groups): those go to Medusa.
 fn anonymous(req: &Request<Body>) -> bool {
     !req.headers().contains_key(header::AUTHORIZATION)
         && !req.headers().contains_key(header::COOKIE)
+}
+
+/// Who may be answered: anyone [`anonymous`], and a customer's plain token when no price is asked
+/// for (the customer's groups only change the pricing context, `setPricingContext`).
+fn signed_in_ok(req: &Request<Body>, q: &Query) -> bool {
+    anonymous(req) || (!q.with_price && super::cart_actor::anonymous_or_customer(req.headers()))
 }
 
 fn key(req: &Request<Body>) -> String {
@@ -182,7 +196,7 @@ fn parse(mut q: HashMap<String, String>, config: &str) -> Option<Query> {
 
 /// The filters every variant read applies: not deleted, of a published product (not deleted)
 /// linked to one of the sales channels in `$1`.
-const VISIBLE: &str = "v.deleted_at is null and exists (select 1 from product p \
+pub(crate) const VISIBLE: &str = "v.deleted_at is null and exists (select 1 from product p \
      where p.id = v.product_id and p.deleted_at is null and p.status = 'published' \
        and exists (select 1 from product_sales_channel l where l.product_id = p.id \
          and l.deleted_at is null and l.sales_channel_id = any($1)))";

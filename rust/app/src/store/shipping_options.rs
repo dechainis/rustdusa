@@ -29,7 +29,7 @@
 //! soft-deleted rows on the way (links, locations, zones, variants), whose handling was not
 //! checked.
 
-use super::{answerable, is_id, or_forward, reply};
+use super::{answerable, is_id, reply};
 use crate::{
     Shared,
     fields::{self, Node},
@@ -140,7 +140,14 @@ pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
         Some(q) if answerable(&state, req.headers()).await => build(&state.db, &q).await,
         _ => Ok(None),
     };
-    or_forward(&state, req, "shipping options", answer).await
+    super::store_depth::or_refuse(
+        &state,
+        super::store_depth::Read::ShippingOptions,
+        req,
+        "shipping options",
+        answer,
+    )
+    .await
 }
 
 pub(super) struct Cart {

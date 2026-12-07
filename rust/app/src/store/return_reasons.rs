@@ -7,10 +7,12 @@
 //!
 //! Kept on purpose: `GET /store/return-reasons/<unknown id>` answers **`200 {}`**, not 404: the
 //! route writes `res.json({ return_reason })` with whatever the query found (`undefined`).
-//! Filters (`id`, `value`, `q`, `order`...) go to Medusa.
+//! The list takes `limit` (`0` answers no rows and the count), `offset`, `order` on one plain
+//! column (no tie breaker, as Medusa adds none: tied rows go to Medusa) and `fields`; its
+//! refusals (an unknown key) are [`super::store_depth`]'s. Filters go to Medusa.
 
-use super::{Page, answerable, or_forward, plain_query, reply, take_fields, take_page};
-use crate::{Shared, fields::Node, graph::Graph};
+use super::{Page, answerable, or_forward, plain_query, reply, take_fields};
+use crate::{Shared, fields::Node, graph::Graph, query_filters};
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -24,18 +26,39 @@ const MODULE: &str = "order";
 const ENTITY: &str = "ReturnReason";
 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
-    let parsed = plain_query(req.uri().query()).and_then(|mut q| {
-        let page = take_page(&mut q, DEFAULT_LIMIT)?;
-        let node = take_fields(&mut q, "store/return-reasons#listTransformQueryConfig");
-        q.is_empty().then_some((page, node))
+    // `limit` (a `0` included), `offset`, `order` on one plain column and `fields`, as
+    // `crate::query_filters` takes them; filters go to Medusa.
+    let parsed = query_filters::parse(req.uri().query()).and_then(|mut q| {
+        let page = query_filters::take_page(&mut q, DEFAULT_LIMIT)?;
+        let order = match query_filters::take_text(&mut q, "order").ok()? {
+            Some(o) => Some(query_filters::order_by(
+                crate::model::entity(MODULE, ENTITY),
+                &o,
+                Some("t"),
+            )?),
+            None => None,
+        };
+        let fields = query_filters::take_text(&mut q, "fields").ok()?;
+        let node = crate::fields::tree(&crate::fields::select(
+            fields.as_deref(),
+            crate::model::route("store/return-reasons#listTransformQueryConfig"),
+        ));
+        q.is_empty().then_some((page, order, node))
     });
     let answer = match parsed {
-        Some((page, node)) if answerable(&state, req.headers()).await => {
-            list_page(&state.db, page, &node).await
+        Some((page, order, node)) if answerable(&state, req.headers()).await => {
+            list_page(&state.db, page, order, &node).await
         }
         _ => Ok(None),
     };
-    or_forward(&state, req, "return reasons", answer).await
+    super::store_depth::or_refuse(
+        &state,
+        super::store_depth::Read::ReturnReasons,
+        req,
+        "return reasons",
+        answer,
+    )
+    .await
 }
 
 pub async fn retrieve(
@@ -54,20 +77,26 @@ pub async fn retrieve(
     or_forward(&state, req, "return reason", answer).await
 }
 
+/// One page of live reasons, ordered by `id` or by `order` (rows tied on it go to Medusa).
 async fn list_page(
     db: &sqlx::PgPool,
     page: Page,
+    order: Option<(String, String)>,
     node: &Node,
 ) -> Result<Option<Response>, sqlx::Error> {
-    let ids_sql = format!(
-        "select id from return_reason where deleted_at is null order by id asc limit {} offset {}",
-        page.limit, page.offset
-    );
-    let ids = sqlx::query_scalar::<_, String>(&ids_sql).fetch_all(db);
-    let count =
-        sqlx::query_scalar::<_, i64>("select count(*) from return_reason where deleted_at is null")
-            .fetch_one(db);
-    let (ids, count) = tokio::try_join!(ids, count)?;
+    let Some((ids, count)) = query_filters::page_ids(
+        db,
+        "return_reason",
+        "t.deleted_at is null",
+        &[],
+        &query_filters::Where::default(),
+        order.as_ref(),
+        &page,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
     let Some(reasons) = Graph::new(db, MODULE).fetch(ENTITY, &ids, node).await? else {
         return Ok(None);
     };

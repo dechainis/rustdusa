@@ -2899,6 +2899,102 @@ pub(crate) static PAYMENT_CAPTURE: Object = Object {
     checks: &[],
 };
 
+pub(crate) static STORE_RETURN_CREATE: Object = Object {
+    fields: &[
+        ("order_id", Kind::Str(&[Check::MinLen(1)])),
+        (
+            "items",
+            Kind::Array(
+                &Kind::Object(&Object {
+                    fields: &[
+                        ("id", Kind::Str(&[])),
+                        ("quantity", Kind::Num(&[Check::Above(1.0, true, "1")])),
+                        (
+                            "reason_id",
+                            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+                        ),
+                        ("note", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+                    ],
+                    extra: Extra::Strip,
+                    checks: &[],
+                }),
+                &[],
+            ),
+        ),
+        (
+            "return_shipping",
+            Kind::Object(&Object {
+                fields: &[
+                    ("option_id", Kind::Str(&[])),
+                    ("price", Kind::Optional(&Kind::Num(&[]))),
+                ],
+                extra: Extra::Strip,
+                checks: &[],
+            }),
+        ),
+        ("note", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+        ("receive_now", Kind::Optional(&Kind::Bool)),
+        (
+            "location_id",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static STORE_CUSTOMER_CREATE: Object = Object {
+    fields: &[
+        (
+            "email",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[Check::Email]))),
+        ),
+        (
+            "company_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "first_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "last_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        ("phone", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
+pub(crate) static STORE_CUSTOMER_UPDATE: Object = Object {
+    fields: &[
+        (
+            "company_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "first_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        (
+            "last_name",
+            Kind::Optional(&Kind::Nullable(&Kind::Str(&[]))),
+        ),
+        ("phone", Kind::Optional(&Kind::Nullable(&Kind::Str(&[])))),
+        (
+            "metadata",
+            Kind::Optional(&Kind::Nullable(&Kind::Record(&Kind::Any))),
+        ),
+    ],
+    extra: Extra::Strip,
+    checks: &[],
+};
+
 pub(crate) static Q_CUSTOMER: Object = Object {
     fields: &[("fields", Kind::Optional(&Kind::Str(&[])))],
     extra: Extra::Strip,

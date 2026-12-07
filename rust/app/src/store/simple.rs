@@ -102,9 +102,11 @@ pub async fn retrieve(
     req: Request<Body>,
     route: &'static Simple,
 ) -> Response {
+    // A missing row is the route's 404 whatever the fields: answered even when they ask for
+    // `products` (the row is then read by Medusa).
     let node = plain_query(req.uri().query()).and_then(|mut q| {
         let node = take_fields(&mut q, route.one_config);
-        (q.is_empty() && !asks_for_products(&node)).then_some(node)
+        q.is_empty().then_some(node)
     });
     let answer = match node {
         Some(node) if answerable(&state, req.headers()).await => {
@@ -125,6 +127,9 @@ pub async fn retrieve(
                         route.label
                     ))));
                 };
+                if asks_for_products(&node) {
+                    return Ok(None);
+                }
                 let items = Graph::new(&state.db, route.module)
                     .fetch(route.entity, &[found], &node)
                     .await?;
