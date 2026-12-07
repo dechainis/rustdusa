@@ -23,6 +23,7 @@ pub mod category_writes;
 pub mod inventory;
 pub mod price_lists;
 pub mod product_batches;
+pub mod product_depth;
 pub mod product_options;
 pub mod product_writes;
 pub mod products;

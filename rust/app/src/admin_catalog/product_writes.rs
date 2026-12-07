@@ -33,10 +33,13 @@
 //! Every answer is the product read again with the request's `fields`, as
 //! [`super::products::retrieve`] writes it (`remapProductResponse`).
 //!
+//! The product's own columns, tags, categories and images, a variant's codes, dimensions and
+//! metadata on creation, and the deeper updates (columns, lists, links, images, a variant's
+//! columns, inventory and prices) are in [`super::product_depth`].
+//!
 //! Left to Medusa: a session cookie or any credential other than an admin bearer token; a query
 //! other than `fields`, or `fields` the product read leaves to Medusa; every other key or value
-//! (images, tags, categories, type, collection, metadata, dimensions, codes, `is_giftcard`,
-//! `discountable`, `external_id`, `additional_data`, options linked by id, option ranks, a
+//! (what [`super::product_depth`] does not read, `additional_data`, options linked by id, option ranks, a
 //! variant's `inventory_items`, a price's rules or quantities, a currency code not in lower case, an
 //! amount JavaScript would print in exponent form or with more than 15 digits, a negative one); a
 //! title that is not plain ASCII when the handle comes from it, or that gives an empty handle; a
@@ -52,9 +55,10 @@
 use super::catalog_writes::{
     Published, already_exists, now, nullable, object_body, prelude, string, validated,
 };
+use super::product_depth::{ProductExtras, VariantExtras, codes_free};
 use super::products::{PRODUCT, parse_one, product_tree, products};
 use crate::store::{is_id, new_id, reply};
-use crate::validation::schemas::{PRODUCT_CREATE, PRODUCT_UPDATE, Q_PRODUCT};
+use crate::validation::schemas::{PRODUCT_CREATE, PRODUCT_UPDATE, Q_PRODUCT, VARIANT_UPDATE};
 use crate::{Shared, auth_routes, fields::Node, medusa_http};
 use axum::{
     body::Body,
@@ -66,20 +70,20 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 /// `ProductStatus`.
-const STATUSES: [&str; 4] = ["draft", "proposed", "published", "rejected"];
+pub(super) const STATUSES: [&str; 4] = ["draft", "proposed", "published", "rejected"];
 
 /// The link services, as the link module names their events' `source` and `object`.
-const SALES_CHANNEL_LINK: (&str, &str, &str) = (
+pub(super) const SALES_CHANNEL_LINK: (&str, &str, &str) = (
     "LinkProductSalesChannel.attached",
     "ProductProductSalesChannelSalesChannelLink",
     "LinkProductSalesChannel",
 );
-const SHIPPING_PROFILE_LINK: (&str, &str, &str) = (
+pub(super) const SHIPPING_PROFILE_LINK: (&str, &str, &str) = (
     "LinkProductShippingProfile.attached",
     "ProductProductFulfillmentShippingProfileLink",
     "LinkProductShippingProfile",
 );
-const INVENTORY_LINK: (&str, &str, &str) = (
+pub(super) const INVENTORY_LINK: (&str, &str, &str) = (
     "LinkProductVariantInventoryItem.attached",
     "ProductVariantInventoryInventoryItemLink",
     "LinkProductVariantInventoryItem",
@@ -175,6 +179,8 @@ pub(super) struct NewVariant {
     pub(super) values: Vec<usize>,
     /// `(currency_code, amount as JavaScript prints it)`.
     prices: Vec<(String, String)>,
+    /// Codes, dimensions, metadata and rank ([`super::product_depth`]).
+    pub(super) extras: VariantExtras,
 }
 
 pub(super) struct NewProduct {
@@ -187,6 +193,8 @@ pub(super) struct NewProduct {
     variants: Vec<NewVariant>,
     sales_channels: Vec<String>,
     shipping_profile: Option<String>,
+    /// Columns, tags, categories and images ([`super::product_depth`]).
+    extras: ProductExtras,
 }
 
 /// `toHandle` of `@medusajs/utils` for plain ASCII: lower case, everything but letters, digits,
@@ -215,7 +223,7 @@ pub(super) fn to_handle(title: &str) -> Option<String> {
 }
 
 /// `isValidHandle`, for ASCII: lower case letters and digits in groups joined by single dashes.
-fn valid_handle(h: &str) -> bool {
+pub(super) fn valid_handle(h: &str) -> bool {
     !h.is_empty()
         && h.split('-').all(|part| {
             !part.is_empty()
@@ -273,6 +281,11 @@ fn price(v: &Value) -> Option<(String, String)> {
 }
 
 pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVariant> {
+    variant_input_with(v, options, false)
+}
+
+/// [`variant_input`]; `full` also takes the keys [`VariantExtras`] reads (a product creation).
+fn variant_input_with(v: &Value, options: &[NewOption], full: bool) -> Option<NewVariant> {
     let Value::Object(m) = v else { return None };
     let mut out = NewVariant {
         title: String::new(),
@@ -281,6 +294,7 @@ pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVaria
         allow_backorder: false,
         values: Vec::new(),
         prices: Vec::new(),
+        extras: VariantExtras::default(),
     };
     let mut title = None;
     let mut chosen = None;
@@ -301,6 +315,7 @@ pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVaria
                 }
                 _ => return None,
             },
+            k if full => out.extras.take(k, v)?,
             _ => return None,
         }
     }
@@ -326,6 +341,13 @@ pub(super) fn variant_input(v: &Value, options: &[NewOption]) -> Option<NewVaria
 }
 
 pub(super) fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
+    product_input_with(body, false)
+}
+
+/// [`product_input`]; `full` also takes the keys [`ProductExtras`] and [`VariantExtras`] read
+/// (`POST /admin/products`; the batch route keeps the simple product).
+fn product_input_with(body: &Map<String, Value>, full: bool) -> Option<NewProduct> {
+    let mut extras = ProductExtras::default();
     let mut title = None;
     let mut subtitle = None;
     let mut description = None;
@@ -362,9 +384,11 @@ pub(super) fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
                 is_id(&id).then_some(())?;
                 shipping_profile = Some(id);
             }
+            k if full => extras.take(k, v)?,
             _ => return None,
         }
     }
+    extras.finish();
     let title = title.filter(|t| !t.is_empty())?;
     // `normalizeCreateProductInput`: an empty handle counts as none.
     let handle = match handle.filter(|h| !h.is_empty()) {
@@ -378,7 +402,7 @@ pub(super) fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
     }
     let variants: Vec<NewVariant> = variants_raw?
         .iter()
-        .map(|v| variant_input(v, &options))
+        .map(|v| variant_input_with(v, &options, full))
         .collect::<Option<_>>()?;
     let combos: HashSet<&Vec<usize>> = variants.iter().map(|v| &v.values).collect();
     let skus: Vec<&String> = variants.iter().filter_map(|v| v.sku.as_ref()).collect();
@@ -396,6 +420,7 @@ pub(super) fn product_input(body: &Map<String, Value>) -> Option<NewProduct> {
         variants,
         sales_channels,
         shipping_profile,
+        extras,
     })
 }
 
@@ -481,7 +506,7 @@ async fn create_product(
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(p) = product_input(&object) else {
+    let Some(p) = product_input_with(&object, true) else {
         return Ok(None);
     };
     if valid {
@@ -529,7 +554,9 @@ pub(super) async fn write_product(
     .bind(&managed_skus)
     .fetch_one(&mut *tx)
     .await?;
-    if taken {
+    let codes: Vec<(&'static str, String)> =
+        p.variants.iter().flat_map(|v| v.extras.codes()).collect();
+    if taken || !p.extras.live(&mut tx).await? || !codes_free(&mut tx, &codes).await? {
         return Ok(None);
     }
 
@@ -557,6 +584,9 @@ pub(super) async fn write_product(
         "created",
         &product_id,
     );
+    p.extras
+        .write(&mut tx, &mut published, &product_id, at)
+        .await?;
 
     // The options and their values, then the product's pivots to them.
     let mut value_ids: Vec<Vec<String>> = Vec::new();
@@ -732,6 +762,7 @@ pub(super) async fn write_variants(
         .bind(variant_at)
         .execute(&mut *tx)
         .await?;
+        v.extras.write(&mut *tx, &variant_id).await?;
         for value_id in values {
             sqlx::query(
                 "insert into product_variant_option (variant_id, option_value_id) values ($1, $2)",
@@ -768,6 +799,7 @@ pub(super) async fn write_variants(
         .bind(item_at)
         .execute(&mut *tx)
         .await?;
+        v.extras.write_item(&mut *tx, &item_id).await?;
         published.module(
             "inventory.inventory-item.created",
             "inventory",
@@ -925,7 +957,11 @@ async fn update_product(
         return Ok(None);
     };
     let Some(u) = product_update(&object) else {
-        return Ok(None);
+        // The deeper update writes only what Medusa's validators let through.
+        if !validated(parts, &object, &PRODUCT_UPDATE, &Q_PRODUCT) {
+            return Ok(None);
+        }
+        return super::product_depth::update_product(state, events, &object, id, &node).await;
     };
     if !update_product_row(state, id, &u).await? {
         return Ok(None);
@@ -1007,11 +1043,18 @@ async fn update_variant(
     let Some(node) = answer_node(parts) else {
         return Ok(None);
     };
-    let Some(title) = object_body(parts, body).and_then(|b| match (b.len(), b.get("title")) {
+    let Some(object) = object_body(parts, body) else {
+        return Ok(None);
+    };
+    let Some(title) = (match (object.len(), object.get("title")) {
         (1, Some(t)) => string(t),
         _ => None,
     }) else {
-        return Ok(None);
+        if !validated(parts, &object, &VARIANT_UPDATE, &Q_PRODUCT) {
+            return Ok(None);
+        }
+        return super::product_depth::update_variant(state, events, &object, product_id, id, &node)
+            .await;
     };
     let mut tx = state.db.begin().await?;
     let current: Option<String> = sqlx::query_scalar(

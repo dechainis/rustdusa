@@ -4576,3 +4576,66 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
     ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
 ])
+
+# ---------------------------------------------------------------------------------------------
+# Successful catalog writes in depth (rust/app/src/admin_catalog/product_depth.rs): product
+# creations with their own columns, tags, categories, images, and variant codes, dimensions,
+# metadata and ranks. Named zzzzzzzzzzz- (eleven z) to record after every earlier file; each case
+# creates its own draft product (`zc9-...` handles, `ZC9-...` codes). The tags and categories named
+# here have no metadata (the ORM rewrites a loaded tag that has some: scenarios/catalog-writes-depth
+# .json covers it, so no fixture row changes here). Updates of the products need ids no input can
+# name: the scenario chains them.
+C9 = {"authorization": "Bearer " + jwt(admin_claims)}
+V["C9_TAG"] = sql("select id from product_tag where value = 'summer'")
+V["C9_TAG2"] = sql("select id from product_tag where value = 'unused'")
+V["C9_CAT"] = sql("select id from product_category where handle = 'shirts'")
+V["C9_CAT2"] = sql("select id from product_category where handle = 'merch'")
+V["C9_TYPE"] = sql("select id from product_type where value = 'Accessory'")
+V["C9_COLLECTION"] = sql("select id from product_collection where handle = 'basics'")
+C9_OPTION = [{"title": "Size", "values": ["One"]}]
+
+
+def c9_variant(**extra):
+    return {"title": "One", "options": {"Size": "One"}, "prices": [{"currency_code": "eur", "amount": 9}], **extra}
+
+
+write("zzzzzzzzzzz-catalog.jsonl", [
+    ("product with columns tags categories images", "POST", "/admin/products", C9,
+     {"title": "ZC9 Full", "tags": [{"id": "${C9_TAG}"}], "categories": [{"id": "${C9_CAT}"}],
+      "type_id": "${C9_TYPE}", "collection_id": "${C9_COLLECTION}",
+      "images": [{"url": "https://zc9.test/a.png"}, {"url": "https://zc9.test/b.png"}],
+      "metadata": {"k": "v", "n": 2, "nested": {"a": [1, "b"]}}, "weight": 120, "length": 3, "height": 4,
+      "width": 5, "hs_code": "HS-ZC9", "mid_code": "MID", "origin_country": "pe", "material": "clay",
+      "discountable": False, "external_id": "ext-zc9", "subtitle": "Sub",
+      "options": C9_OPTION,
+      "variants": [c9_variant(sku="ZC9-FULL", ean="9900001", upc="9900002", barcode="ZC9-B", weight=7,
+                              length=1, height=2, width=3, hs_code="VHS", mid_code="VMID", origin_country="it",
+                              material="m", metadata={"v": 1}, variant_rank=3)],
+      "sales_channels": [{"id": "${SALES_CHANNEL}"}], "shipping_profile_id": "${SHIPPING_PROFILE}"}),
+    ("gift card thumbnail images empty metadata", "POST",
+     "/admin/products?fields=id,handle,is_giftcard,discountable,thumbnail,*images,metadata", C9,
+     {"title": "ZC9 Gift", "is_giftcard": True, "thumbnail": "https://zc9.test/th.png",
+      "images": [{"url": "https://zc9.test/g.png"}], "metadata": {},
+      "options": C9_OPTION, "variants": [c9_variant(manage_inventory=False)]}),
+    ("first image as thumbnail", "POST", "/admin/products?fields=id,thumbnail,*images", C9,
+     {"title": "ZC9 Thumb", "thumbnail": None, "images": [{"url": "https://zc9.test/t1.png"}],
+      "options": C9_OPTION, "variants": [c9_variant(manage_inventory=False)]}),
+    ("variant codes unmanaged", "POST", "/admin/products?fields=id,*variants", C9,
+     {"title": "ZC9 Codes", "options": C9_OPTION,
+      "variants": [c9_variant(sku="ZC9-CODES", manage_inventory=False, upc="9900003", barcode=None,
+                              metadata=None, width=10)]}),
+    ("variant default item copies", "POST", "/admin/products?fields=id,*variants.inventory_items", C9,
+     {"title": "ZC9 Item", "options": C9_OPTION,
+      "variants": [c9_variant(sku="ZC9-ITEM", weight=11, origin_country="cl", material="tin", hs_code="IHS")]}),
+    ("two tags and two categories", "POST", "/admin/products?fields=id,*tags,*categories", C9,
+     {"title": "ZC9 Lists", "tags": [{"id": "${C9_TAG}"}, {"id": "${C9_TAG2}"}],
+      "categories": [{"id": "${C9_CAT}"}, {"id": "${C9_CAT2}"}],
+      "options": C9_OPTION, "variants": [c9_variant(manage_inventory=False)]}),
+    ("type and collection cleared", "POST", "/admin/products?fields=id,type_id,collection_id,*type,*collection", C9,
+     {"title": "ZC9 Plain", "type_id": None, "collection_id": None, "external_id": None,
+      "options": C9_OPTION, "variants": [c9_variant(manage_inventory=False)]}),
+    ("fractional weight (Medusa)", "POST", "/admin/products?fields=id,weight", C9,
+     {"title": "ZC9 Fraction", "weight": 2.5, "options": C9_OPTION, "variants": [c9_variant(manage_inventory=False)]}),
+    ("product read after", "GET",
+     "/admin/products?handle=zc9-full&fields=id,handle,thumbnail,*images,*tags,*categories,weight,metadata", C9, None),
+])

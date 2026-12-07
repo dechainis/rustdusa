@@ -1,0 +1,466 @@
+{
+  "headers": {
+    "x-publishable-api-key": "${PK}"
+  },
+  "steps": [
+    {
+      "name": "admin login",
+      "method": "POST",
+      "path": "/auth/user/emailpass",
+      "body": {
+        "email": "admin@example.com",
+        "password": "admin password 1"
+      },
+      "capture": {
+        "admin": "token"
+      }
+    },
+    {
+      "name": "create with columns, tags, categories, images, variant codes",
+      "method": "POST",
+      "path": "/admin/products",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Depth Full",
+        "tags": [
+          {
+            "id": "ptag_01M91CWE70X0BMS99SG5VY0AEA"
+          },
+          {
+            "id": "ptag_01M91CWE708F7EQVMXEMY9R8V1"
+          }
+        ],
+        "categories": [
+          {
+            "id": "pcat_01M91AJXR31WXN60F2WS869XR2"
+          },
+          {
+            "id": "pcat_01M91CWE7WPV45C3WCW600M6NH"
+          }
+        ],
+        "type_id": "ptyp_01M91CWE7D4R573Z3HG7GSPY2J",
+        "collection_id": "pcol_01M91CWE7JJV33FPK7KE5Y76YX",
+        "images": [
+          {
+            "url": "https://depth.test/a.png"
+          },
+          {
+            "url": "https://depth.test/b.png"
+          }
+        ],
+        "metadata": {
+          "k": "v",
+          "keep": 1
+        },
+        "weight": 100,
+        "hs_code": "HS1",
+        "origin_country": "pe",
+        "material": "wood",
+        "discountable": false,
+        "external_id": "ext-depth",
+        "options": [
+          {
+            "title": "Size",
+            "values": [
+              "One"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "One",
+            "sku": "DEPTH-ONE",
+            "options": {
+              "Size": "One"
+            },
+            "ean": "1234567",
+            "barcode": "B-DEPTH",
+            "weight": 5,
+            "material": "m",
+            "hs_code": "V1",
+            "metadata": {
+              "a": 1,
+              "b": 2
+            },
+            "variant_rank": 2,
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ],
+        "sales_channels": [
+          {
+            "id": "sc_01M91AJXH3YB8SKXKYH28J7ZC4"
+          }
+        ],
+        "shipping_profile_id": "sp_01M91AJVVSE6T5EG50MM8YN670"
+      },
+      "capture": {
+        "p": "product.id",
+        "v": "product.variants.0.id",
+        "price": "product.variants.0.prices.0.id",
+        "imga": "product.images.0.id",
+        "imgb": "product.images.1.id"
+      }
+    },
+    {
+      "name": "create a gift card with a thumbnail and images",
+      "method": "POST",
+      "path": "/admin/products?fields=id,is_giftcard,discountable,thumbnail,*images,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "title": "Depth Gift",
+        "is_giftcard": true,
+        "thumbnail": "https://depth.test/th.png",
+        "images": [
+          {
+            "url": "https://depth.test/g.png"
+          }
+        ],
+        "metadata": {},
+        "options": [
+          {
+            "title": "Amount",
+            "values": [
+              "Ten"
+            ]
+          }
+        ],
+        "variants": [
+          {
+            "title": "Ten",
+            "manage_inventory": false,
+            "options": {
+              "Amount": "Ten"
+            },
+            "prices": [
+              {
+                "currency_code": "eur",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      },
+      "capture": {
+        "gift": "product.id"
+      }
+    },
+    {
+      "name": "update columns, handle and merged metadata",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,handle,metadata,weight,thumbnail,type_id,collection_id,discountable,external_id,hs_code,material",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "handle": "depth-full-2",
+        "metadata": {
+          "k": "w",
+          "z": 1,
+          "keep": ""
+        },
+        "weight": 7,
+        "thumbnail": "https://depth.test/t.png",
+        "type_id": null,
+        "collection_id": "pcol_01M91CWE7JVGZ7JTM6XVCZ6XN9",
+        "discountable": true,
+        "external_id": null,
+        "hs_code": null,
+        "material": "stone"
+      }
+    },
+    {
+      "name": "update tags: the cotton tag loaded with metadata is rewritten",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*tags",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "tags": [
+          {
+            "id": "ptag_01M91CWE70S3FJF4TPMHN5EXM5"
+          },
+          {
+            "id": "ptag_01M91CWE70X0BMS99SG5VY0AEA"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update tags to the same list",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*tags",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "tags": [
+          {
+            "id": "ptag_01M91CWE70X0BMS99SG5VY0AEA"
+          },
+          {
+            "id": "ptag_01M91CWE70S3FJF4TPMHN5EXM5"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update categories: apparel dropped (rewritten), merch added",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*categories",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "categories": [
+          {
+            "id": "pcat_01M91AJXR31WXN60F2WS869XR2"
+          },
+          {
+            "id": "pcat_01M91AJXR3VXJWZB9TA34X15XQ"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update sales channels to none",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*sales_channels",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "sales_channels": []
+      }
+    },
+    {
+      "name": "update sales channels to none again (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*sales_channels",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "sales_channels": []
+      }
+    },
+    {
+      "name": "update shipping profile: the link replaced",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "shipping_profile_id": "sp_01M91AJVVSE6T5EG50MM8YN670"
+      }
+    },
+    {
+      "name": "update images: one kept, one new, one removed",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,thumbnail,*images",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "images": [
+          {
+            "id": "${imga}",
+            "url": "https://depth.test/a.png"
+          },
+          {
+            "url": "https://depth.test/c.png"
+          }
+        ]
+      },
+      "capture": {
+        "imgc": "product.images.1.id"
+      }
+    },
+    {
+      "name": "update images: reordered",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,*images",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "images": [
+          {
+            "id": "${imgc}",
+            "url": "https://depth.test/c.png"
+          },
+          {
+            "id": "${imga}",
+            "url": "https://depth.test/a2.png"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update a gift card's flag and a subtitle with categories",
+      "method": "POST",
+      "path": "/admin/products/${gift}?fields=id,is_giftcard,discountable,subtitle,*categories",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "is_giftcard": false,
+        "subtitle": "s",
+        "categories": [
+          {
+            "id": "pcat_01M91AJXR3VXJWZB9TA34X15XQ"
+          }
+        ]
+      }
+    },
+    {
+      "name": "update images to none",
+      "method": "POST",
+      "path": "/admin/products/${gift}?fields=id,thumbnail,*images",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "images": []
+      }
+    },
+    {
+      "name": "variant columns and merged metadata",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "sku": "DEPTH-1",
+        "ean": null,
+        "weight": 9,
+        "metadata": {
+          "c": 3,
+          "a": ""
+        },
+        "upc": "U-DEPTH",
+        "thumbnail": "https://depth.test/v.png",
+        "allow_backorder": true
+      }
+    },
+    {
+      "name": "variant price replaced",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id,*variants.prices",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "prices": [
+          {
+            "currency_code": "eur",
+            "amount": 12
+          }
+        ]
+      },
+      "capture": {
+        "price2": "product.variants.0.prices.0.id"
+      }
+    },
+    {
+      "name": "variant price updated by id, one added",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id,*variants.prices",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "prices": [
+          {
+            "id": "${price2}",
+            "amount": 15.5
+          },
+          {
+            "currency_code": "usd",
+            "amount": 13
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant price same amount by id (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "prices": [
+          {
+            "id": "${price2}",
+            "amount": 15.5
+          }
+        ]
+      }
+    },
+    {
+      "name": "variant stops managing inventory",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "manage_inventory": false
+      }
+    },
+    {
+      "name": "variant manages inventory again: a default item",
+      "method": "POST",
+      "path": "/admin/products/${p}/variants/${v}?fields=id,*variants",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "manage_inventory": true,
+        "sku": "DEPTH-2"
+      }
+    },
+    {
+      "name": "product read",
+      "method": "GET",
+      "path": "/admin/products/${p}",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      }
+    },
+    {
+      "name": "metadata cleared",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id,metadata",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "metadata": null
+      }
+    },
+    {
+      "name": "unknown type (Medusa)",
+      "method": "POST",
+      "path": "/admin/products/${p}?fields=id",
+      "headers": {
+        "authorization": "Bearer ${admin}"
+      },
+      "body": {
+        "type_id": "ptyp_depth_missing"
+      }
+    }
+  ]
+}
