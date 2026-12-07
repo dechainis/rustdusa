@@ -1,0 +1,1 @@
+{"statistics":{"nope":{"expected":0,"translated":0,"missing":0,"by_locale":{"fr-FR":{"expected":0,"translated":0,"missing":0},"de-DE":{"expected":0,"translated":0,"missing":0}}},"product_tag":{"expected":24,"translated":2,"missing":22,"by_locale":{"fr-FR":{"expected":8,"translated":1,"missing":7},"de-DE":{"expected":8,"translated":1,"missing":7}}}}}
