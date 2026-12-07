@@ -234,9 +234,14 @@ def new_files(spec, before, norm):
     return sorted(out)
 
 
-def run_steps(base, direct_base, scenario, variables, events_log=None):
+def run_steps(base, direct_base, scenario, variables, events_log=None, marks=None):
+    """Runs the steps; `marks` gets, per step, its name and how many lines the event log held when
+    it started (to say after which step an event was logged)."""
     env, answers = dict(variables), []
     for step in scenario["steps"]:
+        if marks is not None:
+            logged = len(open(events_log).read().splitlines()) if events_log and os.path.exists(events_log) else 0
+            marks.append((step["name"], logged))
         headers = {**scenario.get("headers", {}), **step.get("headers", {})}
         headers = {k: v for k, v in subst(headers, env).items() if v is not None}
         body = step.get("body")
@@ -467,13 +472,87 @@ def db_changes(changes, norm, opaque):
     return out
 
 
-def read_events(path, norm):
+def reemitted(raw_path):
+    """The copies of module events that Medusa's `@EmitEvents` race may have published a second
+    time, read from the `.raw` log `record-events.ts` writes next to the event log (a Counter of
+    event log lines).
+
+    A module method decorated with `@EmitEvents` emits every message of its context's aggregator
+    when it returns, and clears the aggregator only after that emit resolves. Some order module
+    methods run two such methods at once on one context (`cancelClaim`, `cancelReturn`,
+    `cancelExchange`, `receiveReturn`: `promiseAll([this.update...(.., sharedContext),
+    this.confirmOrderChange(.., sharedContext)])`): when the second returns while the first is
+    still awaiting its emit (a slow Redis round trip on a busy machine), it emits the same
+    uncleared messages again. They are staged in the same workflow group and released with it:
+    the same events again, with a later `created_at`. Without load the first emit has resolved
+    by then and every event goes out once.
+
+    One emit stamps its messages in one synchronous loop, so a batch is the events of one process,
+    group and module (`source`) with one `created_at`. A batch that is exactly an earlier batch of
+    the same process, group and module (the same lines, as many times each) is that aggregator
+    emitted again. A batch that repeats an earlier one and adds lines is not: a module can update
+    the same rows twice in one workflow (an inventory level adjusted for the fulfillment, then
+    for the deleted reservations), and that is published twice every time."""
+    from collections import Counter, defaultdict
+    if not os.path.exists(raw_path):
+        return Counter()
+    batches = defaultdict(list)  # (pid, group, source, created_at) -> lines
+    for text in open(raw_path).read().splitlines():
+        if not text:
+            continue
+        r = json.loads(text)
+        m = r.get("metadata") or {}
+        if m.get("source") and m.get("eventGroupId") and m.get("created_at"):
+            batches[(r.get("pid"), m["eventGroupId"], m["source"], m["created_at"])].append(r["line"])
+    runs = defaultdict(list)
+    for (pid, group, source, created), lines in batches.items():
+        runs[(pid, group, source)].append((created, Counter(lines)))
+    copies = Counter()
+    for batch in runs.values():
+        batch.sort(key=lambda b: b[0])
+        for i, (_, lines) in enumerate(batch):
+            if any(lines == earlier for _, earlier in batch[:i]):
+                copies.update(lines)
+    return copies
+
+
+def read_events(path, norm, marks=()):
+    """The events of a run's log, normalized and sorted; the normalized lines of `reemitted()`
+    (what the comparison may leave out where the other side has fewer); and for each normalized
+    line the steps during which its copies were logged (subscribers run after the answer, so an
+    event is logged during its step or a later one)."""
+    from collections import Counter, defaultdict
     if not os.path.exists(path):
-        return []
+        return [], Counter(), {}
     lines = [l for l in open(path).read().splitlines() if l]
     for l in sorted(lines, key=norm.sort_key):
         norm.text(l)
-    return sorted(json.dumps(norm.value(json.loads(l)), sort_keys=True, ensure_ascii=False) for l in lines)
+    text = lambda l: json.dumps(norm.value(json.loads(l)), sort_keys=True, ensure_ascii=False)
+    copies = Counter()
+    for l, n in reemitted(path + ".raw").items():
+        copies[text(l)] += n
+    steps = defaultdict(list)
+    for i, l in enumerate(lines):
+        during = [name for name, at in marks if at <= i]
+        steps[text(l)].append(during[-1] if during else "(before the steps)")
+    return sorted(text(l) for l in lines), copies, dict(steps)
+
+
+def without_race(events, copies, other):
+    """`events` without the copies of `reemitted()` that it holds beyond the other side's count:
+    an event published twice by Medusa's race on one side only. Returns the events and how many
+    were left out."""
+    from collections import Counter
+    mine, theirs = Counter(events), Counter(other)
+    drop = Counter({l: min(n, mine[l] - theirs[l]) for l, n in copies.items() if mine[l] > theirs[l]})
+    left = sum(drop.values())
+    kept = []
+    for l in events:
+        if drop[l] > 0:
+            drop[l] -= 1
+        else:
+            kept.append(l)
+    return kept, left
 
 
 def first_diff(a, b, path="$"):
@@ -498,7 +577,10 @@ def first_diff(a, b, path="$"):
     return None if a == b else f"{path}: {json.dumps(a)[:160]} != {json.dumps(b)[:160]}"
 
 
-def report_sets(label, ref, cand):
+def report_sets(label, ref, cand, steps=None):
+    """Compares two sorted lists as multisets. `steps`, for events: per side, the steps each
+    line was logged during."""
+    from collections import Counter
     same = ref == cand
     print(f"{'ok  ' if same else 'DIFF'} {label}: {len(ref)} / {len(cand)}")
     if not same:
@@ -506,6 +588,14 @@ def report_sets(label, ref, cand):
             print(f"     reference only: {x[:400]}")
         for x in sorted(set(cand) - set(ref))[:3]:
             print(f"     candidate only: {x[:400]}")
+        r, c = Counter(ref), Counter(cand)
+        repeated = [x for x in sorted(set(r) & set(c)) if r[x] != c[x]]
+        for x in repeated[:10]:
+            where = ""
+            if steps:
+                where = (f"\n       logged during: reference {steps[0].get(x, [])}, "
+                         f"candidate {steps[1].get(x, [])}")
+            print(f"     {r[x]} / {c[x]} times: {x[:300]}{where}")
     return same
 
 
@@ -569,8 +659,9 @@ def main():
                                capture_output=True)
             log = open(os.path.join(a.logs, f"{a.prefix}-{side}.log"), "w")
             events = os.path.join(a.logs, f"{a.prefix}-{side}-events.jsonl")
-            if os.path.exists(events):
-                os.remove(events)
+            for stale in (events, events + ".raw"):
+                if os.path.exists(stale):
+                    os.remove(stale)
             files_before = files_in(scenario.get("compare_files"))
             if side == "reference":
                 procs.append(start(menv + a.medusa_cmd.format(port=p_ref, db_url=url, redis_url=redis,
@@ -588,7 +679,8 @@ def main():
                                                      fallback_log=shlex.quote(fallback_log)), log))
                 base = f"http://127.0.0.1:{p_rust}"
                 wait_ready(base, 30)
-            answers = run_steps(base, direct, scenario, variables, events)
+            marks = []
+            answers = run_steps(base, direct, scenario, variables, events, marks)
             time.sleep(scenario.get("settle_seconds", 2))  # subscribers and async work
             if side == "candidate" and a.plant_sql:
                 psql(a.container, db, a.plant_sql)
@@ -596,7 +688,7 @@ def main():
             created = new_ids(changes, template_holds(a.container, a.template))
             norm = Normalizer(since, created, scenario.get("opaque_patterns", []))
             results[side] = (norm.value(answers), db_changes(changes, norm, scenario.get("opaque_columns", [])),
-                             read_events(events, norm), new_files(scenario.get("compare_files"), files_before, norm))
+                             read_events(events, norm, marks), new_files(scenario.get("compare_files"), files_before, norm))
             for p in procs:
                 stop(p)
             procs = []
@@ -620,7 +712,11 @@ def main():
             print(f"--   table {t}: bookkeeping, not compared")
             continue
         failures += not report_sets(f"table {t} (changed rows)", db_r.get(t, []), db_c.get(t, []))
-    failures += not report_sets("events published", ev_r, ev_c)
+    (ev_r, race_r, where_r), (ev_c, race_c, where_c) = ev_r, ev_c
+    (ev_r, left_r), (ev_c, left_c) = without_race(ev_r, race_r, ev_c), without_race(ev_c, race_c, ev_r)
+    if left_r or left_c:
+        print(f"--   events Medusa's @EmitEvents race published twice, left out: {left_r} / {left_c}")
+    failures += not report_sets("events published", ev_r, ev_c, (where_r, where_c))
     if scenario.get("compare_files"):
         failures += not report_sets("files written", fi_r, fi_c)
     print(f"\n{len(ans_r)} steps ({served} answered by rustdusa), {len(set(db_r) | set(db_c))} tables changed, "
