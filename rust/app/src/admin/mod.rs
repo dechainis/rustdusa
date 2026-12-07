@@ -19,6 +19,7 @@
 pub mod api_key_writes;
 pub mod api_keys;
 pub mod campaign_promotions;
+pub mod change_lists;
 pub mod configuration;
 pub mod claims;
 pub mod currencies;
@@ -44,6 +45,7 @@ pub mod payments;
 pub mod reason_writes;
 pub mod region_writes;
 pub mod regions;
+pub mod return_receive;
 pub mod return_writes;
 pub mod returns;
 pub mod sales_channels;

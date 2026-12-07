@@ -28,6 +28,7 @@
 //! it): see the research note before unifying them with `order_changes.rs`.
 
 use super::admin_user;
+use super::change_lists;
 use super::writes::{Published, error, object_body};
 use crate::{
     Shared,
@@ -103,23 +104,48 @@ const UNCHECKED: &str = "select exists (select 1 from \"return\" where id = any(
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     let parsed = plain_query(req.uri().query()).and_then(|mut q| {
         let page = take_page(&mut q, 15)?;
+        let raw_fields = q.get("fields").cloned();
         let node = take_fields(&mut q, LIST_CONFIG);
-        (q.is_empty() && readable(&node)).then_some((page, node))
+        let filters = change_lists::take_filters(&mut q, &["id", "order_id", "status"])?;
+        let plain = change_lists::plain_fields(raw_fields.as_deref(), &["items", "order"]);
+        (q.is_empty() && (readable(&node) || plain))
+            .then_some((page, readable(&node).then_some(node), filters))
     });
     let answer = match parsed {
-        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
+        Some((page, node, filters)) if admin_user(&state, req.headers()).await.is_some() => async {
             let db = &state.db;
-            let count: i64 =
-                sqlx::query_scalar("select count(*) from \"return\" where deleted_at is null")
-                    .fetch_one(db)
-                    .await?;
-            let ids: Vec<String> = sqlx::query_scalar(
-                "select id from \"return\" where deleted_at is null order by id limit $1 offset $2",
-            )
-            .bind(page.limit)
-            .bind(page.offset)
-            .fetch_all(db)
-            .await?;
+            let filter = change_lists::where_clause(&filters);
+            let sql = format!("select count(*) from \"return\" where {filter}");
+            let mut count_query = sqlx::query_scalar::<_, i64>(&sql);
+            for (_, v) in &filters {
+                count_query = count_query.bind(v);
+            }
+            let count = count_query.fetch_one(db).await?;
+            // Nothing matches: the answer reads no field (`fields` the reader does not take).
+            if count == 0 {
+                return Ok(reply(
+                    StatusCode::OK,
+                    json!({ "returns": [], "count": 0, "offset": page.offset, "limit": page.limit }),
+                ));
+            }
+            let Some(node) = node else {
+                return Ok(None);
+            };
+            let n = filters.len();
+            let sql = format!(
+                "select id from \"return\" where {filter} order by id limit ${} offset ${}",
+                n + 1,
+                n + 2
+            );
+            let mut ids_query = sqlx::query_scalar::<_, String>(&sql);
+            for (_, v) in &filters {
+                ids_query = ids_query.bind(v);
+            }
+            let ids: Vec<String> = ids_query
+                .bind(page.limit)
+                .bind(page.offset)
+                .fetch_all(db)
+                .await?;
             if sqlx::query_scalar::<_, bool>(UNCHECKED)
                 .bind(&ids)
                 .fetch_one(db)
@@ -159,16 +185,32 @@ pub async fn one(
         return state.upstream.forward(req).await;
     }
     let node = plain_query(req.uri().query()).and_then(|mut q| {
+        let raw_fields = q.get("fields").cloned();
         let node = take_fields(&mut q, RETRIEVE_CONFIG);
-        (q.is_empty() && readable(&node)).then_some(node)
+        let plain = change_lists::plain_fields(raw_fields.as_deref(), &["items", "order"]);
+        (q.is_empty() && (readable(&node) || plain)).then_some(readable(&node).then_some(node))
     });
     let answer = match node {
         Some(node) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
-            retrieve(&state.db, &id, &node).await
+            match node {
+                Some(node) => retrieve(&state.db, &id, &node).await,
+                // Fields the reader does not take: only a missing return's 404, which reads none.
+                None => missing(&state.db, &id).await,
+            }
         }
         _ => Ok(None),
     };
     or_forward(&state, req, "admin return", answer).await
+}
+
+/// The retrieve's `404 Return id not found` for a return that does not exist; `None` otherwise.
+async fn missing(db: &sqlx::PgPool, id: &str) -> Answer {
+    let found: Option<String> =
+        sqlx::query_scalar("select id from \"return\" where id = $1 and deleted_at is null")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    Ok(found.is_none().then(|| not_found("Return", id)))
 }
 
 async fn retrieve(db: &sqlx::PgPool, id: &str, node: &Node) -> Answer {
@@ -681,7 +723,22 @@ items_route!(request_items, super::return_writes::Kind::Request);
 items_route!(receive_items, super::return_writes::Kind::Receive);
 items_route!(dismiss_items, super::return_writes::Kind::Dismiss);
 post_route!(shipping_method, Schema::Shipping, Guard::None);
-post_route!(confirm_receive, Schema::NoNotification, Guard::None);
+
+/// `POST /admin/returns/:id/receive/confirm` (`confirmReturnReceiveWorkflow`): see
+/// [`super::return_receive::confirm`]; otherwise only the return's 404.
+pub async fn confirm_receive(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Response {
+    crate::auth_routes::with_body(state, req, "admin confirm receive", |s, p, b| async move {
+        match super::return_receive::confirm(&s, &p, &b, &id).await? {
+            Some(answer) => Ok(Some(answer)),
+            None => refuse(&s, &p, &b, &id, Schema::NoNotification, Guard::None).await,
+        }
+    })
+    .await
+}
 
 /// `POST` and `DELETE` on an `:action_id` route (`request-items`, `receive-items`,
 /// `dismiss-items`): [`super::return_writes::item_action`].
@@ -722,7 +779,13 @@ pub async fn receive(
     req: Request<Body>,
 ) -> Response {
     if req.method() == Method::POST {
-        return guarded(state, req, id, Schema::Receive, Guard::Canceled).await;
+        return crate::auth_routes::with_body(state, req, "admin begin receive", |s, p, b| async move {
+            match super::return_receive::begin(&s, &p, &b, &id).await? {
+                Some(answer) => Ok(Some(answer)),
+                None => refuse(&s, &p, &b, &id, Schema::Receive, Guard::Canceled).await,
+            }
+        })
+        .await;
     }
     if req.method() == Method::DELETE {
         return super::return_writes::cancel_receive(state, req, id).await;

@@ -4576,3 +4576,42 @@ write("zzzzzzzzzz-pricing.jsonl", [
     ("fulfillment items string", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": ""}),
     ("fulfillment bad quantity", "POST", po + "/order_zz_missing/fulfillments", PR_ADMIN, {"items": [{"id": "ordli_zz", "quantity": "1"}]}),
 ])
+
+# --- Batch 9: exchanges and returns past their refusals (admin/return_receive.rs,
+# admin/change_lists.rs) ------------------------------------------------------------------------
+# Receiving a return (begin, items, confirm) needs a fulfilled order with a requested return made
+# in the same run: scenarios/admin-exchange-confirm.json. Here: the lists' filters and the answers
+# that read no field (an empty list, a missing row's 404) with fields the readers do not take,
+# the receive routes' refusals on a missing return, and what stays Medusa's (a status outside the
+# enum, the exchanges' status filter, several values). Named zzzzzzzzzzz- (eleven z) to record
+# after every other file. Nothing here writes.
+XA = {"authorization": "Bearer " + jwt(admin_claims)}
+write("zzzzzzzzzzz-exchanges.jsonl", [
+    ("returns of a missing order", "GET", "/admin/returns?order_id=order_zz_missing", XA, None),
+    ("returns of a missing order star", "GET", "/admin/returns?order_id=order_zz_missing&fields=*", XA, None),
+    ("returns of a missing id unknown field", "GET", "/admin/returns?id=ret_zz_missing&fields=id,difference_due", XA, None),
+    ("returns canceled", "GET", "/admin/returns?status=canceled&fields=id,status", XA, None),
+    ("returns status outside the enum", "GET", "/admin/returns?status=zz", XA, None),
+    ("returns two statuses", "GET", "/admin/returns?status=requested,received", XA, None),
+    ("returns of a missing order with an unknown relation", "GET",
+     "/admin/returns?order_id=order_zz_missing&fields=id,zz.id", XA, None),
+    ("returns of a missing order no token", "GET", "/admin/returns?order_id=order_zz_missing", {}, None),
+    ("return missing with order fields", "GET", "/admin/returns/ret_zz_missing?fields=*,order.*", XA, None),
+    ("return missing with item fields", "GET", "/admin/returns/ret_zz_missing?fields=items.reason.id", XA, None),
+    ("exchanges of a missing order", "GET", "/admin/exchanges?order_id=order_zz_missing", XA, None),
+    ("exchanges of a missing order unknown field", "GET",
+     "/admin/exchanges?order_id=order_zz_missing&fields=id,difference_due&limit=5", XA, None),
+    ("exchanges of a missing id star", "GET", "/admin/exchanges?id=oexc_zz_missing&fields=*", XA, None),
+    ("exchanges of the order", "GET", "/admin/exchanges?order_id=${ORDER}&fields=id,display_id", XA, None),
+    ("exchanges by status", "GET", "/admin/exchanges?status=requested", XA, None),
+    ("exchange missing with order fields", "GET", "/admin/exchanges/oexc_zz_missing?fields=*,order.*", XA, None),
+    ("exchange missing with item fields", "GET",
+     "/admin/exchanges/oexc_zz_missing?fields=additional_items.item.id", XA, None),
+    ("begin receive missing", "POST", "/admin/returns/ret_zz_missing/receive", XA, {"description": "d"}),
+    ("begin receive missing with metadata", "POST", "/admin/returns/ret_zz_missing/receive", XA,
+     {"metadata": {"a": 1}}),
+    ("confirm receive missing", "POST", "/admin/returns/ret_zz_missing/receive/confirm", XA, {}),
+    ("confirm receive missing no notification", "POST", "/admin/returns/ret_zz_missing/receive/confirm", XA,
+     {"no_notification": True}),
+    ("exchange confirm missing", "POST", "/admin/exchanges/oexc_zz_missing/request", XA, {}),
+])

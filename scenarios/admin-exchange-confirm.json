@@ -1,0 +1,376 @@
+{
+ "headers": {
+  "x-publishable-api-key": "${PK}"
+ },
+ "settle_seconds": 4,
+ "steps": [
+  {
+   "name": "regions",
+   "path": "/store/regions",
+   "capture": {
+    "region": "regions.0.id"
+   }
+  },
+  {
+   "name": "products",
+   "path": "/store/products?limit=2&region_id=${region}",
+   "capture": {
+    "variant_a": "products.0.variants.0.id",
+    "variant_b": "products.1.variants.0.id"
+   }
+  },
+  {
+   "name": "create cart",
+   "method": "POST",
+   "path": "/store/carts",
+   "body": {
+    "region_id": "${region}"
+   },
+   "capture": {
+    "cart": "cart.id"
+   }
+  },
+  {
+   "name": "add item",
+   "method": "POST",
+   "path": "/store/carts/${cart}/line-items",
+   "body": {
+    "variant_id": "${variant_a}",
+    "quantity": 3
+   }
+  },
+  {
+   "name": "email and addresses",
+   "method": "POST",
+   "path": "/store/carts/${cart}",
+   "body": {
+    "email": "checkout@example.com",
+    "shipping_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de",
+     "phone": "+49 30 000000"
+    },
+    "billing_address": {
+     "first_name": "Ana",
+     "last_name": "Paz",
+     "address_1": "Hauptstrasse 1",
+     "city": "Berlin",
+     "postal_code": "10115",
+     "country_code": "de"
+    }
+   }
+  },
+  {
+   "name": "admin login",
+   "method": "POST",
+   "path": "/auth/user/emailpass",
+   "body": {
+    "email": "admin@example.com",
+    "password": "admin password 1"
+   },
+   "capture": {
+    "admin": "token"
+   }
+  },
+  {
+   "name": "a shipping option",
+   "path": "/admin/shipping-options?fields=id,name&order=name",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "option": "shipping_options.0.id"
+   }
+  },
+  {
+   "name": "choose a method",
+   "method": "POST",
+   "path": "/store/carts/${cart}/shipping-methods",
+   "body": {
+    "option_id": "${option}"
+   }
+  },
+  {
+   "name": "create payment collection",
+   "method": "POST",
+   "path": "/store/payment-collections",
+   "body": {
+    "cart_id": "${cart}"
+   },
+   "capture": {
+    "collection": "payment_collection.id"
+   }
+  },
+  {
+   "name": "create payment session",
+   "method": "POST",
+   "path": "/store/payment-collections/${collection}/payment-sessions",
+   "body": {
+    "provider_id": "pp_system_default"
+   }
+  },
+  {
+   "name": "complete",
+   "method": "POST",
+   "path": "/store/carts/${cart}/complete",
+   "capture": {
+    "order": "order.id",
+    "item_a": "order.items.0.id"
+   }
+  },
+  {
+   "name": "fulfill the order",
+   "method": "POST",
+   "path": "/admin/orders/${order}/fulfillments?fields=id,version",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 3
+     }
+    ]
+   }
+  },
+  {
+   "name": "the stock location",
+   "method": "GET",
+   "path": "/admin/stock-locations?fields=id",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "capture": {
+    "loc": "stock_locations.0.id"
+   }
+  },
+  {
+   "name": "begin a return at the location",
+   "method": "POST",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}",
+    "location_id": "${loc}"
+   },
+   "capture": {
+    "ret": "return.id"
+   }
+  },
+  {
+   "name": "request two items",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm the request",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "begin the receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "description": "at the desk",
+    "internal_note": "box"
+   }
+  },
+  {
+   "name": "receive one item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm a partial receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive/confirm",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "the return partially received",
+   "method": "GET",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin a second receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "dismiss the other item",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/dismiss-items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm the full receive",
+   "method": "POST",
+   "path": "/admin/returns/${ret}/receive/confirm",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "the return received",
+   "method": "GET",
+   "path": "/admin/returns/${ret}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the returns",
+   "method": "GET",
+   "path": "/admin/returns",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "begin an exchange",
+   "method": "POST",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "order_id": "${order}"
+   },
+   "capture": {
+    "exc": "exchange.id"
+   }
+  },
+  {
+   "name": "return one item",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/inbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "id": "${item_a}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "send another variant",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/outbound/items",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {
+    "items": [
+     {
+      "variant_id": "${variant_b}",
+      "quantity": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "confirm the exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/request",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "the exchange",
+   "method": "GET",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "the exchanges",
+   "method": "GET",
+   "path": "/admin/exchanges",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  },
+  {
+   "name": "cancel the exchange",
+   "method": "POST",
+   "path": "/admin/exchanges/${exc}/cancel",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   },
+   "body": {}
+  },
+  {
+   "name": "the exchange canceled",
+   "method": "GET",
+   "path": "/admin/exchanges/${exc}",
+   "headers": {
+    "authorization": "Bearer ${admin}"
+   }
+  }
+ ]
+}

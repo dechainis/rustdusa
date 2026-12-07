@@ -85,24 +85,52 @@ const UNORDERED: &str = "select exists (select 1 from order_exchange_item where 
 pub async fn list(State(state): State<Shared>, req: Request<Body>) -> Response {
     let parsed = plain_query(req.uri().query()).and_then(|mut q| {
         let page = take_page(&mut q, 15)?;
+        let raw_fields = q.get("fields").cloned();
         let node = take_fields(&mut q, LIST_CONFIG);
-        (q.is_empty() && readable(&node)).then_some((page, node))
+        // `order_exchange` has no `status` column: that filter stays Medusa's.
+        let filters = super::change_lists::take_filters(&mut q, &["id", "order_id"])?;
+        let plain = super::change_lists::plain_fields(
+            raw_fields.as_deref(),
+            &["additional_items", "order"],
+        );
+        (q.is_empty() && (readable(&node) || plain))
+            .then_some((page, readable(&node).then_some(node), filters))
     });
     let answer = match parsed {
-        Some((page, node)) if admin_user(&state, req.headers()).await.is_some() => async {
+        Some((page, node, filters)) if admin_user(&state, req.headers()).await.is_some() => async {
             let db = &state.db;
-            let count: i64 = sqlx::query_scalar(
-                "select count(*) from order_exchange where deleted_at is null",
-            )
-            .fetch_one(db)
-            .await?;
-            let ids: Vec<String> = sqlx::query_scalar(
-                "select id from order_exchange where deleted_at is null order by id limit $1 offset $2",
-            )
-            .bind(page.limit)
-            .bind(page.offset)
-            .fetch_all(db)
-            .await?;
+            let filter = super::change_lists::where_clause(&filters);
+            let sql = format!("select count(*) from order_exchange where {filter}");
+            let mut count_query = sqlx::query_scalar::<_, i64>(&sql);
+            for (_, v) in &filters {
+                count_query = count_query.bind(v);
+            }
+            let count = count_query.fetch_one(db).await?;
+            // Nothing matches: the answer reads no field (`fields` the reader does not take).
+            if count == 0 {
+                return Ok(reply(
+                    StatusCode::OK,
+                    json!({ "exchanges": [], "count": 0, "offset": page.offset, "limit": page.limit }),
+                ));
+            }
+            let Some(node) = node else {
+                return Ok(None);
+            };
+            let n = filters.len();
+            let sql = format!(
+                "select id from order_exchange where {filter} order by id limit ${} offset ${}",
+                n + 1,
+                n + 2
+            );
+            let mut ids_query = sqlx::query_scalar::<_, String>(&sql);
+            for (_, v) in &filters {
+                ids_query = ids_query.bind(v);
+            }
+            let ids: Vec<String> = ids_query
+                .bind(page.limit)
+                .bind(page.offset)
+                .fetch_all(db)
+                .await?;
             if sqlx::query_scalar::<_, bool>(UNORDERED)
                 .bind(&ids)
                 .fetch_one(db)
@@ -137,12 +165,31 @@ pub async fn one(
     req: Request<Body>,
 ) -> Response {
     let node = plain_query(req.uri().query()).and_then(|mut q| {
+        let raw_fields = q.get("fields").cloned();
         let node = take_fields(&mut q, RETRIEVE_CONFIG);
-        (q.is_empty() && readable(&node)).then_some(node)
+        let plain = super::change_lists::plain_fields(
+            raw_fields.as_deref(),
+            &["additional_items", "order"],
+        );
+        (q.is_empty() && (readable(&node) || plain)).then_some(readable(&node).then_some(node))
     });
     let answer = match node {
-        Some(node) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
+        Some(Some(node)) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
             retrieve(&state.db, &id, &node).await
+        }
+        // Fields the reader does not take: only a missing exchange's 404, which reads none.
+        Some(None) if is_id(&id) && admin_user(&state, req.headers()).await.is_some() => {
+            sqlx::query_scalar::<_, String>(
+                "select id from order_exchange where id = $1 and deleted_at is null",
+            )
+            .bind(&id)
+            .fetch_optional(&state.db)
+            .await
+            .map(|found| {
+                found.is_none().then(|| {
+                    medusa_http::not_found(format!("Exchange with id: {id} was not found"))
+                })
+            })
         }
         _ => Ok(None),
     };
