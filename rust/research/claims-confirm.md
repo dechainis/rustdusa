@@ -75,6 +75,58 @@ answers when the order has a `not_paid` collection.
   among the columns, `*` and the item lists (`*claim_items`, `fields=*`).
 - `GET /admin/claims/:id` of a missing claim answers its 404 with `order.id` among the fields too.
 
+## The previous version's summary (Medusa quirk, ported)
+
+`applyOrderChanges_` lists the order with `summary`; the order module's formatter
+(`transform-order.js`: `mainOrder.summary = mainOrder.summary?.[0]?.totals`) hands back the
+summary row's own `totals` object, and `decorateCartTotals` (run on the listed order because it
+asks for `total`) sets its `pending_difference` to the total less the requested return totals
+less the transactions of the order **before** the change. MikroORM sees the JSON changed and
+writes it back on flush: the current version's summary gets `pending_difference` and
+`raw_pending_difference` rewritten, `updated_at`, and `order.order-summary.updated`. Nothing is
+written when the value is the same (no return requested yet). Seen in the lab (claims-confirm,
+fourth claim: version 4's summary from 40 to 30). `confirm_owned` does the same for the claim
+and return confirmations.
+
+## ITEM_ADD (outbound items): what porting it takes
+
+Not ported in batch 9 (the outbound item routes and any change holding an `ITEM_ADD` go to
+Medusa). What Medusa does, read from the source, for whoever ports it next (exchanges, order
+edits and draft orders need the same action):
+
+1. `orderClaimAddNewItemWorkflow` (same shape in `orderExchangeAddNewItemWorkflow`,
+   `orderEditAddNewItemWorkflow`): the claim, the order (`fieldsToComputeAdjustmentsForPreview`),
+   the active change; the guard; then `addOrderLineItemsWorkflow`.
+2. `addOrderLineItemsWorkflow`: the order with `fieldsForPricingContext`, the sales channel, the
+   region, `findOrCreateCustomerStep` (a guest order may create a customer!), the
+   `setPricingContext` hook, `getVariantsAndItemsWithPrices` (the cart pricing: calculated price
+   in the order's currency and region, `is_tax_inclusive` from price preferences;
+   `prepareLineItemData` without a `cartId`, so no `order_id`), `confirmVariantInventoryWorkflow`
+   (stock at the sales channel's locations, errors as for carts), `getTranslatedLineItemsStep`
+   (the order's `locale`), `createOrderLineItemsStep`: `order_line_item` rows only (no
+   `order_item`, since the data carries no `order_id`), `order.order-line-item.created`.
+   Rust building blocks: `store/cart_items.rs` (`plain_price`, the variant reads of
+   `insert_item`), `store/cart_complete.rs` (the `order_line_item` insert from a cart line).
+3. `updateOrderTaxLinesWorkflow` for the new item ids: the tax provider's lines for the order's
+   shipping address and the item (`taxes.rs` has the cart side), `order_line_item_tax_line`
+   rows and their events.
+4. `createOrderChangeActionsWorkflow`: one `ITEM_ADD` per item, details `reference_id` (the
+   new line item), `quantity`, `unit_price` (the body's or the line item's), `metadata`;
+   reference `order_claim`; `order.order-change-action.created`.
+5. `computeAdjustmentsForPreviewWorkflow` (nothing without promotions),
+   `refreshClaimShippingWorkflow` (nothing without shipping methods), the preview.
+6. The preview: `item-add.js` pushes `{ id, order_id, return_id, claim_id, exchange_id,
+   unit_price, compare_at_unit_price, quantity, metadata? }` and adds `unit_price × quantity`;
+   `includeTaxLinesAndAdjustmentsToPreview` replaces it with the listed line item (with
+   `adjustments` and `tax_lines`, `raw_unit_price`/`raw_compare_at_unit_price` removed),
+   `actions`, `quantity`, `unit_price`, `compare_at_unit_price || null`, the virtual
+   adjustments and `detail: { ...itemToUpsert, ...item }`. `build_preview` in
+   `order_changes.rs` declines `ITEM_ADD` today.
+7. Confirming: an `order_claim_item` with `is_additional_item: true` per `ITEM_ADD`, a new
+   `order_item` row for the added line item in the new version (`applyChangesToOrder`), and with
+   a claim shipping method the reservations (`reserveInventoryStep`,
+   `reservation-item.created`). `confirm_owned` declines any `ITEM_ADD`.
+
 ## Left to Medusa
 
 Outbound items (`orderClaimAddNewItemWorkflow`: a priced line item in the order's context, tax
