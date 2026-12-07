@@ -6,6 +6,10 @@ const REDIS_URL = process.env.REDIS_URL
 // Optional, for tools/locking-check.sh: with LOCKING_REDIS_URL the locking module uses the Redis
 // provider (`@medusajs/locking-redis`) instead of the in-memory default.
 const LOCKING_REDIS_URL = process.env.LOCKING_REDIS_URL
+// Optional, for tools/locking-check.sh --provider postgres: with LOCKING_POSTGRES=true the locking
+// module uses the Postgres provider (`@medusajs/locking-postgres`, its `locking` table, created by
+// `medusa db:migrate` run with the same variable).
+const LOCKING_POSTGRES = process.env.LOCKING_POSTGRES === "true"
 // MFA: with AUTH_MFA_ENCRYPTION_KEY set, defineConfig gives the default auth module that key
 // (`mfa.encryption_key`) and TOTP factors can be enrolled; unset, every MFA route refuses
 // (scenarios/auth-mfa-key.json sets it through "medusa_env"). Nothing to declare here.
@@ -53,6 +57,22 @@ module.exports = defineConfig({
           },
         ]
       : []),
-    ...(RBAC ? [{ resolve: "@medusajs/medusa/rbac" }] : []),
+    ...(LOCKING_POSTGRES
+      ? [
+          {
+            resolve: "@medusajs/medusa/locking",
+            options: {
+              providers: [
+                {
+                  resolve: "@medusajs/medusa/locking-postgres",
+                  id: "locking-postgres",
+                  is_default: true,
+                },
+              ],
+            },
+          },
+        ]
+      : []),
+    ...(RBAC ?[{ resolve: "@medusajs/medusa/rbac" }] : []),
   ],
 })

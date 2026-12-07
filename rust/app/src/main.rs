@@ -17,7 +17,8 @@
 //! - `RUSTDUSA_WORKER=on`: also consume Medusa's event bus queue (see [`worker`]); off by default
 //! - `RUSTDUSA_LOCKING=redis`: Medusa locks carts with `@medusajs/locking-redis`; the cart writes
 //!   served here take the same locks (see [`locking`]; also `RUSTDUSA_LOCKING_REDIS_URL`,
-//!   `RUSTDUSA_LOCKING_PREFIX`)
+//!   `RUSTDUSA_LOCKING_PREFIX`); `RUSTDUSA_LOCKING=postgres`: with `@medusajs/locking-postgres`
+//!   (its `locking` table; `RUSTDUSA_LOCKING_DATABASE_URL`, default `DATABASE_URL`)
 //! - `RUSTDUSA_MEDUSA_CONFIG`: the JSON file `reference/src/scripts/dump-config.ts` writes from the
 //!   store's medusa-config (feature flags, plugins, search indexes; see [`config`]). Without it the
 //!   answers built from Medusa's configuration go to Medusa
@@ -115,6 +116,9 @@ async fn main() {
         && let Some(url) = std::env::var("REDIS_URL").ok().filter(|u| !u.is_empty())
     {
         tokio::spawn(locking::warn_if_shared(url));
+    }
+    if std::env::var("RUSTDUSA_LOCKING").is_err() {
+        tokio::spawn(locking::warn_if_postgres(state.db.clone()));
     }
 
     if worker::enabled() {

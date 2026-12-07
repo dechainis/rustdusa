@@ -17,16 +17,25 @@
 //!   `reference/src/scripts/dump-locking-redis.js` into `rust/app/locking/`) with the same key,
 //!   TTL, retry interval and timeout, before it opens its transaction, and releases the key once
 //!   the write is committed and its events published, before a declined request is forwarded.
-//! - Any other provider (`locking-postgres`, a custom one): not shareable from here, so every cart
-//!   write Medusa locks is forwarded.
+//! - `@medusajs/locking-postgres`: a row of the `locking` table (`id` the key, `owner_id`,
+//!   `expiration`) in Medusa's database, written outside any transaction. Its `acquire` inserts
+//!   the row when there is none and fails when one exists with another owner (its `expiration` is
+//!   never read); its `release` deletes the row when the owner matches. rustdusa inserts its own
+//!   row (`on conflict do nothing`: a row already there is the provider's failure) with the same
+//!   expiration, in the same retry loop, and deletes it with its owner (see [`PgLocks`]).
+//! - Any other provider (a custom one): not shareable from here, so every cart write Medusa locks
+//!   is forwarded.
 //!
-//! rustdusa cannot read `medusa-config`, and the Redis provider leaves nothing in Redis while no
-//! lock is held, so the provider is configured: `RUSTDUSA_LOCKING=redis` (with
-//! `RUSTDUSA_LOCKING_REDIS_URL`, the provider's `redisUrl`, default `REDIS_URL`, and
-//! `RUSTDUSA_LOCKING_PREFIX`, its `namespace`, default `medusa_lock:`); unset or `memory` for the
+//! The configuration rustdusa reads (`rust/app/medusa-config.json`) names the locking module but
+//! not its provider, and neither provider leaves a trace while no lock is held, so the provider
+//! is configured: `RUSTDUSA_LOCKING=redis` (with `RUSTDUSA_LOCKING_REDIS_URL`, the provider's
+//! `redisUrl`, default `REDIS_URL`, and `RUSTDUSA_LOCKING_PREFIX`, its `namespace`, default
+//! `medusa_lock:`); `RUSTDUSA_LOCKING=postgres` (with `RUSTDUSA_LOCKING_DATABASE_URL`, the
+//! database of Medusa's locking module, default `DATABASE_URL`); unset or `memory` for the
 //! default; any other value for a provider rustdusa cannot share. Unset, [`warn_if_shared`] logs a
 //! warning when Medusa's `acquireLock` script is in the Redis script cache, the trace a Medusa
-//! that locks in Redis leaves after its first lock.
+//! that locks in Redis leaves after its first lock, and [`warn_if_postgres`] when the database
+//! has the provider's `locking` table.
 //!
 //! rustdusa's owner is its own (`rustdusa:<ulid>`) instead of the workflows' `*`: Medusa's scripts
 //! refuse it the same way (any value but the caller's owner blocks `acquireLock`), and a Medusa
@@ -70,6 +79,7 @@ pub enum Locking {
     /// The in-memory default: nothing to take outside Node.
     Memory,
     Redis(RedisLocks),
+    Postgres(PgLocks),
     /// A provider rustdusa cannot take (the value of `RUSTDUSA_LOCKING`).
     Unsupported(String),
 }
@@ -100,6 +110,25 @@ impl Locking {
                     }
                 }
             }
+            "postgres" => {
+                let url = std::env::var("RUSTDUSA_LOCKING_DATABASE_URL")
+                    .ok()
+                    .filter(|u| !u.is_empty())
+                    .or_else(|| std::env::var("DATABASE_URL").ok().filter(|u| !u.is_empty()));
+                match url.map(|u| PgLocks::new(&u)) {
+                    Some(Ok(locks)) => Locking::Postgres(locks),
+                    Some(Err(e)) => {
+                        eprintln!("RUSTDUSA_LOCKING=postgres: {e}; the cart writes are forwarded");
+                        Locking::Unsupported(setting)
+                    }
+                    None => {
+                        eprintln!(
+                            "RUSTDUSA_LOCKING=postgres needs RUSTDUSA_LOCKING_DATABASE_URL or DATABASE_URL; the cart writes are forwarded"
+                        );
+                        Locking::Unsupported(setting)
+                    }
+                }
+            }
             _ => Locking::Unsupported(setting),
         }
     }
@@ -107,7 +136,8 @@ impl Locking {
 
 /// Runs `work` (a cart write) holding Medusa's lock on `key` as the workflow it ports would hold
 /// it. `Ok(None)`, so the request goes to Medusa, when the lock cannot be shared, is not free
-/// within `wait.timeout` (Medusa then answers, waiting on the lock itself), or Redis fails.
+/// within `wait.timeout` (Medusa then answers, waiting on the lock itself), or the provider's
+/// store (Redis, the `locking` table) fails.
 pub async fn hold<T, F>(
     locking: &Locking,
     key: &str,
@@ -117,12 +147,13 @@ pub async fn hold<T, F>(
 where
     F: Future<Output = Result<Option<T>, sqlx::Error>>,
 {
-    let locks = match locking {
+    let taken = match locking {
         Locking::Memory => return work.await,
         Locking::Unsupported(_) => return Ok(None),
-        Locking::Redis(locks) => locks,
+        Locking::Redis(locks) => locks.acquire(key, wait).await.map_err(|e| e.to_string()),
+        Locking::Postgres(locks) => locks.acquire(key, wait).await.map_err(|e| e.to_string()),
     };
-    let lease = match locks.acquire(key, wait).await {
+    let lease = match taken {
         Ok(Some(lease)) => lease,
         Ok(None) => {
             eprintln!(
@@ -256,7 +287,7 @@ impl RedisLocks {
         loop {
             if self.try_acquire(&name, &owner, wait.ttl).await? {
                 return Ok(Some(Lease {
-                    locks: self.clone(),
+                    store: Store::Redis(self.clone()),
                     name,
                     owner,
                     released: false,
@@ -270,10 +301,94 @@ impl RedisLocks {
     }
 }
 
-/// A lock held in Redis. Released by [`Lease::release`]; dropped unreleased (the request was
-/// cancelled), it is released in the background. Either way the TTL frees it at last.
+/// Medusa's `locking-postgres` provider, sharing its `locking` table: one row per held key, with
+/// rustdusa's owner and the provider's expiration (`NOW() + INTERVAL '<ttl> SECONDS'`). Its own
+/// small pool, so a lock is taken and released outside the write's transaction, as the provider
+/// does (`getManager().execute`, autocommitted).
+#[derive(Clone)]
+pub struct PgLocks {
+    pool: sqlx::PgPool,
+}
+
+impl PgLocks {
+    pub fn new(database_url: &str) -> Result<PgLocks, sqlx::Error> {
+        Ok(PgLocks {
+            pool: sqlx::postgres::PgPoolOptions::new()
+                .max_connections(2)
+                .connect_lazy(database_url)?,
+        })
+    }
+
+    /// One `acquire` of the provider for a key: true when there was no row and this owner's is
+    /// now there. A row already there belongs to another owner (rustdusa's owners are new on
+    /// every acquire), which the provider refuses whatever its expiration: `Failed to acquire
+    /// lock` for a row it read, `is already locked` for one inserted meanwhile.
+    async fn try_acquire(&self, key: &str, owner: &str, ttl: u64) -> Result<bool, sqlx::Error> {
+        let inserted = sqlx::query(
+            "insert into locking (id, owner_id, expiration) \
+             values ($1, $2, now() + make_interval(secs => $3)) on conflict (id) do nothing",
+        )
+        .bind(key)
+        .bind(owner)
+        .bind(ttl as f64)
+        .execute(&self.pool)
+        .await?;
+        Ok(inserted.rows_affected() == 1)
+    }
+
+    /// The provider's `release`: deletes the row only while it still holds `owner`.
+    async fn release_key(&self, key: &str, owner: &str) -> Result<bool, sqlx::Error> {
+        let deleted = sqlx::query("delete from locking where id = $1 and owner_id = $2")
+            .bind(key)
+            .bind(owner)
+            .execute(&self.pool)
+            .await?;
+        Ok(deleted.rows_affected() == 1)
+    }
+
+    /// `acquireLockStep`'s loop, as [`RedisLocks::acquire`].
+    pub async fn acquire(&self, key: &str, wait: Wait) -> Result<Option<Lease>, sqlx::Error> {
+        let owner = format!("rustdusa:{}", ulid::Ulid::new());
+        let try_until = Instant::now() + wait.timeout;
+        loop {
+            if self.try_acquire(key, &owner, wait.ttl).await? {
+                return Ok(Some(Lease {
+                    store: Store::Postgres(self.clone()),
+                    name: key.to_owned(),
+                    owner,
+                    released: false,
+                }));
+            }
+            if Instant::now() >= try_until {
+                return Ok(None);
+            }
+            tokio::time::sleep(RETRY_INTERVAL).await;
+        }
+    }
+}
+
+/// Where a lease is held.
+#[derive(Clone)]
+enum Store {
+    Redis(RedisLocks),
+    Postgres(PgLocks),
+}
+
+impl Store {
+    async fn release(&self, name: &str, owner: &str) -> Result<bool, String> {
+        match self {
+            Store::Redis(locks) => locks.release_key(name, owner).await.map_err(|e| e.to_string()),
+            Store::Postgres(locks) => locks.release_key(name, owner).await.map_err(|e| e.to_string()),
+        }
+    }
+}
+
+/// A lock held in Redis or in the `locking` table. Released by [`Lease::release`]; dropped
+/// unreleased (the request was cancelled), it is released in the background. In Redis the TTL
+/// frees it at last; the Postgres provider never reads its expiration, so a row left behind (a
+/// process gone between the two) blocks the cart until it is deleted, for Medusa's own rows too.
 pub struct Lease {
-    locks: RedisLocks,
+    store: Store,
     name: String,
     owner: String,
     released: bool,
@@ -282,11 +397,8 @@ pub struct Lease {
 impl Lease {
     pub async fn release(mut self) {
         self.released = true;
-        if let Err(e) = self.locks.release_key(&self.name, &self.owner).await {
-            eprintln!(
-                "rustdusa: {} could not be released ({e}); it expires by itself",
-                self.name
-            );
+        if let Err(e) = self.store.release(&self.name, &self.owner).await {
+            eprintln!("rustdusa: the lock {} could not be released ({e})", self.name);
         }
     }
 }
@@ -296,10 +408,10 @@ impl Drop for Lease {
         if self.released {
             return;
         }
-        let (locks, name, owner) = (self.locks.clone(), self.name.clone(), self.owner.clone());
+        let (store, name, owner) = (self.store.clone(), self.name.clone(), self.owner.clone());
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                let _ = locks.release_key(&name, &owner).await;
+                let _ = store.release(&name, &owner).await;
             });
         }
     }
@@ -323,6 +435,20 @@ pub async fn warn_if_shared(redis_url: String) {
     if cached.is_ok_and(|v| v.first() == Some(&1)) {
         eprintln!(
             "rustdusa: Medusa's Redis locking script is cached in this Redis: if Medusa uses @medusajs/locking-redis, set RUSTDUSA_LOCKING=redis so the cart writes served here take its locks"
+        );
+    }
+}
+
+/// With `RUSTDUSA_LOCKING` unset: warns when the database has the `locking` table of
+/// `@medusajs/locking-postgres` (its migration creates it when the provider is installed).
+pub async fn warn_if_postgres(db: sqlx::PgPool) {
+    let table: Result<bool, _> =
+        sqlx::query_scalar("select to_regclass('locking') is not null")
+            .fetch_one(&db)
+            .await;
+    if table.is_ok_and(|t| t) {
+        eprintln!(
+            "rustdusa: the database has @medusajs/locking-postgres's locking table: if Medusa uses that provider, set RUSTDUSA_LOCKING=postgres so the cart writes served here take its locks"
         );
     }
 }
