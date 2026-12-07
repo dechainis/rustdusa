@@ -3980,7 +3980,7 @@ write("zzzzzzzzzz-catalog.jsonl", [
     ("collection delete missing", "DELETE", "/admin/collections/pcol_zcat_missing", CA, None),
     ("collection products missing", "POST", "/admin/collections/pcol_zcat_missing/products", CA,
      {"add": ["prod_zcat_missing"]}),
-    ("collections by handle", "GET", "/admin/collections?handle=zcat-été-ñandú&fields=id,title,metadata",
+    ("collections by handle", "GET", "/admin/collections?handle=zcat-%C3%A9t%C3%A9-%C3%B1and%C3%BA&fields=id,title,metadata",
      CA, None),
     # categories
     ("category root with additional data", "POST", "/admin/product-categories?fields=id,name,handle", CA,

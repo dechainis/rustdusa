@@ -502,7 +502,7 @@
     {
       "name": "collections by handle",
       "method": "GET",
-      "path": "/admin/collections?handle=depth-été-ñandú&fields=id,metadata",
+      "path": "/admin/collections?handle=depth-%C3%A9t%C3%A9-%C3%B1and%C3%BA&fields=id,metadata",
       "headers": {
         "authorization": "Bearer ${admin}",
         "x-publishable-api-key": null
